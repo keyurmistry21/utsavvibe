@@ -8,11 +8,12 @@ import { Badge, TagList } from "./hooks";
 import { Select } from "../Select";
 import { useAdminMarket } from "@/lib/adminMarket";
 import { SearchField } from "./SearchField";
+import { CompactListSort, ListSortHeading, type ListSort } from "./ListSort";
 
 const PAGE = 50;
 type ColKey = "status" | "inventory" | "markets" | "price" | "type" | "vendor" | "tags" | "variants" | "updated" | "created";
 type Col = { key: ColKey; label: string; right?: boolean; render: (p: ProductRow) => React.ReactNode };
-type Sort = "updated" | "created" | "title";
+type Sort = "updated" | "created" | "title" | "status" | "inventory";
 const date = (s: string) => new Date(s).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
 
 const COLS: Col[] = [
@@ -36,7 +37,7 @@ const COLS: Col[] = [
   { key: "created", label: "Date added", render: (p) => date(p.createdAt) },
 ];
 const DEFAULT_VISIBLE: ColKey[] = ["status", "inventory", "markets", "type", "vendor"];
-const SORTS: [Sort, string][] = [["updated", "Date updated"], ["created", "Date added"], ["title", "Product title"]];
+const SORTS: [Sort, string][] = [["updated", "Date updated"], ["created", "Date added"], ["title", "Product title"], ["status", "Status"], ["inventory", "Stock quantity"]];
 const KEY = "products.view.v1";
 const VIEWS: [string, string][] = [["all", "All"], ["active", "Active"], ["draft", "Draft"], ["archived", "Archived"]];
 const FILTERS: [string, string][] = [["all", "Any stock"], ["out_of_stock", "Out of stock"], ["low_stock", "Low stock"]];
@@ -61,6 +62,7 @@ export function ProductList({ onAdd, onEdit }: { onAdd: () => void; onEdit: (han
 
   useEffect(() => { setViewState(loadView(KEY, COLS.map((c) => c.key), DEFAULT_VISIBLE, SORTS.map(([k]) => k), "updated" as Sort)); setReady(true); }, []);
   const setView = (v: View) => { setViewState(v); setPage(0); saveView(KEY, v); };
+  const setSort = (sort: ListSort<Sort>) => setView({ ...view, ...sort });
 
   const { market } = useAdminMarket();
   const loadStats = useCallback(() => { api<Stats>(`/products/stats${market ? `?market=${market}` : ""}`).then(setStats).catch(() => {}); }, [market]);
@@ -169,26 +171,54 @@ export function ProductList({ onAdd, onEdit }: { onAdd: () => void; onEdit: (han
         </div>
       )}
 
-      <div className="pl-list">
-        {items.map((p) => {
+      <div className="pl-list labelled-admin-list products-list">
+        {!!items.length && (
+          <>
+            <CompactListSort options={SORTS} value={view} onChange={setSort} />
+            <div className="admin-list-head product-list-columns">
+              <span>Select</span><span>Sr. no.</span>
+              <div className="product-list-fields">
+                <span>Image</span>
+                <span className="list-sort-fields">
+                  <ListSortHeading label="Product details" sort="title" value={view} onChange={setSort} hint="Sort by product title" />
+                  {cols.some((c) => c.key === "status") && <ListSortHeading label="Status" sort="status" value={view} onChange={setSort} />}
+                </span>
+                <span>{mkCodes.length ? "Market prices" : "Markets"}</span>
+                <ListSortHeading label="Stock / status" sort="inventory" value={view} onChange={setSort} className="list-align-end" hint="Sort by stock quantity" />
+              </div>
+              <span>Actions</span>
+            </div>
+          </>
+        )}
+        {items.map((p, index) => {
           const stock = p.inventory <= 0 ? "out" : p.inventory <= 5 ? "low" : "ok";
           return (
-            <div key={p.id} className={`pl-row ${stock} ${sel.has(p.id) ? "sel" : ""}`}>
-              <input type="checkbox" className="pl-chk" checked={sel.has(p.id)} onChange={() => toggleOne(p.id)} aria-label={`Select ${p.title}`} />
-              <button className="pl-open" onClick={() => onEdit(p.handle)} aria-label={`Edit ${p.title}`}>
-                <span className="iv-thumb">{p.thumbUrl ? <img src={p.thumbUrl} alt="" /> : <span aria-hidden>📦</span>}</span>
+            <div key={p.id} className={`pl-row product-list-columns ${stock} ${sel.has(p.id) ? "sel" : ""}`}>
+              <label className="list-select"><input type="checkbox" className="pl-chk" checked={sel.has(p.id)} onChange={() => toggleOne(p.id)} aria-label={`Select ${p.title}`} /><span className="list-field-label" aria-hidden="true">Select</span></label>
+              <span className="product-list-number"><span className="list-field-label">Sr. no.</span>{from + index}</span>
+              <button className="pl-open product-list-fields" onClick={() => onEdit(p.handle)} aria-label={`Edit ${p.title}`}>
+                <span className="product-list-image"><span className="list-field-label">Image</span><span className="iv-thumb">{p.thumbUrl ? <img src={p.thumbUrl} alt="" /> : <span aria-hidden>📦</span>}</span></span>
                 <span className="pl-main">
-                  <span className="pl-title"><b>{p.title}</b>{cols.some((c) => c.key === "status") && <Badge value={p.status} />}</span>
-                  <span className="pl-sub">{[p.variantCount > 1 ? `${p.variantCount} variants` : "", p.productType, p.vendor].filter(Boolean).join(" · ") || "Single item"}</span>
+                  <span className="list-field-label">Product details</span>
+                  <span className="pl-title">
+                    <b>{p.title}</b>
+                    {cols.some((c) => c.key === "status") && <span className="list-inline-detail"><span>Status</span><Badge value={p.status} /></span>}
+                  </span>
+                  <span className="pl-extra">
+                    {p.variantCount > 1 && <span><i>Variants</i>{p.variantCount}</span>}
+                    {p.productType && <span><i>Product type</i>{p.productType}</span>}
+                    {p.vendor && <span><i>Vendor</i>{p.vendor}</span>}
+                    {p.variantCount <= 1 && !p.productType && !p.vendor && <span>Single item</span>}
+                  </span>
                   {extra.some((c) => hasValue(c, p)) && <span className="pl-extra">{extra.filter((c) => hasValue(c, p)).map((c) => <span key={c.key}><i>{c.label}</i>{c.render(p)}</span>)}</span>}
                 </span>
-                <span className="pl-mk" style={{ ["--n" as string]: Math.max(1, mkCodes.length) }}>
-                  {mkCodes.length ? mkCodes.map((c) => { const x = p.prices[c]; return x ? <span key={c} className="pl-price"><i>{c}</i>{money(x.min, x.currency)}</span> : <span key={c} className="pl-price none">–</span>; }) : (p.markets.length ? p.markets.map((m) => <span key={m} className="chip">{m}</span>) : <span className="muted">Not on sale</span>)}
-                </span>
-                <span className={`iv-total ${stock}`}><b>{p.inventory}</b><small>{stock === "out" ? "sold out" : stock === "low" ? "running low" : "in stock"}</small></span>
+                <span className="product-list-markets"><span className="list-field-label">{mkCodes.length ? "Market prices" : "Markets"}</span><span className="pl-mk">
+                  {mkCodes.length ? mkCodes.map((c) => { const x = p.prices[c]; return x ? <span key={c} className="pl-price"><i>{c}</i>{money(x.min, x.currency)}</span> : <span key={c} className="pl-price none"><i>{c}</i>–</span>; }) : (p.markets.length ? p.markets.map((m) => <span key={m} className="chip">{m}</span>) : <span className="muted">Not on sale</span>)}
+                </span></span>
+                <span className={`iv-total ${stock}`}><span className="list-field-label">Stock / status</span><b>{p.inventory}</b><small>{stock === "out" ? "sold out" : stock === "low" ? "running low" : "in stock"}</small></span>
                 <svg className="iv-go" viewBox="0 0 24 24" aria-hidden><path d="M9 6l6 6-6 6" /></svg>
               </button>
-              <button className="pl-dup" title="Duplicate" aria-label={`Duplicate ${p.title}`} onClick={() => duplicate(p.id, p.title)}><svg viewBox="0 0 24 24" aria-hidden><rect x="8" y="8" width="12" height="12" rx="2" /><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2" /></svg></button>
+              <button className="pl-dup" title="Duplicate" aria-label={`Duplicate ${p.title}`} onClick={() => duplicate(p.id, p.title)}><svg viewBox="0 0 24 24" aria-hidden><rect x="8" y="8" width="12" height="12" rx="2" /><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2" /></svg><span className="product-list-action-text" aria-hidden="true">Duplicate</span></button>
             </div>
           );
         })}

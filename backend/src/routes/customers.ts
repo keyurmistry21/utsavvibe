@@ -103,11 +103,23 @@ async function customerRows(where: object, orderBy: object, limit?: number, offs
 }
 
 const orderByFor = (sort: z.infer<typeof listQuery>["sort"], dir: "asc" | "desc") =>
-  sort === "name" ? [{ name: dir }, { id: dir }] : sort === "created" ? [{ createdAt: dir }, { id: dir }] : sort === "orders" ? [{ orders: { _count: dir } }, { id: dir }] : [{ updatedAt: dir }, { id: dir }];
+  sort === "name" ? [{ name: dir }, { email: dir }, { id: dir }] : sort === "created" ? [{ createdAt: dir }, { id: dir }] : [{ updatedAt: dir }, { id: dir }];
 
 customersRouter.get("/", async (req, res) => {
   const { q, sort, dir, filter, limit, offset } = listQuery.parse(req.query);
   const where = listWhere(q, filter);
+  if (sort === "orders") {
+    const counts = await prisma.customer.findMany({
+      where,
+      select: { id: true, _count: { select: { orders: { where: { status: { not: "draft" } } } } } },
+    });
+    const sign = dir === "asc" ? 1 : -1;
+    counts.sort((a, b) => sign * (a._count.orders - b._count.orders || a.id.localeCompare(b.id)));
+    const ids = counts.slice(offset, offset + limit).map(({ id }) => id);
+    const rows = await customerRows({ AND: [where, { id: { in: ids } }] }, [{ id: "asc" }], limit, 0);
+    const byId = new Map(rows.map((row) => [row.id, row]));
+    return void res.json({ items: ids.flatMap((id) => { const row = byId.get(id); return row ? [row] : []; }), total: counts.length });
+  }
   const [items, total] = await Promise.all([customerRows(where, orderByFor(sort, dir), limit, offset), prisma.customer.count({ where })]);
   res.json({ items, total });
 });

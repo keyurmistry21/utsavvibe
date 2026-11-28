@@ -14,6 +14,11 @@ export const brand = {
   copyright: "Celebrating tradition, one festival at a time.",
 };
 
+export const defaultStorefrontLogos = {
+  headerLogo: "/theme/utsavvive-logo.webp",
+  footerLogo: "/theme/logo-white.png",
+};
+
 export const heroSlides = [
   { image: "/theme/eco-friendly-clay-ganesha-idol-toronto-canada.webp", alt: "Eco-friendly clay Ganesha idol handcrafted for Ganesh Chaturthi", sub: "Ganpati Bappa Morya!", title: ["Premium Eco-Friendly Ganesh", "Idols in Canada & the USA"] as [string, string], text: "Ghar mein Bappa ka swagat kijiye. Handcrafted premium eco-friendly Ganesh idols (murtis) for Ganesh Chaturthi. Available in 12\", 15\", 18\", 21\" & 24\" sizes with shringar.", button: "Pre-Book Your Idol", href: "/collections/all-ganesha-2026" },
   { image: "/theme/clay-ganpati-bappa-idols-newyork.webp", alt: "Handmade clay Ganpati Bappa idols", sub: "Welcome Ganpati Bappa with", title: ["Mangal", "murti"] as [string, string], text: "This Ganesh Chaturthi, bring home idols that reflect tradition, artistry, and eco-consciousness. Handcrafted with devotion, delivered with love across Ontario and Montreal.", button: "Find Your Ganesha", href: "/collections/all-eco-friendly-ganesha-2026" },

@@ -9,6 +9,7 @@ import { Badge, TagList } from "./hooks";
 import { ColumnsMenu, loadView, saveView, type ViewState } from "./ColumnsMenu";
 import { SearchField } from "./SearchField";
 import { Banner } from "./Banner";
+import { CompactListSort, ListSortHeading, type ListSort } from "./ListSort";
 
 const PAGE = 50;
 type ColKey = "email_sub" | "location" | "orders" | "spent" | "email" | "phone" | "first" | "last" | "postcode" | "language" | "id" | "added" | "updated" | "sms" | "whatsapp" | "tax" | "tags";
@@ -28,7 +29,7 @@ const COLS: Col[] = [
   { key: "last", label: "Last name", render: (c) => c.lastName },
   { key: "postcode", label: "Postal code", render: (c) => c.postcode },
   { key: "language", label: "Customer language", render: (c) => c.language },
-  { key: "id", label: "Id", render: (c) => <span className="muted mono">{c.id}</span> },
+  { key: "id", label: "Customer ID", render: (c) => <span className="muted mono">{c.id}</span> },
   { key: "added", label: "Customer added date", render: (c) => date(c.createdAt) },
   { key: "updated", label: "Date customer updated", render: (c) => date(c.updatedAt) },
   { key: "sms", label: "SMS subscription", render: (c) => sub(c.acceptsSms, !!c.phone) },
@@ -65,6 +66,7 @@ export function Customers() {
 
   useEffect(() => { setViewState(loadCustomerView()); setReady(true); api<Market[]>("/markets").then((m) => setMarkets(m.filter((x) => x.active))).catch(() => {}); }, []);
   const setView = (v: View) => { setViewState(v); setPage(0); saveView(KEY, v); };
+  const setSort = (sort: ListSort<Sort>) => setView({ ...view, ...sort });
   // totals for the banner (they do not change with the search box)
   const [counts, setCounts] = useState<Record<string, number>>({});
   const loadCounts = useCallback(() => {
@@ -139,20 +141,36 @@ export function Customers() {
         <div className="pl-bulk" role="toolbar" aria-label="Selected customers"><label><input type="checkbox" checked={allSel} onChange={toggleAll} aria-label="Select all" /> {sel.size} selected</label><button onClick={exportCsv}>Export selected</button><button className="link" onClick={() => setSel(new Set())}>Clear</button></div>
       )}
 
-      <div className="xr-list">
-        {items.map((c) => (
-          <div key={c.id} className={`xr ${c.orderCount > 0 ? "" : "arch"} ${sel.has(c.id) ? "sel" : ""}`} style={{ ["--cols" as string]: "22px 48px minmax(0,1.5fr) minmax(0,1fr) 80px 130px auto" }}>
-            <input type="checkbox" checked={sel.has(c.id)} onChange={() => toggleOne(c.id)} aria-label={`Select ${c.name || c.email}`} />
-            <span className="xr-av" style={{ background: `linear-gradient(135deg,hsl(${hue(c.name || c.email || "x")} 70% 55%),hsl(${(hue(c.name || c.email || "x") + 50) % 360} 65% 42%))` }}>{initials(c)}</span>
-            <button className="xr-main xr-open" onClick={() => setOpen(c)} aria-label={`Open ${c.name || c.email}`}>
-              <b>{c.name || c.email || c.phone || "No name"}</b>
-              <small>{[c.name ? c.email : "", c.phone].filter(Boolean).join(" · ") || "No contact details"}</small>
-              {extra.length > 0 && <span className="pl-extra">{extra.map((col) => { const v = col.render(c); return v ? <span key={col.key}><i>{col.label}</i>{v}</span> : null; })}</span>}
+      <div className="xr-list labelled-admin-list customers-list">
+        {!!items.length && (
+          <>
+            <CompactListSort options={SORTS} value={view} onChange={setSort} />
+            <div className="admin-list-head customer-list-columns">
+              <span>Select</span><span>Sr. no.</span>
+              <ListSortHeading label="Customer / contact" sort="name" value={view} onChange={setSort} hint="Sort by customer name" />
+              <span>Location</span>
+              <ListSortHeading label="Orders" sort="orders" value={view} onChange={setSort} className="list-align-end" />
+              <span className="list-align-end">Amount spent</span><span>Subscription / tax</span>
+            </div>
+          </>
+        )}
+        {items.map((c, index) => (
+          <div key={c.id} className={`xr customer-list-columns ${c.orderCount > 0 ? "" : "arch"} ${sel.has(c.id) ? "sel" : ""}`}>
+            <label className="list-select"><input type="checkbox" checked={sel.has(c.id)} onChange={() => toggleOne(c.id)} aria-label={`Select ${c.name || c.email}`} /><span className="list-field-label" aria-hidden="true">Select</span></label>
+            <span><span className="list-field-label">Sr. no.</span>{from + index}</span>
+            <button className="xr-open customer-list-identity" onClick={() => setOpen(c)} aria-label={`Open ${c.name || c.email || c.phone || "customer"}`}>
+              <span className="xr-av" aria-hidden="true" style={{ background: `linear-gradient(135deg,hsl(${hue(c.name || c.email || "x")} 70% 55%),hsl(${(hue(c.name || c.email || "x") + 50) % 360} 65% 42%))` }}>{initials(c)}</span>
+              <span className="xr-main">
+                <span className="list-field-label">Customer / contact</span>
+                <b>{c.name || c.email || c.phone || "No name"}</b>
+                <small>{[c.name ? c.email : "", c.phone].filter(Boolean).join(" · ") || "No contact details"}</small>
+                {extra.length > 0 && <span className="pl-extra">{extra.map((col) => { const v = col.render(c); return v ? <span key={col.key}><i>{col.label}</i>{v}</span> : null; })}</span>}
+              </span>
             </button>
-            <span className="xr-sub hide-s">{c.location || "No address"}</span>
-            <span className="xr-num hide-s" title="Orders">{c.orderCount}<small className="xr-unit"> orders</small></span>
-            <span className="xr-num hide-s">{Object.entries(c.spent).map(([cur, v]) => money(v, cur)).join(" + ") || "—"}</span>
-            <span className="xr-chips">{sub(c.acceptsEmail, !!c.email)}{c.taxExempt && <span className="badge">Tax exempt</span>}</span>
+            <span className="customer-list-location"><span className="list-field-label">Location</span><span className="xr-sub">{c.location || "No address"}</span></span>
+            <span className="xr-num"><span className="list-field-label">Orders</span>{c.orderCount}</span>
+            <span className="xr-num"><span className="list-field-label">Amount spent</span>{Object.entries(c.spent).map(([cur, v]) => money(v, cur)).join(" + ") || "—"}</span>
+            <span><span className="list-field-label">Subscription / tax</span><span className="xr-chips">{sub(c.acceptsEmail, !!c.email)}{c.taxExempt && <span className="badge">Tax exempt</span>}{!c.email && !c.taxExempt && <span className="muted">—</span>}</span></span>
           </div>
         ))}
         {data && !items.length && <div className="xr-empty"><div aria-hidden>👥</div><b>{q || filter !== "all" ? "No customers match" : "No customers yet"}</b><span>{q || filter !== "all" ? "Try another search or filter." : "Add one, or import a CSV."}</span></div>}

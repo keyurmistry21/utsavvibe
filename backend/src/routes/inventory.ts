@@ -24,14 +24,23 @@ inventoryRouter.get("/", async (req, res) => {
   const variants = await prisma.variant.findMany({
     where: { product: { status: { not: "archived" }, ...(q ? { title: { contains: q } } : {}) } },
     include: { product: { select: { id: true, title: true, trackInventory: true, images: { orderBy: { position: "asc" }, take: 1, select: { id: true } } } }, levels: true },
-    orderBy: [{ product: { title: "asc" } }, { title: "asc" }],
-    take: 300,
+    orderBy: [{ product: { title: "asc" } }, { title: "asc" }, { id: "asc" }],
   });
-  const stock = await prisma.locationStock.findMany({ where: { variantId: { in: variants.map((v) => v.id) } } });
+  // Fetch matching stock in batches and index it by variant before calculating quantities.
+  const variantIds = variants.map((variant) => variant.id);
+  const stockByVariant = new Map<string, { locationId: string; quantity: number }[]>();
+  for (let start = 0; start < variantIds.length; start += 1000) {
+    const stock = await prisma.locationStock.findMany({ where: { variantId: { in: variantIds.slice(start, start + 1000) } } });
+    for (const level of stock) {
+      const levels = stockByVariant.get(level.variantId);
+      if (levels) levels.push(level);
+      else stockByVariant.set(level.variantId, [level]);
+    }
+  }
   const marketOf = new Map<string, string | null>();
   for (const l of allLocs) marketOf.set(l.id, await marketOfLocation(prisma, l));
   const rows = variants.map((v) => {
-    const mine = stock.filter((s) => s.variantId === v.id);
+    const mine = stockByVariant.get(v.id) ?? [];
     const byLocation: Record<string, number> = {};
     for (const l of locs) byLocation[l.id] = mine.find((s) => s.locationId === l.id)?.quantity ?? 0;
     // unassigned = market counts minus what the locations of that market hold

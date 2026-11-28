@@ -408,7 +408,7 @@ export function ProductEditor({ markets, initial, onDone }: { markets: Market[];
     }
   };
 
-  const { data: meta } = useApi<{ tags: string[]; collections: { id: string; title: string }[] }>("/products/options/meta");
+  const { data: meta, error: metaError } = useApi<{ tags: string[]; collections: { id: string; title: string; kind: string }[] }>("/products/options/meta");
   const beforeGift = useRef<{ physical: boolean; chargeTax: boolean; trackInventory: boolean } | null>(null);
   const router = useRouter();
   const duplicate = async () => {
@@ -741,7 +741,20 @@ export function ProductEditor({ markets, initial, onDone }: { markets: Market[];
             <h3>Product organization</h3>
             <div className="field"><label>Product type</label><input value={f.productType} placeholder="e.g. Idol" onChange={(e) => set("productType", e.target.value)} /></div>
             <div className="field"><label>Vendor</label><input value={f.vendor} placeholder="e.g. Utsav Vibes" onChange={(e) => set("vendor", e.target.value)} /></div>
-            <div className="field"><label>Collections</label><PickList label="collections" placeholder="Choose collections" options={meta?.collections.map((c) => ({ id: c.id, label: c.title })) ?? []} selected={f.collectionIds} onChange={(v) => set("collectionIds", v)} />{!!meta && !meta.collections.length && <span className="muted">No manual collections yet. Create one under Products → Collections.</span>}</div>
+            <div className="field">
+              <label>Collections</label>
+              <PickList
+                label="collections"
+                placeholder="Choose collections"
+                options={meta?.collections.map((c) => ({ id: c.id, label: c.title })) ?? []}
+                selected={f.collectionIds}
+                onChange={(v) => set("collectionIds", v)}
+              />
+              {metaError && <span role="alert">Could not load collections. {metaError}</span>}
+              {!meta && !metaError && <span className="muted">Loading collections…</span>}
+              {meta && !meta.collections.length && <span className="muted">No collections yet. Create one under Products → Collections.</span>}
+              {meta?.collections.some((c) => c.kind === "smart") && <span className="muted">Selecting an automated collection adds this product directly. Products that match its rules also appear automatically.</span>}
+            </div>
             <div className="field" style={{ marginBottom: 0 }}><label>Tags</label><PickList label="tags" allowCreate placeholder="Choose or add tags" options={(meta?.tags ?? []).map((t) => ({ id: t, label: t }))} selected={f.tagsText.split(",").map((t) => t.trim()).filter(Boolean)} onChange={(v) => set("tagsText", v.join(", "))} /></div>
           </div>
 

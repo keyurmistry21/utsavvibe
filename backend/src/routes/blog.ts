@@ -1,4 +1,5 @@
 import { Router, raw } from "express";
+import { Prisma } from "@prisma/client";
 import { randomUUID } from "node:crypto";
 import { processImage } from "../images.js";
 import { imageUrls, saveFile } from "../storage.js";
@@ -69,6 +70,30 @@ blogRouter.post("/posts", async (req, res) => {
   const d = input.parse(req.body);
   if (d.handle && (await prisma.blogPost.findUnique({ where: { handle: normalizeHandle(d.handle) } }))) throw bad(`The URL handle "${normalizeHandle(d.handle)}" is already used by another post`, 409);
   res.status(201).json(shape(await prisma.blogPost.create({ data: { ...data(d), handle: await freeHandle(d.handle ?? "", d.title) } })));
+});
+
+blogRouter.post("/posts/:id/duplicate", async (req, res) => {
+  const source = await prisma.blogPost.findUnique({
+    where: { id: req.params.id },
+    select: { title: true, handle: true, excerpt: true, content: true, author: true, tags: true, coverImage: true, seoTitle: true, seoDescription: true },
+  });
+  if (!source) return void res.status(404).json({ error: "post not found" });
+
+  const { title, handle, ...content } = source;
+  const copyTitle = title.slice(0, 193).trimEnd() + " (copy)";
+  const baseHandle = handle.slice(0, 80) + "-copy";
+  for (let attempt = 0; ; attempt++) {
+    const copyHandle = await freeHandle(baseHandle, copyTitle);
+    try {
+      const copy = await prisma.blogPost.create({
+        data: { ...content, title: copyTitle, handle: copyHandle, published: false, publishedAt: null },
+      });
+      res.status(201).json(shape(copy));
+      return;
+    } catch (e) {
+      if (!(e instanceof Prisma.PrismaClientKnownRequestError) || e.code !== "P2002" || attempt >= 2) throw e;
+    }
+  }
 });
 
 blogRouter.put("/posts/:id", async (req, res) => {

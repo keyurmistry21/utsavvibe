@@ -15,6 +15,8 @@ type Form = {
   id?: string; title: string; handle: string; handleTouched: boolean; content: string; excerpt: string; author: string; tagsText: string; coverImage: string;
   published: boolean; publishedAt: string; seoTitle: string; seoDescription: string;
 };
+type SavedPost = Omit<Form, "id" | "handleTouched" | "tagsText" | "publishedAt"> & { id: string; tags: string[]; publishedAt: string | null };
+
 const blank = (): Form => ({ title: "", handle: "", handleTouched: false, content: "", excerpt: "", author: "", tagsText: "", coverImage: "", published: false, publishedAt: "", seoTitle: "", seoDescription: "" });
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 100);
 const when = (iso: string) => new Date(iso).toLocaleDateString("en", { month: "short", day: "numeric", year: "numeric" });
@@ -22,13 +24,19 @@ const when = (iso: string) => new Date(iso).toLocaleDateString("en", { month: "s
 const toLocalInput = (iso: string | null) => { if (!iso) return ""; const d = new Date(iso); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16); };
 const state = (r: { published: boolean; publishedAt: string | null }) => (!r.published ? "Draft" : r.publishedAt && new Date(r.publishedAt) > new Date() ? "Scheduled" : "Published");
 
-function Editor({ initial, onDone }: { initial: Form; onDone: () => void }) {
+function formFromPost({ tags, publishedAt, ...post }: SavedPost): Form {
+  return { ...post, handleTouched: true, tagsText: tags.join(", "), publishedAt: toLocalInput(publishedAt) };
+}
+
+function Editor({ initial, onDone, onDuplicate }: { initial: Form; onDone: () => void; onDuplicate: (post: SavedPost) => void }) {
   const [f, setF] = useState(initial);
   const [err, setErr] = useState("");
   const [saving, setSaving] = useState(false);
+  const [duplicating, setDuplicating] = useState(false);
   const [srv, setSrv] = useState("");
   const [upErr, setUpErr] = useState("");
   const [uploading, setUploading] = useState(false);
+  const busy = saving || duplicating || uploading;
   const fileRef = useRef<HTMLInputElement>(null);
   const handle = f.handleTouched ? f.handle : slug(f.title);
   const set = <K extends keyof Form>(k: K, v: Form[K]) => setF((c) => ({ ...c, [k]: v }));
@@ -55,7 +63,7 @@ function Editor({ initial, onDone }: { initial: Form; onDone: () => void }) {
 
   const { dirty } = useDirty(f);
   const save = async (): Promise<boolean> => {
-    if (!val.submit()) return false;
+    if (busy || !val.submit()) return false;
     setErr(""); setSaving(true);
     try {
       const body = {
@@ -75,6 +83,20 @@ function Editor({ initial, onDone }: { initial: Form; onDone: () => void }) {
   };
   const { guard, allow } = useUnsavedGuard(dirty, save);
   const cancel = () => { if (dirty && !confirm("Discard your changes?")) return; allow(); onDone(); };
+  const duplicate = async () => {
+    if (!f.id || busy) return;
+    if (dirty && !confirm("Duplicate the last saved version and discard your unsaved edits?")) return;
+    setErr("");
+    setDuplicating(true);
+    try {
+      const post = await api<SavedPost>(`/blog/posts/${f.id}/duplicate`, { method: "POST", toast: "Draft copy created" });
+      allow();
+      onDuplicate(post);
+    } catch (e) {
+      setErr((e as Error).message);
+      setDuplicating(false);
+    }
+  };
   const remove = async () => {
     if (!f.id || !confirm("Delete this post? Its link will stop working.")) return;
     try { await api(`/blog/posts/${f.id}`, { method: "DELETE" }); allow(); onDone(); } catch (e) { setErr((e as Error).message); }
@@ -84,8 +106,14 @@ function Editor({ initial, onDone }: { initial: Form; onDone: () => void }) {
   return (
     <>
       {guard}
-      <div className="crumbbar"><button className="link crumb" onClick={cancel}><ArrowLeft />Blog posts</button></div>
-      <div className="pagehead"><h2>{f.id ? f.title || "Post" : "Add blog post"}</h2></div>
+      <div className="crumbbar"><button className="link crumb" disabled={busy} onClick={cancel}><ArrowLeft />Blog posts</button></div>
+      <div className="pagehead">
+        <div><h2>{f.id ? f.title || "Post" : "Add blog post"}</h2></div>
+        <div className="headtools">
+          {f.id && <button disabled={busy} onClick={duplicate}>{duplicating ? "Duplicating…" : "Duplicate"}</button>}
+          <button className="primary" disabled={busy} onClick={save}>{saving ? "Saving…" : "Save"}</button>
+        </div>
+      </div>
       {err && <div className="error">{err}</div>}
       <div className="cols">
         <div>
@@ -118,7 +146,7 @@ function Editor({ initial, onDone }: { initial: Form; onDone: () => void }) {
           <div className="card">
             <h3>Cover image</h3>
             {f.coverImage && <img src={f.coverImage} alt="" style={{ width: "100%", borderRadius: 8, marginBottom: 8 }} />}
-            <button disabled={uploading} onClick={() => fileRef.current?.click()}>{uploading ? "Uploading…" : f.coverImage ? "Replace image" : "Upload image"}</button>
+            <button disabled={busy} onClick={() => fileRef.current?.click()}>{uploading ? "Uploading…" : f.coverImage ? "Replace image" : "Upload image"}</button>
             <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp,image/gif" hidden onChange={(e) => { const x = e.target.files?.[0]; e.target.value = ""; if (x) upload(x); }} />
             {f.coverImage && <button className="link" style={{ marginLeft: 10 }} onClick={() => set("coverImage", "")}>Remove</button>}
             {upErr && <div className="error" style={{ marginTop: 8 }}>{upErr}</div>}
@@ -132,10 +160,10 @@ function Editor({ initial, onDone }: { initial: Form; onDone: () => void }) {
         </aside>
       </div>
       <div className="savebar">
-        {f.id && <button className="danger" onClick={remove}>Delete post</button>}
+        {f.id && <button className="danger" disabled={busy} onClick={remove}>Delete post</button>}
         <span style={{ flex: 1 }} />
-        <button onClick={cancel}>Discard</button>
-        <button className="primary" disabled={saving} onClick={save}>{saving ? "Saving…" : "Save"}</button>
+        <button disabled={busy} onClick={cancel}>Discard</button>
+        <button className="primary" disabled={busy} onClick={save}>{saving ? "Saving…" : "Save"}</button>
       </div>
     </>
   );
@@ -151,8 +179,8 @@ export function BlogPosts() {
 
   const edit = async (id: string) => {
     try {
-      const p = await api<Form & { tags: string[]; publishedAt: string | null }>(`/blog/posts/${id}`);
-      setForm({ id: p.id, title: p.title, handle: p.handle, handleTouched: true, content: p.content, excerpt: p.excerpt, author: p.author, tagsText: p.tags.join(", "), coverImage: p.coverImage, published: p.published, publishedAt: toLocalInput(p.publishedAt), seoTitle: p.seoTitle, seoDescription: p.seoDescription });
+      const post = await api<SavedPost>(`/blog/posts/${id}`);
+      setForm(formFromPost(post));
     } catch (e) { setErr((e as Error).message); }
   };
   const bulk = async (action: "publish" | "unpublish" | "delete") => {
@@ -160,7 +188,7 @@ export function BlogPosts() {
     try { await api("/blog/posts/bulk", { method: "POST", json: { ids: [...sel], action } }); setSel(new Set()); reload(); } catch (e) { setErr((e as Error).message); }
   };
 
-  if (form) return <Editor key={form.id ?? "new"} initial={form} onDone={() => { setForm(null); reload(); }} />;
+  if (form) return <Editor key={form.id ?? "new"} initial={form} onDone={() => { setForm(null); reload(); }} onDuplicate={(post) => setForm(formFromPost(post))} />;
   const all = !!rows?.length && rows.every((r) => sel.has(r.id));
   return (
     <>

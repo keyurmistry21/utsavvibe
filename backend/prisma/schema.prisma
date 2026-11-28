@@ -341,7 +341,7 @@ model EmailLog {
 }
 
 // ---- collections ----
-// manual: hand-picked products (CollectionProduct). smart: `rules` JSON {match:"all"|"any", conditions:[{field,value}]} evaluated at read time.
+// CollectionProduct stores explicit assignments. Smart collections also evaluate rules at read time.
 model Collection {
   id             String   @id @default(cuid())
   title          String

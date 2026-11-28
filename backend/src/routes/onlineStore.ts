@@ -1,6 +1,9 @@
-import { Router } from "express";
+import { Router, raw } from "express";
+import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { prisma, parseJson } from "../db.js";
+import { processImage } from "../images.js";
+import { imageUrls, saveFile } from "../storage.js";
 import { htmlToText, normalizeHandle, sanitizeDescription } from "../html.js";
 
 // Admin side of the "Online store" section: content pages, navigation menus, store preferences.
@@ -80,7 +83,10 @@ const linkUrl = z.string().trim().max(500).refine((u) => /^\/[^\s]*$/.test(u) ||
 const link = z.object({ label: z.string().trim().min(1, "Every link needs a label").max(60), url: linkUrl });
 // one level of sub-links: shown as a drop-down (mega menu) under the item
 const menu = z.array(link.extend({ children: z.array(link).max(20).optional() })).max(20);
+const logoUrl = z.string().refine((url) => !url || /^\/uploads\/logo-[a-f0-9-]{36}\.webp$/.test(url), "Upload a storefront logo image").default("");
 export const prefs = z.object({
+  headerLogo: logoUrl,
+  footerLogo: logoUrl,
   storeName: z.string().trim().min(1, "Enter a store name").max(60).default("UtsavVibe"),
   announcement: z.string().trim().max(200).default(""),
   tagline: z.string().trim().max(160).default("Festive & devotional gifts for every celebration."),
@@ -99,6 +105,14 @@ export async function loadPrefs(): Promise<Prefs> {
   const row = await prisma.setting.findUnique({ where: { key: "onlineStore" } });
   return prefs.parse(parseJson(row?.value ?? "{}", {}));
 }
+
+onlineStoreRouter.post("/preferences/logos", raw({ type: "application/octet-stream", limit: "5mb" }), async (req, res) => {
+  if (!Buffer.isBuffer(req.body) || !req.body.length) throw bad("Choose a logo image to upload");
+  const { full } = await processImage(req.body);
+  const id = `logo-${randomUUID()}`;
+  await saveFile(`${id}.webp`, full);
+  res.status(201).json({ url: imageUrls(id).url });
+});
 
 onlineStoreRouter.get("/preferences", async (_req, res) => res.json(await loadPrefs()));
 onlineStoreRouter.put("/preferences", async (req, res) => {
