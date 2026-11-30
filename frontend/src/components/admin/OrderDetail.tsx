@@ -1,5 +1,6 @@
 "use client";
 
+import { toast } from "@/lib/toast";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -18,6 +19,8 @@ export function OrderDetail({ id }: { id: string }) {
   const [err, setErr] = useState("");
   const [msg, setMsg] = useState("");
   const [ship, setShip] = useState({ carrier: "", trackingNumber: "", weight: "" });
+  const [shipSaved, setShipSaved] = useState({ carrier: "", trackingNumber: "", weight: "" }); // as last loaded, for Discard
+  const shipDirty = JSON.stringify(ship) !== JSON.stringify(shipSaved);
   const [payMethod, setPayMethod] = useState("bank_transfer");
   const [notify, setNotify] = useState(true);
   const [emailTick, setEmailTick] = useState(0);
@@ -25,7 +28,8 @@ export function OrderDetail({ id }: { id: string }) {
   const load = () =>
     api<Order>(`/orders/${id}`).then((x) => {
       setO(x);
-      setShip({ carrier: x.carrier ?? "", trackingNumber: x.trackingNumber ?? "", weight: (() => { const w = x.packageWeightG ?? x.items.reduce((t, i) => t + i.weightG * i.quantity, 0); return w ? String(w) : ""; })() });
+      const sh = { carrier: x.carrier ?? "", trackingNumber: x.trackingNumber ?? "", weight: (() => { const w = x.packageWeightG ?? x.items.reduce((t, i) => t + i.weightG * i.quantity, 0); return w ? String(w) : ""; })() };
+      setShip(sh); setShipSaved(sh);
     }).catch((e) => setErr(e.message));
   useEffect(() => { load(); }, [id]);
 
@@ -55,7 +59,10 @@ export function OrderDetail({ id }: { id: string }) {
           <Badge value={o.status} /> <Badge value={o.paymentStatus} />
           <div className="muted">{new Date(o.createdAt).toLocaleString()} · {o.market.name}{o.paymentMethod ? ` · paid by ${o.paymentMethod.replace("_", " ")}` : ""}</div>
         </div>
-        <Link href="/admin/orders" className="btn-link">Back to orders</Link>
+        <span className="headtools">
+          {isDraft && <Link href={`/admin/orders/${id}/edit`} className="btn-link primary">Edit draft</Link>}
+          <Link href={isDraft ? "/admin/orders?status=draft" : "/admin/orders"} className="btn-link">{isDraft ? "Back to drafts" : "Back to orders"}</Link>
+        </span>
       </div>
       {err && <div className="error">{err}</div>}
       {msg && <div className="okmsg">{msg}</div>}
@@ -134,7 +141,7 @@ export function OrderDetail({ id }: { id: string }) {
               </div>
               {o.trackingNumber && trackingUrl(o.carrier, o.trackingNumber) && <p><a className="lnk" href={trackingUrl(o.carrier, o.trackingNumber)!} target="_blank" rel="noreferrer">Track package<External /></a></p>}
               <div className="actions">
-                <button onClick={() => patch(shipBody(), "Tracking saved")}>Save tracking</button>
+                <button onClick={() => patch(shipBody(), "Tracking saved")}>Save tracking</button>{shipDirty && <button onClick={() => { if (confirm("Discard your changes to the shipping details?")) { setShip(shipSaved); toast.info("Changes discarded"); } }} style={{ marginLeft: 8 }}>Discard</button>}
                 <Link className="btn-link" href={`/admin/orders/${id}/label`} target="_blank">Print shipping label</Link>
                 <Link className="btn-link" href={`/admin/orders/${id}/label?type=slip`} target="_blank">Print packing slip</Link>
                 {o.status === "open" && <button className="primary" disabled={!paid} title={paid ? "" : "Order is not paid"} onClick={() => { if (o.riskLevel === "high" && !confirm("This order is flagged HIGH fraud risk. Ship it anyway?")) return; patch({ ...shipBody(), status: "fulfilled" }, "Marked as fulfilled"); }}>Mark as fulfilled</button>}
