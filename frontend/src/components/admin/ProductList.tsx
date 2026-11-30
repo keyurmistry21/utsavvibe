@@ -1,5 +1,6 @@
 "use client";
 
+import { useCan } from "@/lib/perms";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, download, money, type ProductRow } from "@/lib/api";
@@ -46,6 +47,7 @@ type View = ViewState<ColKey, Sort>;
 type Stats = { total: number; active: number; draft: number; archived: number; outOfStock: number };
 
 export function ProductList({ onAdd, onEdit }: { onAdd: () => void; onEdit: (handle: string) => void }) {
+  const { can } = useCan();
   const [view, setViewState] = useState<View>({ order: COLS.map((c) => c.key), visible: DEFAULT_VISIBLE, sort: "updated", dir: "desc" });
   const [ready, setReady] = useState(false);
   const [q, setQ] = useState("");
@@ -123,11 +125,11 @@ export function ProductList({ onAdd, onEdit }: { onAdd: () => void; onEdit: (han
           Products
         </h2>
         <div className="headtools">
-          <button onClick={exportCsv}>{sel.size ? `Export ${sel.size} selected` : "Export"}</button>
+          {can("products.export") && <button onClick={exportCsv}>{sel.size ? `Export ${sel.size} selected` : "Export"}</button>}
           <Link className="btn-link" href="/admin/products/import">Import</Link>
           <Link className="btn-link" href="/admin/products/scan">Scan stock</Link>
           <Link className="btn-link" href={sel.size ? `/admin/products/labels?ids=${[...sel].join(",")}` : "/admin/products/labels"}>{sel.size ? `Print labels (${sel.size})` : "Print labels"}</Link>
-          <button className="primary" onClick={onAdd}>Add product</button>
+          {can("products.manage") && <button className="primary" onClick={onAdd}>Add product</button>}
         </div>
       </div>
 
@@ -163,10 +165,10 @@ export function ProductList({ onAdd, onEdit }: { onAdd: () => void; onEdit: (han
       {sel.size > 0 && (
         <div className="pl-bulk" role="toolbar" aria-label="Bulk actions">
           <label><input type="checkbox" checked={allSel} onChange={toggleAll} aria-label="Select all" /> {sel.size} selected</label>
-          <button onClick={() => bulk("activate")}>Set as active</button>
-          <button onClick={() => bulk("draft")}>Set as draft</button>
-          <button onClick={() => bulk("archive")}>Archive</button>
-          <button className="danger" onClick={() => bulk("delete")}>Delete</button>
+          {can("products.manage") && <button onClick={() => bulk("activate")}>Set as active</button>}
+          {can("products.manage") && <button onClick={() => bulk("draft")}>Set as draft</button>}
+          {can("products.manage") && <button onClick={() => bulk("archive")}>Archive</button>}
+          {can("products.delete") && <button className="danger" onClick={() => bulk("delete")}>Delete</button>}
           <button className="link" onClick={() => setSel(new Set())}>Clear</button>
         </div>
       )}

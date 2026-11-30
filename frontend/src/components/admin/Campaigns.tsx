@@ -1,5 +1,6 @@
 "use client";
 
+import { toast } from "@/lib/toast";
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import { useApi } from "./hooks";
@@ -71,6 +72,8 @@ export function Campaigns() {
 
 function Editor({ f: init, ready, onClose, onSaved }: { f: Form; ready: { email: boolean; sms: boolean }; onClose: () => void; onSaved: () => void }) {
   const [f, setF] = useState(init);
+  const dirty = JSON.stringify(f) !== JSON.stringify(init);
+  const discard = () => { if (!confirm("Discard your changes?")) return; setF(init); setErr(""); setNote(""); toast.info("Changes discarded"); };
   const [err, setErr] = useState("");
   const [note, setNote] = useState("");
   const [count, setCount] = useState<number | null>(null);
@@ -90,8 +93,8 @@ function Editor({ f: init, ready, onClose, onSaved }: { f: Form; ready: { email:
   };
 
   return (
-    <Modal title={f.id ? "Edit campaign" : "Create campaign"} onClose={onClose} wide dismissOnScrim={false}
-      footer={<><span /><span style={{ display: "flex", gap: 8 }}><button onClick={onClose}>Cancel</button><button className="primary" onClick={async () => { if (await save()) onSaved(); }}>Save draft</button></span></>}>
+    <Modal title={f.id ? "Edit campaign" : "Create campaign"} onClose={onClose} dirty={dirty} wide dismissOnScrim={false}
+      footer={<><span /><span style={{ display: "flex", gap: 8 }}><button onClick={() => { if (!dirty || confirm("Discard your changes?")) onClose(); }}>Cancel</button>{dirty && <button onClick={discard}>Discard</button>}<button className="primary" onClick={async () => { if (await save()) onSaved(); }}>Save draft</button></span></>}>
       {err && <div className="error">{err}</div>}
       <div className="row">
         <div className="field"><label htmlFor="cp-name">Name (only you see it)</label><input id="cp-name" value={f.name} onChange={(e) => set("name", e.target.value)} autoFocus /></div>

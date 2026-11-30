@@ -1,5 +1,6 @@
 "use client";
 
+import { toast } from "@/lib/toast";
 import { useDirty, useUnsavedGuard } from "./unsaved";
 import { useState } from "react";
 import { api, type Market } from "@/lib/api";
@@ -39,6 +40,8 @@ function LocationEditor({ initial, countries, onDone }: { initial: Loc; countrie
   };
   const { guard, allow } = useUnsavedGuard(dirty, save);
   const cancel = () => { if (dirty && !confirm("Discard your changes?")) return; allow(); onDone(); };
+  // Discard: back to the saved version, staying on this page
+  const discard = () => { if (!confirm("Discard your changes and go back to the saved version?")) return; setF(initial); setErr(""); val.reset(); toast.info("Changes discarded"); };
   const remove = async () => {
     if (!f.id || !confirm(`Delete "${f.name}"?`)) return;
     try { await api(`/locations/${f.id}`, { method: "DELETE" }); allow(); onDone(); } catch (e) { setErr((e as Error).message); }
@@ -89,7 +92,7 @@ function LocationEditor({ initial, countries, onDone }: { initial: Loc; countrie
       <div className="savebar">
         {f.id && !f.isDefault && <button className="danger" onClick={remove}>Delete location</button>}
         <span style={{ flex: 1 }} />
-        <button onClick={cancel}>Discard</button>
+        {dirty && <button onClick={discard}>Discard</button>}
         <button className="primary" disabled={busy} onClick={save}>{busy ? "Saving…" : "Save"}</button>
       </div>
     </>

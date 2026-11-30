@@ -1,5 +1,6 @@
 "use client";
 
+import { toast } from "@/lib/toast";
 import { useDirty, useUnsavedGuard } from "./unsaved";
 import { useState } from "react";
 import { api } from "@/lib/api";
@@ -9,7 +10,8 @@ import { FieldError, useValidation } from "./validation";
 import { ArrowLeft, Plus } from "../Icons";
 import { useApi } from "./hooks";
 
-type Role = { id?: string; name: string; description: string; isSystem?: boolean; users?: number; permissions: string[] };
+export const ACTION_WORD = (key: string) => ({ view: "View", create: "Add", manage: "Edit", cancel: "Cancel", refund: "Refund", export: "Export", delete: "Delete" } as Record<string, string>)[key.split(".")[1]] ?? "Access";
+type Role = { ownOrdersOnly?: boolean; id?: string; name: string; description: string; isSystem?: boolean; users?: number; permissions: string[] };
 type Meta = { groups: { group: string; items: { key: string; label: string }[] }[] };
 
 function RoleEditor({ initial, meta, onDone }: { initial: Role; meta: Meta; onDone: () => void }) {
@@ -34,11 +36,13 @@ function RoleEditor({ initial, meta, onDone }: { initial: Role; meta: Meta; onDo
   const save = async (): Promise<boolean> => {
     if (!val.submit()) return false;
     setBusy(true); setErr("");
-    try { await api(f.id ? `/roles/${f.id}` : "/roles", { method: f.id ? "PUT" : "POST", json: { name: f.name, description: f.description, permissions: f.permissions } }); allow(); onDone(); return true; }
+    try { await api(f.id ? `/roles/${f.id}` : "/roles", { method: f.id ? "PUT" : "POST", json: { name: f.name, description: f.description, permissions: f.permissions, ownOrdersOnly: !!f.ownOrdersOnly } }); allow(); onDone(); return true; }
     catch (e) { const m = (e as Error).message; if (/already exists/.test(m)) setSrvName(m); else setErr(m); setBusy(false); return false; }
   };
   const { guard, allow } = useUnsavedGuard(dirty && !locked, save);
   const cancel = () => { if (dirty && !locked && !confirm("Discard your changes?")) return; allow(); onDone(); };
+  // Discard: back to the saved version, staying on this page
+  const discard = () => { if (!confirm("Discard your changes and go back to the saved version?")) return; setF(initial); setErr(""); setSrvName(""); val.reset(); toast.info("Changes discarded"); };
   const remove = async () => {
     if (!f.id || !confirm(`Delete the role "${f.name}"?`)) return;
     try { await api(`/roles/${f.id}`, { method: "DELETE" }); allow(); onDone(); } catch (e) { setErr((e as Error).message); }
@@ -56,8 +60,13 @@ function RoleEditor({ initial, meta, onDone }: { initial: Role; meta: Meta; onDo
         <div className="field" style={{ marginBottom: 0 }}><label htmlFor="r-desc">Description</label><input id="r-desc" disabled={locked} value={f.description} placeholder="What is this role for?" onChange={(e) => setF({ ...f, description: e.target.value })} {...val.props("description")} /><FieldError k="description" msg={val.err("description")} /></div>
       </div>
       <div className="card" style={{ maxWidth: 760 }}>
+        <h3>Which orders can they see?</h3>
+        <label className="check"><input type="checkbox" disabled={locked} checked={!!f.ownOrdersOnly} onChange={(e) => setF({ ...f, ownOrdersOnly: e.target.checked })} /><span><b>Only orders they created themselves</b> (a Seller). Other people's orders, and customers they did not add, stay hidden even at the same location.</span></label>
+        <p className="muted" style={{ marginBottom: 0 }}>Without this, they see the orders of the locations and markets you assign to each person on the Users page.</p>
+      </div>
+      <div className="card" style={{ maxWidth: 760 }}>
         <h3>Permissions</h3>
-        <p className="muted" style={{ marginTop: -4 }}>You can only give access you have yourself. "Manage" includes "view".</p>
+        <p className="muted" style={{ marginTop: -4 }}>You can only give access you have yourself. "Edit" includes "View" and "Add".</p>
         {meta.groups.map((g) => (
           <div key={g.group} className="permgroup">
             <h4>{g.group}</h4>
@@ -67,7 +76,7 @@ function RoleEditor({ initial, meta, onDone }: { initial: Role; meta: Meta; onDo
               return (
                 <label key={i.key} className={`check ${blocked ? "off" : ""}`} title={blocked ? "You don't have this permission yourself" : ""}>
                   <input type="checkbox" checked={on} disabled={locked || blocked} onChange={(e) => toggle(i.key, e.target.checked)} />
-                  <span><b>{i.key.endsWith(".view") ? "View" : i.key.endsWith(".manage") ? "Manage" : "Access"}</b> · {i.label}</span>
+                  <span><b>{ACTION_WORD(i.key)}</b> · {i.label}</span>
                 </label>
               );
             })}
@@ -77,7 +86,7 @@ function RoleEditor({ initial, meta, onDone }: { initial: Role; meta: Meta; onDo
       <div className="savebar">
         {f.id && !locked && <button className="danger" onClick={remove}>Delete role</button>}
         <span style={{ flex: 1 }} />
-        <button onClick={cancel}>{locked ? "Back" : "Discard"}</button>
+        {locked ? <button onClick={cancel}>Back</button> : dirty && <button onClick={discard}>Discard</button>}
         {!locked && <button className="primary" disabled={busy} onClick={save}>{busy ? "Saving…" : "Save"}</button>}
       </div>
     </>

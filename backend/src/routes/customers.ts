@@ -2,7 +2,8 @@ import { Router } from "express";
 import { z } from "zod";
 import { prisma, parseJson } from "../db.js";
 import { csvCell } from "../csv.js";
-import { scopeCodes } from "../auth.js";
+import { actorPerms, ownOrdersId, requirePerm, scopeCodes } from "../auth.js";
+import { has } from "../permissions.js";
 
 export const customersRouter = Router();
 
@@ -57,6 +58,12 @@ const listQuery = z.object({
   offset: z.coerce.number().int().min(0).default(0),
 });
 
+// A Seller sees only customers they added or who bought from them.
+const mine = (req: Parameters<typeof scopeCodes>[0]) => {
+  const me = ownOrdersId(req);
+  return me ? { OR: [{ createdById: me }, { orders: { some: { OR: [{ createdById: me }, { salespersonId: me }] } } }] } : {};
+};
+
 function listWhere(q: string, filter: z.infer<typeof listQuery>["filter"]) {
   const real = { orders: { some: { status: { not: "draft" } } } };
   return {
@@ -107,7 +114,7 @@ const orderByFor = (sort: z.infer<typeof listQuery>["sort"], dir: "asc" | "desc"
 
 customersRouter.get("/", async (req, res) => {
   const { q, sort, dir, filter, limit, offset } = listQuery.parse(req.query);
-  const where = listWhere(q, filter);
+  const where = { AND: [listWhere(q, filter), mine(req)] };
   if (sort === "orders") {
     const counts = await prisma.customer.findMany({
       where,
@@ -126,10 +133,11 @@ customersRouter.get("/", async (req, res) => {
 
 // ---- CSV export / import ----
 customersRouter.get("/export", async (req, res) => {
+  requirePerm(req, "customers.export");
   const ids = String(req.query.ids ?? "").split(",").filter(Boolean);
   const q = String(req.query.q ?? "").trim();
   const filter = listQuery.shape.filter.parse(req.query.filter ?? "all");
-  const rows = await customerRows(ids.length ? { id: { in: ids } } : listWhere(q, filter), [{ createdAt: "asc" }], 10000, 0);
+  const rows = await customerRows({ AND: [ids.length ? { id: { in: ids } } : listWhere(q, filter), mine(req)] }, [{ createdAt: "asc" }], 10000, 0);
   const header = ["First Name", "Last Name", "Email", "Phone", "Language", "Accepts Email Marketing", "Accepts SMS Marketing", "Accepts WhatsApp Marketing", "Tax Exempt", "Company", "Address1", "Address2", "City", "Province Code", "Country Code", "Zip", "Tags", "Note", "Total Orders", "Total Spent", "Created At"];
   const lines = rows.map((c) => {
     const a = (c.address ?? {}) as Record<string, string>;
@@ -162,6 +170,7 @@ const importRow = z.object({
 });
 
 customersRouter.post("/import", async (req, res) => {
+  requirePerm(req, "customers.manage");
   const { rows } = z.object({ rows: z.array(z.unknown()).min(1).max(1000) }).parse(req.body);
   let created = 0, updated = 0;
   const errors: { row: number; error: string }[] = [];
@@ -210,7 +219,7 @@ customersRouter.get("/search", async (req, res) => {
   const limit = Math.min(Number(req.query.limit) || 30, 100);
   const offset = Math.max(Number(req.query.offset) || 0, 0);
   const customers = await prisma.customer.findMany({
-    where: q ? { OR: [{ email: { contains: q } }, { name: { contains: q } }, { phone: { contains: q } }] } : {},
+    where: { AND: [q ? { OR: [{ email: { contains: q } }, { name: { contains: q } }, { phone: { contains: q } }] } : {}, mine(req)] },
     include: { orders: { orderBy: { createdAt: "desc" }, take: 1, select: { shippingAddress: true } } },
     orderBy: [{ name: "asc" }, { email: "asc" }, { id: "asc" }],
     take: limit,
@@ -226,6 +235,7 @@ customersRouter.get("/search", async (req, res) => {
 });
 
 customersRouter.post("/", async (req, res) => {
+  if (!has(actorPerms(req), "customers.create") && !has(actorPerms(req), "orders.manage")) throw Object.assign(new Error("You don't have permission to add customers. Ask an owner to change your role."), { status: 403 });
   const d = customerInput.parse(req.body);
   const email = d.email || null;
   const phone = d.phone || null;
@@ -233,6 +243,7 @@ customersRouter.post("/", async (req, res) => {
   if (email && (await prisma.customer.findUnique({ where: { email } }))) return void res.status(409).json({ error: "A customer with this email already exists" });
   const c = await prisma.customer.create({
     data: {
+      createdById: (req as unknown as { user?: { id: string } }).user?.id?.startsWith("key:") ? null : (req as unknown as { user?: { id: string } }).user?.id ?? null,
       email,
       phone,
       name: fullName(d),
@@ -248,7 +259,7 @@ customersRouter.post("/", async (req, res) => {
 });
 
 customersRouter.get("/:id", async (req, res) => {
-  const c = await prisma.customer.findUnique({ where: { id: req.params.id }, include: { orders: { orderBy: { createdAt: "desc" } } } });
+  const c = await prisma.customer.findFirst({ where: { id: req.params.id, ...mine(req) }, include: { orders: { orderBy: { createdAt: "desc" } } } });
   if (!c) return void res.status(404).json({ error: "not found" });
   res.json(shape(c));
 });
@@ -257,7 +268,7 @@ customersRouter.get("/:id", async (req, res) => {
 customersRouter.get("/:id/purchases", async (req, res) => {
   const scope = scopeCodes(req);
   const orders = await prisma.order.findMany({
-    where: { customerId: req.params.id, status: { not: "draft" }, ...(scope ? { market: { code: { in: scope } } } : {}) },
+    where: { customerId: req.params.id, status: { not: "draft" }, ...(scope ? { market: { code: { in: scope } } } : {}), ...(ownOrdersId(req) ? { OR: [{ createdById: ownOrdersId(req) }, { salespersonId: ownOrdersId(req) }] } : {}) },
     orderBy: { createdAt: "desc" },
     take: 100,
     select: { id: true, number: true, createdAt: true, status: true, paymentStatus: true, total: true, currency: true, channel: true, market: { select: { code: true } }, items: { select: { title: true, quantity: true, unitPrice: true } } },
@@ -266,6 +277,8 @@ customersRouter.get("/:id/purchases", async (req, res) => {
 });
 
 customersRouter.patch("/:id", async (req, res) => {
+  requirePerm(req, "customers.manage");
+  if (!(await prisma.customer.count({ where: { id: req.params.id, ...mine(req) } }))) return void res.status(404).json({ error: "not found" });
   const raw = (req.body ?? {}) as Record<string, unknown>;
   const has = (k: string) => raw[k] !== undefined; // only what was sent is changed
   const d = customerInput.partial().parse(req.body);

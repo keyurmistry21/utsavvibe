@@ -1,5 +1,6 @@
 "use client";
 
+import { toast } from "@/lib/toast";
 import { PasswordInput } from "./PasswordInput";
 import { useEffect, useState } from "react";
 import { useDirty, useUnsavedGuard } from "./unsaved";
@@ -16,7 +17,8 @@ export function ShipFrom() {
   const [msg, setMsg] = useState("");
   const [loaded, setLoaded] = useState(false);
   useEffect(() => { api<typeof blankFrom>("/settings/ship-from").then((x) => { setF(x); setLoaded(true); }).catch(() => setLoaded(true)); }, []);
-  const { dirty, markSaved } = useDirty(f, loaded);
+  const { dirty, markSaved, saved } = useDirty(f, loaded);
+  const discard = () => { if (!confirm("Discard your changes and go back to the saved version?")) return; const v = saved<typeof blankFrom>(); if (v) setF(v); setMsg(""); val.reset(); toast.info("Changes discarded"); };
   const set = (k: keyof typeof blankFrom) => (e: React.ChangeEvent<HTMLInputElement>) => setF({ ...f, [k]: e.target.value });
   const E: Record<string, string> = {
     country: f.country && !/^[A-Z]{2}$/.test(f.country) ? "Use the 2-letter country code, like GB, US or CA" : "",
@@ -51,6 +53,7 @@ export function ShipFrom() {
       </div>
       <div className="field" style={{ maxWidth: 260 }}><label htmlFor="sf-phone">Phone</label><input id="sf-phone" value={f.phone} onChange={set("phone")} {...val.props("phone")} /><FieldError k="phone" msg={val.err("phone")} /></div>
       {msg && <div className="muted">{msg}</div>}
+      {dirty && <button onClick={discard} style={{ marginRight: 8 }}>Discard</button>}
       <button className="primary" onClick={save}>Save address</button>
     </div>
   );

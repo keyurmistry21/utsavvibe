@@ -1,11 +1,13 @@
 import { csvCell } from "../csv.js";
+import { buildNotice, invoicePdf, invoiceNumber, loadNoticeOrder, NOTICE_KIND, NOTICE_TYPES, pickupPlace, type NoticeType } from "../notices.js";
+import { sendMail } from "../mail.js";
 import { Router } from "express";
 import type { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { prisma, parseJson } from "../db.js";
 import { previewEmail, sendOrderConfirmation } from "../orderEmails.js";
 import { releaseForOrder } from "../giftCards.js";
-import { orderScopeParam, scopeCodes, scopeLocations } from "../auth.js";
+import { orderLimits, orderScopeParam, requirePerm, scopeCodes, scopeLocations } from "../auth.js";
 import { emitOrder } from "../webhooks.js";
 import { audit } from "../audit.js";
 import { stripe } from "../stripe.js";
@@ -27,7 +29,6 @@ const shape = (o: any) => ({
 function orderWhere(req: Parameters<typeof scopeCodes>[0]) {
   const { status, paymentStatus, marketId, market, channel, location, from, to } = req.query as Record<string, string | undefined>;
   const scope = scopeCodes(req); // staff limited to some markets only ever see those
-  const locScope = scopeLocations(req); // ... and counter staff only see in-store sales from their own locations (online orders stay visible)
   const day = (v?: string, end = false) => (v && /^\d{4}-\d{2}-\d{2}$/.test(v) ? new Date(`${v}T${end ? "23:59:59.999" : "00:00:00"}`) : undefined);
   const gte = day(from), lte = day(to, true);
   return {
@@ -36,7 +37,7 @@ function orderWhere(req: Parameters<typeof scopeCodes>[0]) {
     ...(paymentStatus && { paymentStatus }),
     ...((channel === "online" || channel === "in_store") && { channel }),
     ...(location && { locationId: location }),
-    ...(locScope ? { OR: [{ channel: "online" }, { locationId: { in: locScope } }] } : {}),
+    AND: orderLimits(req), // assigned locations, and for Sellers only their own orders
     ...(marketId && { marketId }),
     ...(market ? { market: { code: scope && !scope.includes(market.toUpperCase()) ? "-" : market.toUpperCase() } } : scope ? { market: { code: { in: scope } } } : {}),
     ...((gte || lte) && { createdAt: { ...(gte && { gte }), ...(lte && { lte }) } }),
@@ -71,6 +72,7 @@ ordersRouter.get("/locations", async (req, res) => {
 
 // CSV of the orders the filters match (one row per order). Amounts are in the order's own currency, never mixed.
 ordersRouter.get("/export.csv", async (req, res) => {
+  requirePerm(req, "orders.export");
   const orders = await prisma.order.findMany({ where: orderWhere(req), include, orderBy: listOrder(req.query), take: 5000 });
   const head = ["Order", "Date", "Customer", "Email", "Market", "Currency", "Channel", "Location", "Items", "Subtotal", "Discount", "Shipping", "Tax", "Total", "Refunded", "Payment", "Status", "Tags"];
   const m = (n: number) => (n / 100).toFixed(2);
@@ -94,7 +96,6 @@ function dayRange(from?: string, to?: string) {
 ordersRouter.get("/stats/summary", async (req, res) => {
   const { range, market, channel, location, from, to } = req.query as Record<string, string | undefined>;
   const scope = scopeCodes(req);
-  const locScope = scopeLocations(req);
   const now = new Date();
   const start = new Date(now); start.setHours(0, 0, 0, 0);
   if (range === "7d") start.setDate(start.getDate() - 6);
@@ -106,7 +107,7 @@ ordersRouter.get("/stats/summary", async (req, res) => {
       status: { notIn: ["draft"] }, createdAt: dayRange(from, to) ?? { gte: start },
       ...((channel === "online" || channel === "in_store") && { channel }),
       ...(location && { locationId: location }),
-      ...(locScope ? { OR: [{ channel: "online" }, { locationId: { in: locScope } }] } : {}),
+      AND: orderLimits(req),
       ...(market ? { market: { code: scope && !scope.includes(market.toUpperCase()) ? "-" : market.toUpperCase() } } : scope ? { market: { code: { in: scope } } } : {}),
     },
     select: { status: true, paymentStatus: true, currency: true, total: true, refundedAmount: true, items: { select: { quantity: true } } },
@@ -125,10 +126,62 @@ ordersRouter.get("/stats/summary", async (req, res) => {
   res.json({ orders: orders.length, items, fulfilled, toFulfil, money: [...money].map(([currency, v]) => ({ currency, ...v })) });
 });
 
+// ---- Customer notices from the Orders list: reminder, pickup ready, delivered, invoice (PDF) ----
+const noticeType = z.enum(["reminder", "pickup", "delivered", "invoice"]);
+
+// What was already sent, per order and notice (latest time), so the list can show it and a second send needs a deliberate "send again".
+ordersRouter.get("/notices", async (req, res) => {
+  const ids = String(req.query.ids ?? "").split(",").filter(Boolean).slice(0, 200);
+  const rows = await prisma.emailLog.findMany({ where: { orderId: { in: ids }, status: "sent", kind: { in: Object.values(NOTICE_KIND) } }, orderBy: { createdAt: "desc" } });
+  const out: Record<string, Partial<Record<NoticeType, string>>> = {};
+  for (const r of rows) {
+    const t = NOTICE_TYPES.find((x) => NOTICE_KIND[x] === r.kind)!;
+    ((out[r.orderId!] ??= {})[t] ??= r.createdAt.toISOString());
+  }
+  res.json(out);
+});
+
+ordersRouter.post("/notify", async (req, res) => {
+  const d = z.object({ ids: z.array(z.string()).min(1).max(100), type: noticeType, force: z.boolean().default(false) }).parse(req.body);
+  const allowed = new Set((await prisma.order.findMany({ where: { id: { in: d.ids }, ...orderWhere(req) }, select: { id: true } })).map((o) => o.id)); // market and location limits apply
+  const results: { id: string; number: number | null; status: "sent" | "failed" | "skipped" | "no_email" | "already_sent" | "not_allowed"; error?: string }[] = [];
+  for (const id of d.ids) {
+    if (!allowed.has(id)) { results.push({ id, number: null, status: "not_allowed" }); continue; }
+    const o = await loadNoticeOrder(id);
+    if (!o) { results.push({ id, number: null, status: "not_allowed" }); continue; }
+    if (!o.customer?.email) { results.push({ id, number: o.number, status: "no_email" }); continue; }
+    if (!d.force && (await prisma.emailLog.count({ where: { orderId: id, kind: NOTICE_KIND[d.type], status: "sent" } }))) { results.push({ id, number: o.number, status: "already_sent" }); continue; }
+    const m = await buildNotice(o, d.type);
+    const r = await sendMail({ to: o.customer.email, kind: NOTICE_KIND[d.type] as "invoice", orderId: id, ...m });
+    results.push({ id, number: o.number, status: r.status, error: r.error });
+  }
+  await audit(req, "order_notices_sent", `${d.type} to ${results.filter((r) => r.status === "sent").length} of ${d.ids.length} orders`);
+  res.json({ results });
+});
+
 ordersRouter.get("/:id", async (req, res) => {
   const o = await prisma.order.findUnique({ where: { id: req.params.id }, include });
   if (!o) return void res.status(404).json({ error: "not found" });
   res.json(shape(o));
+});
+
+// HTML of the notice exactly as the customer gets it (logo shown inline), without sending.
+ordersRouter.get("/:id/notice-preview", async (req, res) => {
+  const t = noticeType.parse(req.query.type);
+  const o = await loadNoticeOrder(req.params.id);
+  if (!o) return void res.status(404).json({ error: "not found" });
+  const m = await buildNotice(o, t);
+  const logo = (await import("node:fs")).readFileSync((await import("node:path")).resolve(process.cwd(), "assets", "utsavvibe-logo.png")).toString("base64");
+  res.json({ to: o.customer?.email ?? null, subject: m.subject, html: m.html.replace("cid:logo", `data:image/png;base64,${logo}`), attachment: t === "invoice" ? `Invoice-${invoiceNumber(o)}.pdf` : null });
+});
+
+ordersRouter.get("/:id/invoice.pdf", async (req, res) => {
+  const o = await loadNoticeOrder(req.params.id);
+  if (!o) return void res.status(404).json({ error: "not found" });
+  const pdf = await invoicePdf(o, await pickupPlace(o));
+  res.setHeader("content-type", "application/pdf");
+  res.setHeader("content-disposition", `attachment; filename="Invoice-${invoiceNumber(o)}.pdf"`);
+  res.send(pdf);
 });
 
 ordersRouter.get("/:id/emails", async (req, res) => {
@@ -169,6 +222,7 @@ ordersRouter.patch("/:id", async (req, res) => {
   if (!current) return void res.status(404).json({ error: "not found" });
   if (current.status === "draft") return void res.status(409).json({ error: "draft orders are edited under Drafts" });
   if (d.status === "fulfilled" && current.paymentStatus !== "paid") return void res.status(409).json({ error: "only paid orders can be fulfilled" });
+  if (d.status === "cancelled" && current.status !== "cancelled") requirePerm(req, "orders.cancel"); // before anything changes
 
   const o = await prisma.order.update({
     where: { id: req.params.id },
@@ -199,6 +253,7 @@ const refundInput = z.object({
 });
 
 ordersRouter.post("/:id/refund", async (req, res) => {
+  requirePerm(req, "orders.refund");
   const d = refundInput.parse(req.body);
   const o = await prisma.order.findUnique({ where: { id: req.params.id }, include: { items: true, customer: true, market: true } });
   if (!o) return void res.status(404).json({ error: "not found" });

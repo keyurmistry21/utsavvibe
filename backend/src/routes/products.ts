@@ -9,7 +9,7 @@ import { normalizeHandle, sanitizeDescription } from "../html.js";
 import { importProduct, keepParsed, parseShopify, takeParsed } from "../shopifyImport.js";
 import { adjustStock, logMovement, logPriceChange, marketOfLocation, setLevels, type LevelInput } from "../stock.js";
 import { audit } from "../audit.js";
-import { scopeCodes } from "../auth.js";
+import { requirePerm, scopeCodes } from "../auth.js";
 import { imageFiles, imageUrls, removeFiles, saveFile, UPLOAD_DIR } from "../storage.js";
 import { copyFile } from "node:fs/promises";
 import path from "node:path";
@@ -116,8 +116,23 @@ const shape = (p: any) => ({
 // shape() plus how many units each variant has at each location.
 async function shapeFull(p: any) {
   const out = shape(p);
-  const rows = await prisma.locationStock.findMany({ where: { variantId: { in: out.variants.map((v: any) => v.id) } } });
-  for (const v of out.variants) v.locationStock = Object.fromEntries(rows.filter((r) => r.variantId === v.id).map((r) => [r.locationId, r.quantity]));
+  const ids = out.variants.map((v: any) => v.id);
+  const rows = await prisma.locationStock.findMany({ where: { variantId: { in: ids } } });
+  const locs = await prisma.location.findMany({ where: { active: true }, select: { id: true, marketId: true, country: true } });
+  const marketOf = new Map<string, string | null>();
+  for (const l of locs) marketOf.set(l.id, await marketOfLocation(prisma, l));
+  for (const v of out.variants) {
+    const mine = rows.filter((r) => r.variantId === v.id);
+    v.locationStock = Object.fromEntries(mine.map((r) => [r.locationId, r.quantity]));
+    // units counted for a market but not at any of its locations (they still count as in stock)
+    v.unassigned = {} as Record<string, number>;
+    for (const [mid, st] of Object.entries(v.stock ?? {}) as [string, { quantity: number }][]) {
+      const hasLocs = [...marketOf.values()].includes(mid);
+      if (!hasLocs) continue;
+      const placed = mine.filter((r) => marketOf.get(r.locationId) === mid).reduce((a, r) => a + r.quantity, 0);
+      if (st.quantity > placed) v.unassigned[mid] = st.quantity - placed;
+    }
+  }
   return out;
 }
 
@@ -394,6 +409,7 @@ productsRouter.get("/stats", async (req, res) => {
 
 productsRouter.post("/bulk", async (req, res) => {
   const { ids, action } = z.object({ ids: z.array(z.string()).min(1).max(200), action: z.enum(["activate", "draft", "archive", "delete"]) }).parse(req.body);
+  if (action === "delete") requirePerm(req, "products.delete");
   if (action !== "delete") {
     const r = await prisma.product.updateMany({ where: { id: { in: ids } }, data: { status: action === "activate" ? "active" : action === "draft" ? "draft" : "archived" } });
     return void res.json({ updated: r.count, deleted: 0, archived: 0 });
@@ -415,6 +431,7 @@ productsRouter.post("/bulk", async (req, res) => {
 
 // One row per variant, with a price column for every market.
 productsRouter.get("/export", async (req, res) => {
+  requirePerm(req, "products.export");
   const ids = String(req.query.ids ?? "").split(",").filter(Boolean);
   const q = listQuery.parse({ ...req.query, limit: 100, offset: 0 });
   const [products, markets] = await Promise.all([
@@ -627,6 +644,7 @@ productsRouter.put("/:id", async (req, res) => {
 });
 
 productsRouter.delete("/:id", async (req, res) => {
+  requirePerm(req, "products.delete");
   const used = await prisma.orderItem.count({ where: { variant: { productId: req.params.id } } });
   if (used) {
     await prisma.product.update({ where: { id: req.params.id }, data: { status: "archived" } });

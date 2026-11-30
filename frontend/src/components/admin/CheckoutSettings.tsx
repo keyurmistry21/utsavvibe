@@ -1,5 +1,6 @@
 "use client";
 
+import { toast } from "@/lib/toast";
 import { useEffect, useState } from "react";
 import { api, toMajor, toMinor } from "@/lib/api";
 import { Switch } from "./Switch";
@@ -16,7 +17,8 @@ export function CheckoutSettings() {
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
   useEffect(() => { if (data) { setTax(data.automaticTax); setHigh(toMajor(data.highValueMinor)); } }, [data]);
-  const { dirty, markSaved } = useDirty({ tax, high }, !!data);
+  const { dirty, markSaved, saved } = useDirty({ tax, high }, !!data);
+  const discard = () => { if (!confirm("Discard your changes and go back to the saved version?")) return; const v = saved<{ tax: boolean; high: string }>(); if (v) { setTax(v.tax); setHigh(v.high); } setErr(""); setMsg(""); toast.info("Changes discarded"); };
   const save = async (): Promise<boolean> => {
     const n = Number(high);
     if (!high.trim() || !Number.isFinite(n) || n < 0) { setErr("Enter an amount of 0 or more"); return false; }
@@ -52,6 +54,7 @@ export function CheckoutSettings() {
           <input id="cs-high" inputMode="decimal" value={high} onChange={(e) => setHigh(e.target.value)} />
           <div className="muted">A customer's first order at or above this amount (in the order's own currency) adds to its risk score.</div>
         </div>
+        {dirty && <button onClick={discard} style={{ marginRight: 8 }}>Discard</button>}
         <button className="primary" disabled={busy} onClick={save}>{busy ? "Saving…" : "Save"}</button>
       </div>
       <div className="card" style={{ maxWidth: 760 }}>

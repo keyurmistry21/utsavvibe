@@ -1,7 +1,8 @@
 "use client";
 
+import { toast } from "@/lib/toast";
 import { useDirty, useUnsavedGuard } from "./unsaved";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, hasAddress, type Address, type Customer, type Market } from "@/lib/api";
 import { countryName } from "@/lib/countries";
 import { email as emailErr, maxLen, phone as phoneErr } from "@/lib/validators";
@@ -29,6 +30,7 @@ export function NewCustomerSheet({ markets, query = "", backLabel = "Back", onCr
     phone: /^\+?\d[\d\s-]*$/.test(q) ? q : "",
     language: "en", acceptsEmail: false, acceptsSms: false, acceptsWhatsapp: false, taxExempt: false, notes: "",
   });
+  const start = useRef(f); // the form as it opened, for Discard
   const [address, setAddress] = useState<Address | null>(null);
   const [addrOpen, setAddrOpen] = useState(false);
   const [tags, setTags] = useState<string[]>([]);
@@ -71,6 +73,7 @@ export function NewCustomerSheet({ markets, query = "", backLabel = "Back", onCr
   };
   const { guard, allow } = useUnsavedGuard(dirty, save);
   const cancel = () => { if (dirty && !confirm("Discard your changes?")) return; allow(); onClose(); };
+  const discard = () => { if (!confirm("Discard your changes and clear the form?")) return; setF(start.current); setAddress(null); setTags([]); setTagText(""); setErr(""); val.reset(); toast.info("Changes discarded"); };
 
   useEffect(() => { document.querySelector("main.content")?.scrollTo({ top: 0 }); }, []);
 
@@ -153,7 +156,7 @@ export function NewCustomerSheet({ markets, query = "", backLabel = "Back", onCr
 
       <div className="savebar">
         <span style={{ flex: 1 }} />
-        <button onClick={cancel}>Discard</button>
+        {dirty && <button onClick={discard}>Discard</button>}
         <button className="primary" disabled={saving} onClick={save}>{saving ? "Saving…" : "Save"}</button>
       </div>
       {addrOpen && (

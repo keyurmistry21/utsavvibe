@@ -1,5 +1,6 @@
 "use client";
 
+import { toast } from "@/lib/toast";
 import { useEffect, useState } from "react";
 import { api, toMajor, toMinor, type Market, type Region, type ShippingRate } from "@/lib/api";
 import { useApi } from "./hooks";
@@ -66,6 +67,7 @@ function MarketEditor({ initial, onDone }: { initial: Draft; onDone: () => void 
   };
   const { guard, allow } = useUnsavedGuard(dirty, save);
   const cancel = () => { if (dirty && !confirm("Discard your changes?")) return; allow(); onDone(); };
+  const discard = () => { if (!confirm("Discard your changes and go back to the saved version?")) return; setM(initial); setErr(""); val.reset(); toast.info("Changes discarded"); };
 
   return (
     <div className="card">
@@ -112,7 +114,7 @@ function MarketEditor({ initial, onDone }: { initial: Draft; onDone: () => void 
       <button onClick={() => setM({ ...m, shippingRates: [...m.shippingRates, { name: "", amount: 0, freeOverAmount: null, minDays: null, maxDays: null }] })}><Plus />Add rate</button>
       <FieldError k="rates" msg={val.err("rates")} />
       {err && <div className="error">{err}</div>}
-      <p><button className="primary" onClick={save}>Save market</button> <button onClick={cancel}>Cancel</button></p>
+      <p><button className="primary" onClick={save}>Save market</button> {dirty ? <button onClick={discard}>Discard</button> : <button onClick={cancel}>Back</button>}</p>
     </div>
   );
 }

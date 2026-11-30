@@ -20,6 +20,7 @@ import { loadPrefs } from "./onlineStore.js";
 import { publicPolicy, publishedPolicies } from "./policies.js";
 import { publicCollection, publicCollections } from "./collections.js";
 import { publicPost, publicPosts } from "./blog.js";
+import { publicGallery } from "./gallery.js";
 import { stripeTax, recordTax } from "../tax.js";
 import { screenOrder, flag } from "../fraud.js";
 import { emitOrder } from "../webhooks.js";
@@ -117,6 +118,7 @@ storeRouter.get("/pages/:handle", async (req, res) => {
 });
 
 storeRouter.get("/collections", async (_req, res) => res.json(await publicCollections()));
+storeRouter.get("/gallery", async (_req, res) => res.json(await publicGallery()));
 storeRouter.get("/blog", async (_req, res) => res.json(await publicPosts()));
 storeRouter.get("/blog/:handle", async (req, res) => {
   const p = await publicPost(req.params.handle);

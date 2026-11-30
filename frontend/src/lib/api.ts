@@ -9,7 +9,7 @@ export type Market = {
 export type Price = { amount: number; compareAt?: number | null };
 export type Variant = {
   id?: string; title: string; options: Record<string, string>; sku?: string | null; qrActive?: boolean;
-  inventory: number; stock?: Record<string, { quantity: number; sku?: string | null; barcode?: string | null }>; locationStock?: Record<string, number>; weightG: number; barcode?: string | null; costPerItem?: number | null; prices: Record<string, Price>;
+  inventory: number; stock?: Record<string, { quantity: number; sku?: string | null; barcode?: string | null }>; locationStock?: Record<string, number>; unassigned?: Record<string, number>; weightG: number; barcode?: string | null; costPerItem?: number | null; prices: Record<string, Price>;
 };
 export type ProductImage = { id: string; url: string; thumbUrl: string; alt: string; position: number; width: number; height: number };
 export type Product = {
@@ -87,7 +87,7 @@ export async function uploadImage(productId: string, file: File, alt = ""): Prom
 
 export const api = <T>(path: string, init?: RequestInit & { json?: unknown; toast?: string | false }) => request<T>(`/api/admin${path}`, init);
 export const auth = <T>(path: string, init?: RequestInit & { json?: unknown }) => request<T>(`/api/auth${path}`, init);
-export type AdminUser = { id: string; email: string; name: string; role: string | null; owner: boolean; permissions: string[]; preferredMarket?: string | null; allowedMarkets?: string[] | null; allowedLocations?: string[] | null; twoFactor?: boolean };
+export type AdminUser = { ownOrdersOnly?: boolean; id: string; email: string; name: string; role: string | null; owner: boolean; permissions: string[]; preferredMarket?: string | null; allowedMarkets?: string[] | null; allowedLocations?: string[] | null; twoFactor?: boolean };
 
 // minor units <-> display
 export const money = (minor: number, currency: string) =>

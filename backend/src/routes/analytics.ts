@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { prisma } from "../db.js";
-import { scopeCodes } from "../auth.js";
+import { orderLimits, scopeCodes, scopeLocations } from "../auth.js";
 
 export const analyticsRouter = Router();
 
@@ -31,7 +31,7 @@ analyticsRouter.get("/summary", async (req, res) => {
   if (scope && marketCode && !scope.includes(marketCode)) return void res.status(403).json({ error: "An admin hasn't given you access to that market." });
   const mkt = marketCode ? await prisma.market.findFirst({ where: { code: marketCode } }) : null;
   const scopeCur = scope ? (await prisma.market.findMany({ where: { code: { in: scope } }, select: { currency: true } })).map((m) => m.currency) : null;
-  const marketWhere = marketCode ? { market: { code: marketCode } } : scope ? { market: { code: { in: scope } } } : {};
+  const marketWhere = { ...(marketCode ? { market: { code: marketCode } } : scope ? { market: { code: { in: scope } } } : {}), ...limitWhere(req) };
   const curWhere = mkt ? { currency: mkt.currency } : scopeCur ? { currency: { in: scopeCur } } : {};
   const [orders, expenses] = await Promise.all([
     prisma.order.findMany({ where: { paymentStatus: "paid", createdAt: { gte: from, lte: to }, ...marketWhere }, include: { market: true, items: true } }),
@@ -82,7 +82,7 @@ analyticsRouter.get("/summary", async (req, res) => {
     daily: Object.entries(daily).sort(([a], [b]) => a.localeCompare(b)).map(([date, v]) => ({ date, ...v })),
     topProducts: Object.values(top).sort((a, b) => b.quantity - a.quantity).slice(0, 10),
     customers: await prisma.customer.count(),
-    pendingOrders: await prisma.order.count({ where: { status: "open", paymentStatus: "paid" } }),
+    pendingOrders: await prisma.order.count({ where: { status: "open", paymentStatus: "paid", ...limitWhere(req) } }),
   });
 });
 
@@ -94,7 +94,7 @@ analyticsRouter.get("/yearly", async (req, res) => {
   const mkt = marketCode ? await prisma.market.findFirst({ where: { code: marketCode } }) : null;
   const scopeCur = scope ? (await prisma.market.findMany({ where: { code: { in: scope } }, select: { currency: true } })).map((m) => m.currency) : null;
   const [orders, expenses] = await Promise.all([
-    prisma.order.findMany({ where: { paymentStatus: "paid", ...(marketCode ? { market: { code: marketCode } } : scope ? { market: { code: { in: scope } } } : {}) }, select: { createdAt: true, currency: true, total: true, tax: true } }),
+    prisma.order.findMany({ where: { paymentStatus: "paid", ...(marketCode ? { market: { code: marketCode } } : scope ? { market: { code: { in: scope } } } : {}), ...limitWhere(req) }, select: { createdAt: true, currency: true, total: true, tax: true } }),
     prisma.expense.findMany({ where: mkt ? { currency: mkt.currency } : scopeCur ? { currency: { in: scopeCur } } : {}, select: { date: true, currency: true, amount: true } }),
   ]);
   const t: Record<string, { year: number; currency: string; orders: number; revenue: number; tax: number; expenses: number; net: number; profit: number }> = {};
@@ -106,12 +106,12 @@ analyticsRouter.get("/yearly", async (req, res) => {
 });
 
 // Setup checklist + sidebar badge for the admin home.
-analyticsRouter.get("/status", async (_req, res) => {
+analyticsRouter.get("/status", async (req, res) => {
   const [products, activeProducts, markets, toFulfil] = await Promise.all([
     prisma.product.count(),
     prisma.product.count({ where: { status: "active" } }),
     prisma.market.count({ where: { active: true } }),
-    prisma.order.count({ where: { status: "open", paymentStatus: "paid" } }),
+    prisma.order.count({ where: { status: "open", paymentStatus: "paid", ...limitWhere(req) } }),
   ]);
   res.json({ products, activeProducts, markets, toFulfil, stripeConfigured: !!process.env.STRIPE_SECRET_KEY, webhookConfigured: !!process.env.STRIPE_WEBHOOK_SECRET });
 });
@@ -120,10 +120,18 @@ analyticsRouter.get("/status", async (_req, res) => {
 const LOW_STOCK = 5;
 type Cell = { currency: string; sales: number; orders: number };
 
+// Order limits for this person (assigned locations, own orders) plus the location they picked in the sidebar, if any.
+function limitWhere(req: Parameters<typeof scopeCodes>[0]) {
+  const loc = req.query.location ? String(req.query.location) : "";
+  const allowed = scopeLocations(req);
+  const pick = loc && (!allowed || allowed.includes(loc)) ? [{ locationId: loc }] : loc ? [{ locationId: "-" }] : [];
+  return { AND: [...orderLimits(req), ...pick] };
+}
+
 async function scopeWhere(req: Parameters<typeof scopeCodes>[0], marketCode: string | null) {
   const scope = scopeCodes(req);
   if (scope && marketCode && !scope.includes(marketCode)) throw Object.assign(new Error("An admin hasn't given you access to that market."), { status: 403 });
-  return marketCode ? { market: { code: marketCode } } : scope ? { market: { code: { in: scope } } } : {};
+  return { ...(marketCode ? { market: { code: marketCode } } : scope ? { market: { code: { in: scope } } } : {}), ...limitWhere(req) };
 }
 
 analyticsRouter.get("/insights", async (req, res) => {

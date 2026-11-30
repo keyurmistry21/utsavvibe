@@ -1,5 +1,6 @@
 "use client";
 
+import { toast } from "@/lib/toast";
 import { useState } from "react";
 import { api } from "@/lib/api";
 import { ArrowLeft } from "../Icons";
@@ -33,7 +34,8 @@ function PolicyEditor({ row, onDone }: { row: Row; onDone: () => void }) {
     try { await api(`/policies/${row.key}`, { method: "PUT", json: { content: value } }); allow(); onDone(); return true; } catch (e) { setErr((e as Error).message); setBusy(false); return false; }
   };
   const { guard, allow } = useUnsavedGuard(dirty, save);
-  const discard = () => { if (dirty && !confirm("Discard your changes?")) return; allow(); onDone(); };
+  const back = () => { if (dirty && !confirm("Discard your changes?")) return; allow(); onDone(); };
+  const discard = () => { if (!confirm("Discard your changes and go back to the saved version?")) return; setContent(null); setReset((n) => n + 1); setErr(""); toast.info("Changes discarded"); };
   const useTemplate = () => {
     if (value.replace(/<[^>]*>/g, "").trim() && !confirm("Replace what you have written with the starter template?")) return;
     setContent(TEMPLATES[row.key] ?? ""); setReset((n) => n + 1);
@@ -41,14 +43,14 @@ function PolicyEditor({ row, onDone }: { row: Row; onDone: () => void }) {
   return (
     <>
       {guard}
-      <div className="crumbbar"><button className="link crumb" onClick={discard}><ArrowLeft />Policies</button></div>
+      <div className="crumbbar"><button className="link crumb" onClick={back}><ArrowLeft />Policies</button></div>
       <div className="pagehead"><h2>{row.title}</h2><div className="headtools"><button onClick={useTemplate}>Use starter template</button></div></div>
       {err && <div className="error">{err}</div>}
       <div className="card" style={{ maxWidth: 820 }}>
         {data ? <RichTextEditor value={value} onChange={setContent} resetKey={`${row.key}-${reset}-${data ? "1" : "0"}`} placeholder="Write the policy…" /> : <p className="muted">Loading…</p>}
         <p className="muted" style={{ marginBottom: 0 }}>Leave it empty to unpublish. Published policies are linked in the footer of your online store. Templates contain [brackets] you must fill in, and aren't legal advice.</p>
       </div>
-      <div className="savebar"><span style={{ flex: 1 }} /><button onClick={discard}>Discard</button><button className="primary" disabled={busy || !data} onClick={save}>{busy ? "Saving…" : "Save"}</button></div>
+      <div className="savebar"><span style={{ flex: 1 }} />{dirty && <button onClick={discard}>Discard</button>}<button className="primary" disabled={busy || !data} onClick={save}>{busy ? "Saving…" : "Save"}</button></div>
     </>
   );
 }

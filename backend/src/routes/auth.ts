@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { z } from "zod";
 import { prisma } from "../db.js";
-import { permsOf } from "../permissions.js";
+import { permsOf, ownOrdersOnly, withOverrides } from "../permissions.js";
 import { createSession, currentUser, destroySession, hashPassword, marketScope, locationScope, requireAdmin, usesApiKey, verifyPassword, workingMarket } from "../auth.js";
 import { audit } from "../audit.js";
 import { decrypt, encrypt } from "../secrets.js";
@@ -27,7 +27,8 @@ const fail = (k: string) => {
 const dummy = hashPassword("not-a-real-password");
 
 type U = { id: string; email: string; name: string; totpEnabled?: boolean; preferredMarket?: string | null; allowedMarkets?: string | null; allowedLocations?: string | null; role?: { id: string; name: string; isSystem: boolean; permissions: string } | null };
-const publicUser = (u: U) => ({ id: u.id, email: u.email, name: u.name, role: u.role?.name ?? null, owner: permsOf(u.role).owner, permissions: [...permsOf(u.role).set], twoFactor: !!u.totpEnabled, preferredMarket: workingMarket(u), allowedMarkets: marketScope(u), allowedLocations: locationScope(u) });
+const eff = (u: U & { permissionGrants?: string | null; permissionRevokes?: string | null }) => (u.role ? withOverrides(u.role as never, u.permissionGrants, u.permissionRevokes) : u.role) as U["role"];
+const publicUser = (u: U) => ({ ownOrdersOnly: ownOrdersOnly(eff(u) as never), id: u.id, email: u.email, name: u.name, role: u.role?.name ?? null, owner: permsOf(eff(u) as never).owner, permissions: [...permsOf(eff(u) as never).set], twoFactor: !!u.totpEnabled, preferredMarket: workingMarket(u), allowedMarkets: marketScope(u), allowedLocations: locationScope(u) });
 
 authRouter.post("/login", async (req, res) => {
   const { email, password, code } = z.object({ email: z.string().email(), password: z.string().min(1).max(200), code: z.string().max(10).optional() }).parse(req.body);

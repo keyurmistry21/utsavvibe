@@ -131,6 +131,7 @@ posRouter.post("/sale", async (req, res) => {
         ...(cash ? { paymentStatus: "paid", shippedAt: new Date() } : {}),
         channel: "in_store",
         ...(d.clientRef ? { clientRef: d.clientRef } : {}),
+        createdById: user.id,
         salespersonId: user.id,
         salespersonName: user.name || user.email,
         locationId: location?.id ?? null,

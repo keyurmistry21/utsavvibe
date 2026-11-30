@@ -1,5 +1,6 @@
 "use client";
 
+import { toast } from "@/lib/toast";
 import Link from "next/link";
 import { useDirty, useUnsavedGuard } from "./unsaved";
 import { useRouter } from "next/navigation";
@@ -25,7 +26,13 @@ type CustomForm = { title: string; price: string; qty: string; taxable: boolean;
 const UNIT_G = { kg: 1000, g: 1, lb: 453.592, oz: 28.3495 } as const;
 const blankCustom = (): CustomForm => ({ title: "", price: "", qty: "1", taxable: true, physical: true, weight: "", unit: "kg" });
 
+// Remounting resets every field (and reloads a saved draft), which is what Discard needs.
 export function DraftEditor({ id }: { id?: string }) {
+  const [rev, setRev] = useState(0);
+  return <DraftEditorInner key={rev} id={id} onDiscard={() => { setRev((n) => n + 1); toast.info("Changes discarded"); }} />;
+}
+
+function DraftEditorInner({ id, onDiscard }: { id?: string; onDiscard: () => void }) {
   const router = useRouter();
   const [markets, setMarkets] = useState<Market[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
@@ -206,7 +213,7 @@ export function DraftEditor({ id }: { id?: string }) {
       </div>
       <div className="pagehead">
         <h2>{id ? "Edit draft order" : "Create order"}</h2>
-        <button className="primary" disabled={!canSave} onClick={save}>{saving ? "Saving…" : "Save draft"}</button>
+        <span className="headtools">{dirty && <button onClick={() => { if (confirm("Discard your changes and go back to the saved version?")) onDiscard(); }}>Discard</button>}<button className="primary" disabled={!canSave} onClick={save}>{saving ? "Saving…" : "Save draft"}</button></span>
       </div>
       {err && <div className="error">{err}</div>}
 

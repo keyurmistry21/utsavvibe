@@ -1,5 +1,6 @@
 "use client";
 
+import { toast } from "@/lib/toast";
 import { useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
 import { maxLen, required } from "@/lib/validators";
@@ -97,6 +98,9 @@ function Editor({ initial, onDone, onDuplicate }: { initial: Form; onDone: () =>
       setDuplicating(false);
     }
   };
+
+  // Discard: back to the saved version, staying on this page
+  const discard = () => { if (!confirm("Discard your changes and go back to the saved version?")) return; setF(initial); setErr(""); setSrv(""); setUpErr(""); val.reset(); toast.info("Changes discarded"); };
   const remove = async () => {
     if (!f.id || !confirm("Delete this post? Its link will stop working.")) return;
     try { await api(`/blog/posts/${f.id}`, { method: "DELETE" }); allow(); onDone(); } catch (e) { setErr((e as Error).message); }
@@ -162,7 +166,7 @@ function Editor({ initial, onDone, onDuplicate }: { initial: Form; onDone: () =>
       <div className="savebar">
         {f.id && <button className="danger" disabled={busy} onClick={remove}>Delete post</button>}
         <span style={{ flex: 1 }} />
-        <button disabled={busy} onClick={cancel}>Discard</button>
+        {dirty && <button disabled={busy} onClick={discard}>Discard</button>}
         <button className="primary" disabled={busy} onClick={save}>{saving ? "Saving…" : "Save"}</button>
       </div>
     </>

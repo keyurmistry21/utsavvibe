@@ -4,7 +4,7 @@ import { prisma } from "../db.js";
 import { actor, assertLocationAllowed, scopeCodes, scopeLocations } from "../auth.js";
 import { audit } from "../audit.js";
 import { imageUrls } from "../storage.js";
-import { adjustLocationStock, assignUnassigned, logMovement, marketOfLocation, restoreMovement, restorePriceChange } from "../stock.js";
+import { adjustLocationStock, adjustStock, assignUnassigned, logMovement, marketOfLocation, restoreMovement, restorePriceChange } from "../stock.js";
 
 // Stock by location (warehouse, shop): counts, adjustments, assigning legacy per-market stock, and transfers between locations.
 export const inventoryRouter = Router();
@@ -43,11 +43,16 @@ inventoryRouter.get("/", async (req, res) => {
     const mine = stockByVariant.get(v.id) ?? [];
     const byLocation: Record<string, number> = {};
     for (const l of locs) byLocation[l.id] = mine.find((s) => s.locationId === l.id)?.quantity ?? 0;
-    // unassigned = market counts minus what the locations of that market hold
+    // unassigned = market counts minus what the locations of that market hold (per market, and in total)
     let unassigned = 0;
-    for (const lv of v.levels) unassigned += lv.quantity - mine.filter((s) => marketOf.get(s.locationId) === lv.marketId).reduce((a, s) => a + s.quantity, 0);
+    const unassignedByMarket: Record<string, number> = {};
+    for (const lv of v.levels) {
+      const free = Math.max(0, lv.quantity - mine.filter((s) => marketOf.get(s.locationId) === lv.marketId).reduce((a, s) => a + s.quantity, 0));
+      if (free > 0) unassignedByMarket[lv.marketId] = free;
+      unassigned += free;
+    }
     const imgId = v.imageId ?? v.product.images[0]?.id;
-    return { variantId: v.id, productId: v.product.id, thumbUrl: imgId ? imageUrls(imgId).thumbUrl : null, product: v.product.title, variant: v.title === "Default" ? "" : v.title, sku: v.sku, tracked: v.product.trackInventory, byLocation, unassigned: Math.max(0, unassigned), total: v.inventory };
+    return { variantId: v.id, productId: v.product.id, thumbUrl: imgId ? imageUrls(imgId).thumbUrl : null, product: v.product.title, variant: v.title === "Default" ? "" : v.title, sku: v.sku, tracked: v.product.trackInventory, byLocation, unassigned, unassignedByMarket, total: v.inventory };
   });
   const markets = await prisma.market.findMany({ where: { active: true }, include: { regions: true }, orderBy: { code: "asc" } });
   const mk = new Map(markets.map((m) => [m.id, m]));
@@ -59,11 +64,32 @@ inventoryRouter.get("/", async (req, res) => {
 
 // Receive new stock at a location (+) or write stock off (-).
 inventoryRouter.post("/adjust", async (req, res) => {
-  const d = z.object({ variantId: z.string(), locationId: z.string(), delta: z.number().int().min(-100000).max(100000).refine((n) => n !== 0, "Enter a quantity"), reason: z.string().trim().max(200).default("") }).parse(req.body);
-  assertLocationAllowed(req, d.locationId);
-  const loc = await prisma.location.findUnique({ where: { id: d.locationId } });
-  await prisma.$transaction(async (tx) => { await adjustLocationStock(tx, d.variantId, d.locationId, d.delta); await logMovement(tx, { variantId: d.variantId, locationId: d.locationId, marketId: loc ? await marketOfLocation(tx, loc) : null, delta: d.delta, source: "inventory", reason: d.reason, actorEmail: actor(req).email }); });
-  await audit(req, "stock_adjusted", `${d.delta > 0 ? "+" : ""}${d.delta} at location ${d.locationId} (${d.reason || "no reason"})`);
+  const d = z.object({ variantId: z.string(), locationId: z.string().optional(), marketId: z.string().optional(), delta: z.number().int().min(-100000).max(100000).refine((n) => n !== 0, "Enter a quantity"), reason: z.string().trim().max(200).default("") }).parse(req.body);
+  if (d.locationId) {
+    assertLocationAllowed(req, d.locationId);
+    const loc = await prisma.location.findUnique({ where: { id: d.locationId } });
+    await prisma.$transaction(async (tx) => { await adjustLocationStock(tx, d.variantId, d.locationId!, d.delta); await logMovement(tx, { variantId: d.variantId, locationId: d.locationId, marketId: loc ? await marketOfLocation(tx, loc) : null, delta: d.delta, source: "inventory", reason: d.reason, actorEmail: actor(req).email }); });
+    await audit(req, "stock_adjusted", `${d.delta > 0 ? "+" : ""}${d.delta} at location ${d.locationId} (${d.reason || "no reason"})`);
+    return void res.json({ ok: true });
+  }
+  // no location: change the part of a market's count that is not at any location (it can only go down to zero)
+  if (!d.marketId) throw bad("Choose a location or a market");
+  const scope = scopeCodes(req);
+  const mk = await prisma.market.findUnique({ where: { id: d.marketId } });
+  if (!mk) throw bad("unknown market");
+  if (scope && !scope.includes(mk.code)) throw bad("You cannot work in that market", 403);
+  await prisma.$transaction(async (tx) => {
+    const level = (await tx.inventoryLevel.findUnique({ where: { variantId_marketId: { variantId: d.variantId, marketId: d.marketId! } } }))?.quantity ?? 0;
+    const locs = await tx.location.findMany({ where: { active: true }, select: { id: true, marketId: true, country: true } });
+    const ids: string[] = [];
+    for (const l of locs) if ((await marketOfLocation(tx, l)) === d.marketId) ids.push(l.id);
+    const placed = (await tx.locationStock.aggregate({ _sum: { quantity: true }, where: { variantId: d.variantId, locationId: { in: ids } } }))._sum.quantity ?? 0;
+    const free = Math.max(0, level - placed);
+    if (free + d.delta < 0) throw bad(`Only ${free} not at any location`, 409);
+    await adjustStock(tx, d.variantId, d.marketId!, d.delta);
+    await logMovement(tx, { variantId: d.variantId, marketId: d.marketId, delta: d.delta, source: "inventory", reason: d.reason || "Not at any location", actorEmail: actor(req).email });
+  });
+  await audit(req, "stock_adjusted", `${d.delta > 0 ? "+" : ""}${d.delta} not at any location in ${mk.code}`);
   res.json({ ok: true });
 });
 

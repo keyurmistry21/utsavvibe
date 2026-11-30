@@ -1,5 +1,6 @@
 "use client";
 
+import { useCan } from "@/lib/perms";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, download, money, type CustomerRow, type Market } from "@/lib/api";
 import { CustomerDetails } from "./CustomerDetails";
@@ -49,6 +50,7 @@ const defaultView = (): View => ({ order: COLS.map((c) => c.key), visible: DEFAU
 const loadCustomerView = (): View => loadView(KEY, COLS.map((c) => c.key), DEFAULT_VISIBLE, SORT_KEYS, "updated" as Sort);
 
 export function Customers() {
+  const { can } = useCan();
   const [view, setViewState] = useState<View>(defaultView());
   const [ready, setReady] = useState(false);
   const [q, setQ] = useState("");
@@ -113,9 +115,9 @@ export function Customers() {
           Customers
         </h2>
         <div className="headtools">
-          <button onClick={exportCsv}>{sel.size ? `Export ${sel.size} selected` : "Export"}</button>
-          <button onClick={() => setImporting(true)}>Import</button>
-          <button className="primary" onClick={() => setAdding(true)}>Add customer</button>
+          {can("customers.export") && <button onClick={exportCsv}>{sel.size ? `Export ${sel.size} selected` : "Export"}</button>}
+          {can("customers.manage") && <button onClick={() => setImporting(true)}>Import</button>}
+          {can("customers.create") && <button className="primary" onClick={() => setAdding(true)}>Add customer</button>}
         </div>
       </div>
 
@@ -138,7 +140,7 @@ export function Customers() {
       {error && <div className="error">{error}</div>}
 
       {sel.size > 0 && (
-        <div className="pl-bulk" role="toolbar" aria-label="Selected customers"><label><input type="checkbox" checked={allSel} onChange={toggleAll} aria-label="Select all" /> {sel.size} selected</label><button onClick={exportCsv}>Export selected</button><button className="link" onClick={() => setSel(new Set())}>Clear</button></div>
+        <div className="pl-bulk" role="toolbar" aria-label="Selected customers"><label><input type="checkbox" checked={allSel} onChange={toggleAll} aria-label="Select all" /> {sel.size} selected</label>{can("customers.export") && <button onClick={exportCsv}>Export selected</button>}<button className="link" onClick={() => setSel(new Set())}>Clear</button></div>
       )}
 
       <div className="xr-list labelled-admin-list customers-list">

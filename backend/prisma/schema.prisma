@@ -132,6 +132,7 @@ model VariantPrice {
 
 model Customer {
   id              String   @id @default(cuid())
+  createdById     String?  // AdminUser who added this customer in the admin
   email           String?  @unique // phone-only customers are allowed
   name            String   @default("")
   phone           String?
@@ -187,6 +188,7 @@ model Order {
   recoveryEmailAt DateTime?   // when the reminder was sent (once per order)
   taxCalcId       String?     // Stripe Tax calculation id
   channel         String      @default("online") // online | in_store (salesperson sold it by scanning the product QR)
+  createdById     String?     // AdminUser who created this order in the admin (draft or in-store sale); Sellers only see their own
   salespersonId   String?     // AdminUser who made an in-store sale
   salespersonName String?     // name kept on the order so reports survive staff deletion
   locationId      String?     // store location of an in-store sale
@@ -243,6 +245,8 @@ model AdminUser {
   preferredMarket String? @db.VarChar(8) // market code this staff member works in; null = all markets
   allowedLocations String? @db.Text // JSON array of location ids this staff member may sell from and move stock at; null/empty = all
   allowedMarkets  String? @db.Text // JSON array of market codes an admin lets them work in (sell, create orders, record expenses); null/empty = all
+  permissionGrants  String? @db.Text // JSON array: permissions added on top of the role, for this person only
+  permissionRevokes String? @db.Text // JSON array: permissions taken away from the role, for this person only
   sessions     Session[]
 }
 
@@ -253,6 +257,7 @@ model Role {
   description String      @default("") @db.VarChar(300)
   permissions String      @db.Text // JSON array of permission keys
   isSystem    Boolean     @default(false)
+  ownOrdersOnly Boolean   @default(false) // true = people in this role only see orders they created themselves (Seller)
   createdAt   DateTime    @default(now())
   users       AdminUser[]
 }
@@ -383,6 +388,26 @@ model BlogPost {
   seoDescription String    @default("") @db.VarChar(500)
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt
+}
+
+// ---- customer celebration gallery: photos staff pick and upload by hand ----
+model CelebrationPhoto {
+  id            String   @id @default(cuid())
+  image         String   @db.VarChar(500) // /uploads/gallery-….webp
+  thumb         String   @default("") @db.VarChar(500)
+  image2        String   @default("") @db.VarChar(500) // optional second photo: the idol on its own (the first is the decorated setup)
+  thumb2        String   @default("") @db.VarChar(500)
+  width         Int      @default(0)
+  height        Int      @default(0)
+  caption       String   @default("") @db.VarChar(300)
+  name          String   @default("") @db.VarChar(100) // first name or family, shown as given
+  place         String   @default("") @db.VarChar(100) // e.g. Toronto, ON
+  year          Int?
+  productHandle String   @default("") @db.VarChar(200) // optional link to the idol shown
+  published     Boolean  @default(true)
+  sortOrder     Int      @default(0)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
 }
 
 // ---- gift cards ----

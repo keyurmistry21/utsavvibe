@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { money } from "@/lib/api";
 import type { StoreProduct } from "@/lib/store";
 import { useCart } from "./cart";
@@ -9,34 +9,86 @@ import { ArrowRight } from "../Icons";
 import { track } from "@/lib/track";
 import { usePdpImage } from "./PdpImage";
 
+/** Variant chips, big animated price, quantity and one Add to cart button that flies the product to the cart icon. */
 export function AddToCart({ product, market, highlight }: { product: StoreProduct; market: string; highlight?: string }) {
   const { add } = useCart();
-  const [added, setAdded] = useState<string | null>(null);
   const { set: showImage } = usePdpImage();
+  const multi = product.variants.length > 1;
+  const start = product.variants.find((v) => v.id === highlight) ?? product.variants.find((v) => v.inStock && v.price != null) ?? product.variants[0];
+  const [sel, setSel] = useState(start?.id);
+  const [qty, setQty] = useState(1);
+  const [done, setDone] = useState(false);
+  const btn = useRef<HTMLButtonElement>(null);
+  const v = product.variants.find((x) => x.id === sel) ?? start;
+
+  useEffect(() => { if (start?.imageUrl) showImage(start.imageUrl); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, []);
+  useEffect(() => { if (!done) return; const t = setTimeout(() => setDone(false), 2600); return () => clearTimeout(t); }, [done]);
+  if (!v) return null;
+
+  const max = v.stockLeft != null ? Math.max(1, v.stockLeft) : 99;
+  const can = v.inStock && v.price != null;
+  const pick = (id: string) => { const n = product.variants.find((x) => x.id === id); if (!n) return; setSel(id); setQty(1); setDone(false); if (n.imageUrl) showImage(n.imageUrl); };
+
+  // a small orange dot flies from the button to the cart icon in the header
+  const fly = () => {
+    const from = btn.current?.getBoundingClientRect(), to = document.querySelector(".sf-cart")?.getBoundingClientRect();
+    if (!from || !to || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const dot = document.createElement("span");
+    dot.className = "pdx-fly";
+    dot.style.cssText = `left:${from.left + from.width / 2 - 11}px;top:${from.top + from.height / 2 - 11}px`;
+    document.body.appendChild(dot);
+    const dx = to.left + to.width / 2 - (from.left + from.width / 2), dy = to.top + to.height / 2 - (from.top + from.height / 2);
+    dot.animate([{ transform: "translate(0,0) scale(1)", opacity: 1 }, { transform: `translate(${dx * 0.5}px,${dy * 0.5 - 90}px) scale(.9)`, opacity: 1, offset: 0.5 }, { transform: `translate(${dx}px,${dy}px) scale(.3)`, opacity: .4 }], { duration: 750, easing: "cubic-bezier(.5,0,.3,1)" }).onfinish = () => {
+      dot.remove();
+      document.querySelector(".sf-cart")?.animate([{ transform: "scale(1)" }, { transform: "scale(1.3) rotate(-8deg)" }, { transform: "scale(1)" }], { duration: 380 });
+    };
+  };
+
+  const addIt = () => {
+    if (!can) return;
+    add({ variantId: v.id, title: v.title === "Default" ? product.title : `${product.title} — ${v.title}`, image: v.imageUrl ?? product.images[0]?.thumbUrl }, qty);
+    track("add_to_cart", { data: { currency: product.currency, value: ((v.price ?? 0) * qty) / 100, items: [{ item_id: v.id, item_name: product.title, price: (v.price ?? 0) / 100, quantity: qty }] } });
+    setDone(true);
+    fly();
+  };
+  const label = !v.inStock ? "Sold out" : done ? "Added to cart ✓" : v.price != null ? `Add to cart · ${money(v.price * qty, product.currency)}` : "Unavailable";
 
   return (
-    <div className="card">
-      {product.variants.map((v) => (
-        <div key={v.id} onMouseEnter={() => v.imageUrl && showImage(v.imageUrl)} onClick={() => v.imageUrl && showImage(v.imageUrl)} className={`row ${highlight === v.id && product.variants.length > 1 ? "vhit" : ""}`} style={{ justifyContent: "space-between", marginBottom: 8 }}>
-          <span>{v.imageUrl && product.variants.length > 1 && <img src={v.imageUrl} alt="" width={36} height={36} style={{ objectFit: "cover", borderRadius: 6, marginRight: 8, verticalAlign: "middle" }} />}{product.variants.length > 1 ? v.title : "Price"}{highlight === v.id && product.variants.length > 1 && <em className="vhit-tag">Scanned</em>}{v.inStock && v.stockLeft != null && <em className="lowstock">Only {v.stockLeft} left</em>}</span>
-          <span className="price">
-            {v.price != null && money(v.price, product.currency)}
-          </span>
-          <button
-            className="primary"
-            style={{ flex: "none" }}
-            disabled={!v.inStock || v.price == null}
-            onClick={() => {
-              add({ variantId: v.id, title: v.title === "Default" ? product.title : `${product.title} — ${v.title}`, image: v.imageUrl ?? product.images[0]?.thumbUrl });
-              setAdded(v.id);
-              track("add_to_cart", { data: { currency: product.currency, value: (v.price ?? 0) / 100, items: [{ item_id: v.id, item_name: product.title, price: (v.price ?? 0) / 100, quantity: 1 }] } });
-            }}
-          >
-            {v.inStock ? (added === v.id ? "Added ✓" : "Add to cart") : "Sold out"}
-          </button>
+    <div className="pdx-buy">
+      <div className="pdx-pricebar">
+        <b key={v.id + qty} className="pdx-price">{v.price != null ? money(v.price, product.currency) : "—"}</b>
+        {v.inStock
+          ? <span className={`pdx-stock ${v.stockLeft != null && v.stockLeft <= 5 ? "low" : ""}`}><i />{v.stockLeft != null && v.stockLeft <= 5 ? `Only ${v.stockLeft} left` : "In stock"}</span>
+          : <span className="pdx-stock out"><i />Sold out</span>}
+      </div>
+
+      {multi && (
+        <div className="pdx-opts" role="radiogroup" aria-label="Choose an option">
+          {product.variants.map((o) => (
+            <button key={o.id} role="radio" aria-checked={o.id === v.id} className={`pdx-chip ${o.id === v.id ? "on" : ""} ${!o.inStock ? "gone" : ""}`} onClick={() => pick(o.id)}>
+              {o.imageUrl && <img src={o.imageUrl} alt="" width={28} height={28} />}
+              <span>{o.title}</span>
+              {highlight === o.id && <em>Scanned</em>}
+            </button>
+          ))}
         </div>
-      ))}
-      {added && <Link href={`/${market}/cart`}>View cart<ArrowRight /></Link>}
+      )}
+
+      <div className="pdx-actions">
+        <div className="pdx-qty" aria-label="Quantity">
+          <button onClick={() => setQty((q) => Math.max(1, q - 1))} disabled={qty <= 1} aria-label="One less">−</button>
+          <output key={qty}>{qty}</output>
+          <button onClick={() => setQty((q) => Math.min(max, q + 1))} disabled={qty >= max} aria-label="One more">+</button>
+        </div>
+        <button ref={btn} className={`pdx-add ${done ? "done" : ""}`} disabled={!can} onClick={addIt}><span>{label}</span></button>
+      </div>
+      {done && <Link className="pdx-viewcart" href={`/${market}/cart`}>View cart<ArrowRight /></Link>}
+
+      {/* phones: the button follows you down the page */}
+      <div className="pdx-sticky" aria-hidden={!can}>
+        <div><small>{multi ? v.title : product.title}</small><b>{v.price != null ? money(v.price * qty, product.currency) : ""}</b></div>
+        <button className={`pdx-add ${done ? "done" : ""}`} disabled={!can} onClick={addIt}><span>{!v.inStock ? "Sold out" : done ? "Added ✓" : "Add to cart"}</span></button>
+      </div>
     </div>
   );
 }

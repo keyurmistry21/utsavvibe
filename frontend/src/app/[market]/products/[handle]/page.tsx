@@ -81,21 +81,27 @@ export default async function ProductPage({ params, searchParams }: Props) {
       ]} />
       <p className="crumbs"><Link href={`/${market}`}>Shop</Link> / {p.title}</p>
       <PdpImageProvider initial={p.variants.find((v) => v.id === variant)?.imageUrl}>
-      <div className="pdp">
+      <div className="pdp pdx">
         <Gallery images={p.images} title={p.title} />
-        <div>
+        <div className="pdx-info">
+          {p.tags.filter((t) => t !== "demo").length > 0 && <div className="pdx-tags">{p.tags.filter((t) => t !== "demo").slice(0, 4).map((t) => <span key={t}>{t}</span>)}</div>}
           <h1>{p.title} <WishButton id={p.id} title={p.title} className="pdp-wish" /></h1>
           {rv?.count ? <a href="#reviews" className="ratingline" aria-label={`${rv.average} out of 5 stars, ${rv.count} reviews`}><span className="stars" aria-hidden="true">{"★★★★★".slice(0, Math.round(rv.average ?? 0))}<i>{"★★★★★".slice(Math.round(rv.average ?? 0))}</i></span> {rv.average} ({rv.count})</a> : null}
           <AddToCart product={p} market={market.toLowerCase()} highlight={variant} />
-          {/* sanitized by the API when the product is saved */}
-          <div className="desc" dangerouslySetInnerHTML={{ __html: p.descriptionHtml }} />
-          <ul className="notes">
-            <li>{current.taxInclusive ? "Price includes tax" : "Tax calculated at checkout"}</li>
-            {current.shippingRates[0] && <li>Delivery: {current.shippingRates[0].name}{current.shippingRates[0].freeOverAmount != null ? " (free over threshold)" : ""}</li>}
-            {p.regions.length > 0 && <li>Available in: {p.regions.map((c) => current.regions.find((r) => r.code === c)?.name ?? c).join(", ")}</li>}
-            <li>Secure payment with Stripe</li>
+          <ul className="pdx-trust">
+            <li><svg viewBox="0 0 24 24" aria-hidden><path d="M3 7h11v9H3zM14 10h4l3 3v3h-7M7 19a1.5 1.5 0 100-3 1.5 1.5 0 000 3zM17 19a1.5 1.5 0 100-3 1.5 1.5 0 000 3z" /></svg><b>{current.shippingRates[0]?.freeOverAmount != null ? "Free delivery" : "Fast delivery"}</b><span>{current.shippingRates[0]?.freeOverAmount != null ? "on qualifying orders" : current.shippingRates[0]?.name ?? "to your door"}</span></li>
+            <li><svg viewBox="0 0 24 24" aria-hidden><path d="M12 3l8 3v6c0 4.5-3.2 7.8-8 9-4.8-1.2-8-4.5-8-9V6zM9 12l2 2 4-4" /></svg><b>Secure payment</b><span>Cards via Stripe</span></li>
+            <li><svg viewBox="0 0 24 24" aria-hidden><path d="M20 12a8 8 0 11-3-6.2M20 4v5h-5" /></svg><b>{current.taxInclusive ? "Tax included" : "Tax at checkout"}</b><span>No surprises</span></li>
           </ul>
-          <div className="tags">{p.tags.filter((t) => t !== "demo").map((t) => <span key={t} className="chip">{t}</span>)}</div>
+          {p.descriptionHtml && <details className="pdx-acc" open><summary>Description</summary>{/* sanitized by the API when the product is saved */}<div className="desc" dangerouslySetInnerHTML={{ __html: p.descriptionHtml }} /></details>}
+          <details className="pdx-acc"><summary>Delivery and tax</summary>
+            <ul className="notes">
+              <li>{current.taxInclusive ? "Price includes tax" : "Tax calculated at checkout"}</li>
+              {current.shippingRates[0] && <li>Delivery: {current.shippingRates[0].name}{current.shippingRates[0].freeOverAmount != null ? " (free over threshold)" : ""}</li>}
+              {p.regions.length > 0 && <li>Available in: {p.regions.map((c) => current.regions.find((r) => r.code === c)?.name ?? c).join(", ")}</li>}
+              <li>Secure payment with Stripe</li>
+            </ul>
+          </details>
         </div>
       </div>
       </PdpImageProvider>

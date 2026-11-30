@@ -1,5 +1,6 @@
 "use client";
 
+import { toast } from "@/lib/toast";
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import { defaultStorefrontLogos } from "@/lib/brand";
@@ -39,7 +40,7 @@ export function Preferences() {
     metaTitle: p ? maxLen(p.metaTitle, 70, "The title") : "",
     metaDescription: p ? maxLen(p.metaDescription, 320, "The description") : "",
   });
-  const { dirty, markSaved } = useDirty(p, !!p);
+  const { dirty, markSaved, saved } = useDirty(p, !!p);
   const uploadLogo = async (slot: LogoSlot, file: File) => {
     setUploadError("");
     setMsg(null);
@@ -64,6 +65,7 @@ export function Preferences() {
       setUploading(null);
     }
   };
+  const discard = () => { if (!confirm("Discard your changes and go back to the saved version?")) return; const v = saved<Prefs>(); if (v) setP(v); setMsg(null); val.reset(); toast.info("Changes discarded"); };
   const save = async (): Promise<boolean> => {
     if (!p || busy || !val.submit()) return false;
     setSaving(true); setMsg(null);
@@ -158,7 +160,7 @@ export function Preferences() {
             <MenuCard id="header" title="Header menu" hint="Links across the top of every storefront page. A link of / is the shop home. Add drop-down links under an item to show a menu when visitors point at it." items={p.headerMenu} onChange={(headerMenu) => setP({ ...p, headerMenu })} val={val} quick={quick} subs />
             <MenuCard id="footer" title="Footer menu" hint="Links at the bottom of every page. Good for policies and contact." items={p.footerMenu} onChange={(footerMenu) => setP({ ...p, footerMenu })} val={val} quick={quick} />
           </div>
-          <div className="savebar" style={{ maxWidth: 720 }}><span style={{ flex: 1 }} /><button className="primary" disabled={busy} onClick={save}>{saving ? "Saving…" : "Save"}</button></div>
+          <div className="savebar" style={{ maxWidth: 720 }}><span style={{ flex: 1 }} />{dirty && <button disabled={busy} onClick={discard}>Discard</button>}<button className="primary" disabled={busy} onClick={save}>{saving ? "Saving…" : "Save"}</button></div>
         </>
       )}
     </>

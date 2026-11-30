@@ -1,5 +1,7 @@
 "use client";
 
+import { useCan } from "@/lib/perms";
+import { toast } from "@/lib/toast";
 import { useUnsavedGuard } from "./unsaved";
 import { useRef, useState } from "react";
 import { api, blankAddress, money, type Address, type Customer, type CustomerRow, type Market } from "@/lib/api";
@@ -12,6 +14,8 @@ import { Badge, useApi } from "./hooks";
 type Purchase = { id: string; number: number; createdAt: string; status: string; paymentStatus: string; total: number; currency: string; channel: string; market: string; items: { title: string; quantity: number; unitPrice: number }[] };
 
 export function CustomerDetails({ customer, onSaved, onClose }: { customer: CustomerRow; onSaved: () => void; onClose: () => void }) {
+  const { can } = useCan();
+  const canEdit = can("customers.manage");
   const [first, setFirst] = useState(customer.firstName);
   const [last, setLast] = useState(customer.lastName);
   const [email, setEmail] = useState(customer.email ?? "");
@@ -51,6 +55,14 @@ export function CustomerDetails({ customer, onSaved, onClose }: { customer: Cust
     } catch (e) { setErr((e as Error).message); setSaving(false); return false; }
   };
   const { guard, allow } = useUnsavedGuard(dirty, save);
+  const discard = () => {
+    if (!confirm("Discard your changes and go back to the saved version?")) return;
+    setFirst(customer.firstName); setLast(customer.lastName); setEmail(customer.email ?? ""); setPhone(customer.phone ?? "");
+    setSubEmail(customer.acceptsEmail); setSubSms(customer.acceptsSms); setSubWa(customer.acceptsWhatsapp);
+    setTags(customer.tags.join(", ")); setNotes(customer.notes); setTaxExempt(customer.taxExempt);
+    if (full) setAddress((full.address as Address | null) ?? null);
+    setErr(""); toast.info("Changes discarded");
+  };
   const close = () => { if (dirty && !confirm("Discard your changes?")) return; allow(); onClose(); };
 
   return (
@@ -63,11 +75,11 @@ export function CustomerDetails({ customer, onSaved, onClose }: { customer: Cust
       footer={
         <>
           {err ? <span className="error" style={{ margin: 0 }}>{err}</span> : <span />}
-          <span style={{ display: "flex", gap: 12 }}><button onClick={close}>Close</button><button className="primary" disabled={saving} onClick={save}>{saving ? "Saving…" : "Save"}</button></span>
+          <span style={{ display: "flex", gap: 12 }}><button onClick={close}>Close</button>{canEdit && dirty && <button onClick={discard}>Discard</button>}{canEdit && <button className="primary" disabled={saving} onClick={save}>{saving ? "Saving…" : "Save"}</button>}</span>
         </>
       }
     >
-      <div className="card">
+      <fieldset disabled={!canEdit} className="cd-fs card">
         <h3>Contact</h3>
         <div className="row">
           <div className="field"><label htmlFor="cd-first">First name</label><input id="cd-first" value={first} onChange={(e) => setFirst(e.target.value)} autoComplete="off" /></div>
@@ -86,7 +98,7 @@ export function CustomerDetails({ customer, onSaved, onClose }: { customer: Cust
           <label className="check"><input type="checkbox" checked={subSms && !!phone.trim()} disabled={!phone.trim()} onChange={(e) => setSubSms(e.target.checked)} />Agreed to texts</label>
           <label className="check"><input type="checkbox" checked={subWa && !!phone.trim()} disabled={!phone.trim()} onChange={(e) => setSubWa(e.target.checked)} />Agreed to WhatsApp</label>
         </div>
-      </div>
+      </fieldset>
       <div className="card">
         <h3>Activity</h3>
         <div className="payrow"><span>Orders</span><span>{customer.orderCount}</span></div>
@@ -104,12 +116,12 @@ export function CustomerDetails({ customer, onSaved, onClose }: { customer: Cust
           </div>
         ))}
       </div>
-      <div className="card">
+      <fieldset disabled={!canEdit} className="cd-fs card">
         <h3>Details</h3>
         <label className="check"><input type="checkbox" checked={taxExempt} onChange={(e) => setTaxExempt(e.target.checked)} />Don’t collect tax for this customer</label>
         <div className="field" style={{ marginTop: 16 }}><label>Tags (comma separated)</label><input value={tags} onChange={(e) => setTags(e.target.value)} /></div>
         <div className="field"><label>Notes</label><textarea rows={4} value={notes} onChange={(e) => setNotes(e.target.value)} /></div>
-      </div>
+      </fieldset>
     </Drawer>
     {addrOpen && markets && <AddressModal title="Customer address" initial={address ?? blankAddress()} markets={markets} onSave={(a) => { setAddress(a); setAddrOpen(false); }} onClose={() => setAddrOpen(false)} />}
     </>

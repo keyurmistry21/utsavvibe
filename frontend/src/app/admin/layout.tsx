@@ -13,6 +13,8 @@ import { NoAccess } from "@/components/admin/NoAccess";
 import { PermsProvider, ROUTE_PERMS } from "@/lib/perms";
 import { AdminMarketProvider } from "@/lib/adminMarket";
 import { MarketPicker } from "@/components/admin/MarketPicker";
+import { LocationPicker } from "@/components/admin/LocationPicker";
+import { AdminLocationProvider } from "@/lib/adminLocation";
 import { ToastHost } from "@/components/admin/ToastHost";
 
 const Icon = ({ d }: { d: string }) => (
@@ -144,6 +146,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   return (
     <PermsProvider value={user}>
     <AdminMarketProvider user={user}>
+    <AdminLocationProvider user={user}>
     <div className="admin">
       <header className="mbar">
         <button className="burger" aria-label="Open menu" aria-expanded={menu} onClick={() => setMenu(true)}>
@@ -174,6 +177,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
             )}
           </div>
           {!inSettings && <MarketPicker />}
+          {!inSettings && <LocationPicker />}
           {links.filter((l) => can(l.perm)).map((l) => (
             <div key={l.href} style={{ display: "contents" }}>
               {l.label === "Online Store" && <div className="navhead"><span>Sales channels</span></div>}
@@ -186,6 +190,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
                 <Sub open={!inSettings && path.startsWith("/admin/online-store")}>
                   <Link href="/admin/online-store/pages" className={path.startsWith("/admin/online-store/pages") ? "active" : ""}>Pages</Link>
                   <Link href="/admin/online-store/blog" className={path.startsWith("/admin/online-store/blog") ? "active" : ""}>Blog posts</Link>
+                  <Link href="/admin/online-store/gallery" className={path.startsWith("/admin/online-store/gallery") ? "active" : ""}>Celebration gallery</Link>
                   <Link href="/admin/online-store/files" className={path.startsWith("/admin/online-store/files") ? "active" : ""}>Files</Link>
                   <Link href="/admin/online-store/redirects" className={path.startsWith("/admin/online-store/redirects") ? "active" : ""}>Redirects</Link>
                   <Link href="/admin/online-store/preferences" className={path.startsWith("/admin/online-store/preferences") ? "active" : ""}>Preferences</Link>
@@ -237,6 +242,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
       </div>
       <ToastHost />
     </div>
+    </AdminLocationProvider>
     </AdminMarketProvider>
     </PermsProvider>
   );

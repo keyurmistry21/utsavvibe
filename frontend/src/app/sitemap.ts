@@ -1,5 +1,5 @@
 import type { MetadataRoute } from "next";
-import { getCollections, getMarkets, getPosts, getPolicyLinks, getProducts, getSite } from "@/lib/store";
+import { getCollections, getGallery, getMarkets, getPosts, getPolicyLinks, getProducts, getSite } from "@/lib/store";
 import { absUrl, hreflang, siteOrigin } from "@/lib/seo";
 
 // Built from live data on request; a backend hiccup must not break the build.
@@ -23,6 +23,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     out.push({ url: url(m.code, "/collections"), changeFrequency: "weekly", priority: 0.5 });
     if (posts.length) out.push({ url: url(m.code, "/blog"), changeFrequency: "weekly", priority: 0.5 });
   }
+  if (markets[0] && (await getGallery()).length) out.push({ url: url(markets[0].code, "/celebrations"), changeFrequency: "weekly", priority: 0.5 }); // same page in every market: canonical is the default one
   for (const c of collections) {
     for (const m of markets) out.push({ url: url(m.code, `/collections/${c.handle}`), changeFrequency: "weekly", priority: 0.7, alternates: alternates(`/collections/${c.handle}`, markets.map((x) => x.code)) });
   }

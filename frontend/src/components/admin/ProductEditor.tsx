@@ -1,5 +1,6 @@
 "use client";
 
+import { useCan } from "@/lib/perms";
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { api, toMajor, toMinor, uploadImage, type Market, type Product, type ProductImage, type StockMarket } from "@/lib/api";
@@ -22,7 +23,7 @@ const PAL = ["#f97203", "#2f80ed", "#27ae60", "#9b51e0", "#eb5757", "#f2c94c", "
 export type OptionDef = { name: string; values: string[] };
 type PriceForm = { amount: string };
 export type LocStock = { qty: string; sku: string; barcode: string }; // stock of one variant at one location, with that location's own SKU and barcode
-export type VForm = { id?: string; imageId?: string | null; qrActive?: boolean; options: Record<string, string>; title: string; sku: string; barcode: string; inventory: string; stock: Record<string, LocStock>; locQty: Record<string, string>; weight: string; prices: Record<string, PriceForm> };
+export type VForm = { id?: string; imageId?: string | null; qrActive?: boolean; options: Record<string, string>; title: string; sku: string; barcode: string; inventory: string; stock: Record<string, LocStock>; locQty: Record<string, string>; unassigned?: Record<string, number>; weight: string; prices: Record<string, PriceForm> };
 export type Form = {
   id?: string; title: string; description: string; status: Product["status"]; vendor: string; productType: string; tagsText: string; notes: string;
   collectionIds: string[]; marketIds: string[]; regions: Record<string, string[]>; images: ProductImage[];
@@ -56,7 +57,7 @@ export function fromProduct(p: Product): Form {
     seoTitle: p.seoTitle ?? "", seoDescription: p.seoDescription ?? "", handle: p.handle, handleTouched: true,
     options,
     variants: p.variants.map((v) => ({
-      id: v.id, imageId: (v as { imageId?: string | null }).imageId ?? null, qrActive: v.qrActive !== false, options: v.options, title: v.title, sku: v.sku ?? "", barcode: v.barcode ?? "", inventory: String(v.inventory), stock: Object.fromEntries(Object.entries(v.stock ?? {}).map(([k, l]) => [k, { qty: String(l.quantity), sku: l.sku ?? "", barcode: l.barcode ?? "" }])), locQty: Object.fromEntries(Object.entries(v.locationStock ?? {}).map(([k, q]) => [k, String(q)])), weight: gramsToUnit(v.weightG, "kg"),
+      id: v.id, imageId: (v as { imageId?: string | null }).imageId ?? null, qrActive: v.qrActive !== false, options: v.options, title: v.title, sku: v.sku ?? "", barcode: v.barcode ?? "", inventory: String(v.inventory), stock: Object.fromEntries(Object.entries(v.stock ?? {}).map(([k, l]) => [k, { qty: String(l.quantity), sku: l.sku ?? "", barcode: l.barcode ?? "" }])), locQty: Object.fromEntries(Object.entries(v.locationStock ?? {}).map(([k, q]) => [k, String(q)])), unassigned: v.unassigned ?? {}, weight: gramsToUnit(v.weightG, "kg"),
       prices: Object.fromEntries(Object.entries(v.prices).map(([m, x]) => [m, { amount: toMajor(x.amount) }])),
     })),
   };
@@ -185,6 +186,14 @@ export function ProductEditor({ markets, initial, onDone }: { markets: Market[];
     E.handle = !handle ? "Enter a URL handle" : srv.handle ?? "";
   }
   const val = useValidation(E);
+  // Discard: put the form back to how this page opened (or blank for a new product) and stay here. Pictures already uploaded or removed are kept as they are on the server.
+  const discard = () => {
+    if (!confirm("Discard your changes and go back to the saved version of this product?")) return;
+    const next = { ...initial, images: f.images };
+    startJson.current = JSON.stringify(next);
+    setF(next); setPending([]); setErr(""); setSrv({}); setOpenV(0); val.reset();
+    toast.info("Changes discarded");
+  };
 
   const patchLoc = (i: number, locId: string, patch: Partial<LocStock>) =>
     setF((cur) => ({ ...cur, variants: cur.variants.map((v, j) => (j === i ? { ...v, stock: { ...v.stock, [locId]: { ...({ qty: "", sku: "", barcode: "" } as LocStock), ...v.stock[locId], ...patch } } } : v)) }));
@@ -238,6 +247,7 @@ export function ProductEditor({ markets, initial, onDone }: { markets: Market[];
           return (
             <section key={m.id} className={`plan-m ${err ? "bad" : ""}`} aria-label={`Stock in ${m.name}`}>
               <header><div><b>{m.name}</b><span>{m.code}</span></div><em className="plan-sum"><b>{total}</b> units</em></header>
+              {(() => { const lost = f.variants.map((x) => ({ t: x.title, n: x.unassigned?.[m.id] ?? 0 })).filter((x) => x.n > 0); const tot = lost.reduce((a, x) => a + x.n, 0); return tot ? <div className="pe-orphan" role="note"><b>{tot} unit{tot === 1 ? "" : "s"} counted for {m.name} but not at any location{f.variants.length > 1 ? ` (${lost.map((x) => `${x.t}: ${x.n}`).join(", ")})` : ""}.</b> They still show as in stock. Saving sets this market to the sum of its locations below, so they are removed unless you enter them at a location. You can also move them on the Inventory page.</div> : null; })()}
               {ml.length === 0 ? (
                 <div className="plan-row single">
                   <label htmlFor={`pt-${vi}-${m.id}`}>{f.variants.length > 1 ? `${v.title} · whole market` : "Whole market"}</label>
@@ -409,6 +419,8 @@ export function ProductEditor({ markets, initial, onDone }: { markets: Market[];
   };
 
   const { data: meta, error: metaError } = useApi<{ tags: string[]; collections: { id: string; title: string; kind: string }[] }>("/products/options/meta");
+  const { can } = useCan();
+  const readOnly = !can("products.manage"); // view-only staff can look but not change
   const beforeGift = useRef<{ physical: boolean; chargeTax: boolean; trackInventory: boolean } | null>(null);
   const router = useRouter();
   const duplicate = async () => {
@@ -431,9 +443,10 @@ export function ProductEditor({ markets, initial, onDone }: { markets: Market[];
           <span className={`pe-status ${f.status}`}>{f.status === "active" ? "Active" : f.status === "draft" ? "Draft" : "Archived"}</span>
         </div>
         <div className="headtools">
-          {f.id && <button onClick={duplicate}>Duplicate</button>}
-          <button onClick={leave}>Discard</button>
-          <button className="primary" disabled={saving} onClick={save}>{saving ? "Saving…" : f.id ? "Save changes" : "Save product"}</button>
+          {readOnly && <span className="pe-unsaved" style={{ background: "#e8eefc", color: "#1c4fb0" }}>View only</span>}
+          {!readOnly && f.id && <button onClick={duplicate}>Duplicate</button>}
+          {!readOnly && dirty && <button onClick={discard}>Discard</button>}
+          {!readOnly && <button className="primary" disabled={saving} onClick={save}>{saving ? "Saving…" : f.id ? "Save changes" : "Save product"}</button>}
         </div>
       </div>
       {(() => {
@@ -484,7 +497,7 @@ export function ProductEditor({ markets, initial, onDone }: { markets: Market[];
       </nav>
       {err && <div className="error">{err}</div>}
 
-      <div className="cols">
+      <fieldset disabled={readOnly} className="pe-fs"><div className="cols">
         <div>
           <div className="anchor" id="sec-basics" />
           <div className="card">
@@ -691,10 +704,10 @@ export function ProductEditor({ markets, initial, onDone }: { markets: Market[];
           </div>
 
           <div className="savebar">
-            {f.id && <button className="danger" onClick={remove}>Delete product</button>}
+            {f.id && can("products.delete") && <button className="danger" onClick={remove}>Delete product</button>}
             <span style={{ flex: 1 }} />
-            <button onClick={leave}>Discard</button>
-            <button className="primary" disabled={saving} onClick={save}>{saving ? "Saving…" : "Save"}</button>
+            {!readOnly && dirty && <button onClick={discard}>Discard</button>}
+            {!readOnly && <button className="primary" disabled={saving} onClick={save}>{saving ? "Saving…" : "Save"}</button>}
           </div>
         </div>
 
@@ -763,7 +776,7 @@ export function ProductEditor({ markets, initial, onDone }: { markets: Market[];
             <textarea rows={3} value={f.notes} placeholder="Only you and your team see this" onChange={(e) => set("notes", e.target.value)} />
           </div>
         </aside>
-      </div>
+      </div></fieldset>
       {leaveTo && (
         <Modal title="Unsaved changes" onClose={() => setLeaveTo(null)} footer={<><button onClick={() => setLeaveTo(null)}>Keep editing</button><span style={{ display: "flex", gap: 8 }}><button onClick={() => { leaving.current = true; const to = leaveTo; setLeaveTo(null); router.push(new URL(to).pathname + new URL(to).search); }}>Discard changes</button><button className="primary" onClick={() => { goAfterSave.current = new URL(leaveTo).pathname + new URL(leaveTo).search; setLeaveTo(null); save(); }}>Save and leave</button></span></>}>
           <p>You changed this product but haven't saved yet. Save before you leave, or throw the changes away?</p>

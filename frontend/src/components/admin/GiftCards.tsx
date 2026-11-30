@@ -16,7 +16,9 @@ const when = (iso: string) => new Date(iso).toLocaleString("en", { dateStyle: "m
 const stateOf = (c: Card) => (!c.active ? "Disabled" : c.expiresAt && new Date(c.expiresAt) < new Date() ? "Expired" : c.balance <= 0 ? "Used" : "Active");
 
 function Issue({ currencies, onClose, onDone }: { currencies: string[]; onClose: () => void; onDone: () => void }) {
-  const [f, setF] = useState({ amount: "", currency: currencies[0] ?? "GBP", recipientEmail: "", note: "", expires: "", send: false });
+  const start = { amount: "", currency: currencies[0] ?? "GBP", recipientEmail: "", note: "", expires: "", send: false };
+  const [f, setF] = useState(start);
+  const dirty = JSON.stringify(f) !== JSON.stringify(start);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
   const [made, setMade] = useState<{ code: string; emailed: string | null; emailError: string | null } | null>(null);
@@ -43,7 +45,7 @@ function Issue({ currencies, onClose, onDone }: { currencies: string[]; onClose:
     </Modal>
   );
   return (
-    <Modal title="Issue gift card" onClose={onClose} footer={<><span /><span style={{ display: "flex", gap: 8 }}><button onClick={onClose}>Cancel</button><button className="primary" disabled={busy} onClick={issue}>{busy ? "Creating…" : "Create gift card"}</button></span></>}>
+    <Modal title="Issue gift card" onClose={onClose} dirty={dirty} footer={<><span /><span style={{ display: "flex", gap: 8 }}><button onClick={() => { if (!dirty || confirm("Discard your changes?")) onClose(); }}>Cancel</button>{dirty && <button onClick={() => { if (confirm("Discard your changes?")) { setF(start); setErr(""); } }}>Discard</button>}<button className="primary" disabled={busy} onClick={issue}>{busy ? "Creating…" : "Create gift card"}</button></span></>}>
       {err && <div className="error">{err}</div>}
       <div className="row">
         <div className="field"><label htmlFor="gc-amt">Amount</label><input id="gc-amt" inputMode="decimal" autoFocus value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} {...val.props("amount")} /><FieldError k="amount" msg={val.err("amount")} /></div>
