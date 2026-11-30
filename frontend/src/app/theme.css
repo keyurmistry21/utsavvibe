@@ -20,7 +20,7 @@ body:has(.sf.theme) { background: #fff; }
 .sf.theme button.primary:hover { background: var(--accent-dark); box-shadow: 0 6px 14px rgba(249,114,3,.28); }
 
 /* announcement + header */
-.sf.theme .announce { background: #c25e00; color: #ffe9d2; font-size: 13px; padding: 9px 16px; }
+.sf.theme .announce { background: var(--accent); color: #fff; font-weight: 600; font-size: 13px; padding: 9px 16px; }
 .sf.theme .sf-head { max-width: 1280px; padding: 10px 28px; gap: 28px; position: sticky; top: 0; z-index: 30; background: rgba(255,255,255,.96); backdrop-filter: blur(6px); }
 .sf.theme .sf-head .logo img { display: block; height: 58px; width: auto; max-width: 150px; object-fit: contain; object-position: left center; }
 .sf.theme .sf-head nav { justify-content: center; gap: 30px; font-weight: 600; font-size: 15px; }
