@@ -45,3 +45,8 @@ Custom ecommerce platform replacing Shopify. Sells in three markets (UK/GBP, US/
 - Per-person overrides: `AdminUser.permissionGrants/permissionRevokes` (JSON lists) applied by `withOverrides` in `currentUser()`; UI in `PermissionOverrides.tsx` (Role / Allow / Deny) inside the Users modal. Only access the granter has may be given.
 - Scoping: Users page assigns locations and markets per person. `orderLimits(req)`, `ownOrdersId(req)`, `requirePerm(req, perm)`, `orderScopeParam` (404 for invisible orders) in `backend/src/auth.ts` apply to lists, stats, exports, search, analytics (`limitWhere`), drafts, POS. Frontend "Working at" picker (`lib/adminLocation.tsx`, `LocationPicker.tsx`) shows only assigned locations; it is convenience only, the API enforces.
 - One-time role migration marker: Setting `permsSplit.v1`.
+
+## Customer Celebration Gallery
+- Table `CelebrationPhoto` (image/thumb under `/uploads/gallery-*.webp`, caption, name, place, year, optional `productHandle`, `published`, `sortOrder`). Admin: `Online Store → Celebration gallery` (`CelebrationGallery.tsx`, API `/api/admin/gallery/*`, perm `online_store.manage` to change). Uploads are re-encoded and EXIF-stripped like product images; new uploads start hidden until staff add details and switch them on.
+- Storefront: `/[market]/celebrations` (`CelebrationWall.tsx`: masonry, scroll reveal, tilt, full-screen viewer) and a `CelebrationStrip` on the home page (renders nothing when no photo is published). Public API `GET /api/store/gallery` (fetched `no-store`). Only upload photos with the customer's permission.
+- Product page (`pdx-*` classes in `theme.css`): 3D tilt gallery, variant chips, quantity, fly-to-cart animation, sticky mobile add bar.

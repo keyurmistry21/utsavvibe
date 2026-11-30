@@ -123,12 +123,13 @@ const headerMenu = [
     { label: "Premium Eco-friendly Idols", url: "/collections/all-ganesha-2026?tag=premium+ganesha" },
     ...sizes.map((n) => ({ label: `${n} Inch`, url: `/collections/all-ganesha-2026?size=${n}+inch` })),
   ] },
+  { label: "Gallery", url: "/celebrations" },
   { label: "FAQ", url: "/pages/faq" },
   { label: "About Us", url: "/pages/about" },
   { label: "Contact", url: "/pages/contact" },
 ];
 const footerMenu = [
-  { label: "Home", url: "/" }, { label: "About Us", url: "/pages/about" }, { label: "FAQ", url: "/pages/faq" }, { label: "Contact Us", url: "/pages/contact" },
+  { label: "Home", url: "/" }, { label: "About Us", url: "/pages/about" }, { label: "Gallery", url: "/celebrations" }, { label: "FAQ", url: "/pages/faq" }, { label: "Contact Us", url: "/pages/contact" },
 ];
 const popup = { enabled: true, title: "🙏 Happy Ganesh Chaturthi! 🙏", text: "May Lord Ganesha bless you and your family with happiness, peace, prosperity, and success.\n\nThank you for celebrating this beautiful festival with Utsav Vibe and for your incredible love and support. ❤️\n\nWishing you a joyful and blessed Ganesh Chaturthi!\n\nTeam Utsav Vibe" };
 

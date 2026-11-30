@@ -19,6 +19,7 @@ import { ensureRoles } from "./permissions.js";
 import { onlineStoreRouter } from "./routes/onlineStore.js";
 import { collectionsRouter } from "./routes/collections.js";
 import { blogRouter } from "./routes/blog.js";
+import { galleryRouter } from "./routes/gallery.js";
 import { giftCardsRouter } from "./routes/giftCards.js";
 import { shippingLabelsRouter } from "./routes/shippingLabels.js";
 import { expensesRouter } from "./routes/expenses.js";
@@ -89,6 +90,7 @@ app.use("/api/admin/drafts", guard({ read: ["orders.view", "orders.create"], wri
 app.use("/api/admin/settings", guard({ readOpen: true, write: ["settings.manage"] }), settingsRouter);
 app.use("/api/admin/online-store", guard({ read: ["online_store.view", "online_store.manage"], write: ["online_store.manage"] }), onlineStoreRouter);
 app.use("/api/admin/collections", guard({ read: ["products.view"], write: ["products.manage"] }), collectionsRouter);
+app.use("/api/admin/gallery", guard({ read: ["online_store.view", "online_store.manage"], write: ["online_store.manage"] }), galleryRouter);
 app.use("/api/admin/blog", guard({ read: ["online_store.view", "online_store.manage"], write: ["online_store.manage"] }), blogRouter);
 app.use("/api/admin/gift-cards", guard({ read: ["gift_cards.view"], write: ["gift_cards.manage"] }), giftCardsRouter);
 app.use("/api/admin/orders", guard({ read: ["orders.view"], write: ["orders.manage"] }), shippingLabelsRouter);

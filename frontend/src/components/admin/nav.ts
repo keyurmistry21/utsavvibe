@@ -57,6 +57,7 @@ export const actions = [
   { label: "Gift cards", href: "/admin/gift-cards" },
   { label: "Import products from Shopify (CSV)", href: "/admin/products/import" },
   { label: "Files (upload images and PDFs, copy links)", href: "/admin/online-store/files" },
+  { label: "Celebration gallery (customer photos on the website)", href: "/admin/online-store/gallery" },
   { label: "Blog posts", href: "/admin/online-store/blog" },
   { label: "Add blog post", href: "/admin/online-store/blog?new=1" },
   { label: "Add page", href: "/admin/online-store/pages?new=1" },

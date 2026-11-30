@@ -390,6 +390,24 @@ model BlogPost {
   updatedAt      DateTime  @updatedAt
 }
 
+// ---- customer celebration gallery: photos staff pick and upload by hand ----
+model CelebrationPhoto {
+  id            String   @id @default(cuid())
+  image         String   @db.VarChar(500) // /uploads/gallery-….webp
+  thumb         String   @default("") @db.VarChar(500)
+  width         Int      @default(0)
+  height        Int      @default(0)
+  caption       String   @default("") @db.VarChar(300)
+  name          String   @default("") @db.VarChar(100) // first name or family, shown as given
+  place         String   @default("") @db.VarChar(100) // e.g. Toronto, ON
+  year          Int?
+  productHandle String   @default("") @db.VarChar(200) // optional link to the idol shown
+  published     Boolean  @default(true)
+  sortOrder     Int      @default(0)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+}
+
 // ---- gift cards ----
 // code is random, never derived from anything guessable. balance is minor units in `currency`; cards only work in markets with that currency.
 model GiftCard {

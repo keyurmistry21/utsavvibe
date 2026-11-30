@@ -6,6 +6,7 @@ import { marketAlternates, siteOrigin } from "@/lib/seo";
 import { JsonLd } from "@/components/store/JsonLd";
 import { money } from "@/lib/api";
 import { ProductGrid } from "@/components/store/ProductGrid";
+import { CelebrationStrip } from "@/components/store/CelebrationStrip";
 import { Celebrate, Faq, Family, Hero, PreBook, Showcases, Testimonials, Why } from "@/components/store/HomeSections";
 
 export async function generateMetadata({ params }: { params: Promise<{ market: string }> }): Promise<Metadata> {
@@ -58,6 +59,7 @@ export default async function MarketHome({ params }: { params: Promise<{ market:
       </section>
 
       <Family ig={ig} />
+      <CelebrationStrip market={market} />
       <Celebrate market={market} />
       <Testimonials />
       <Faq />
