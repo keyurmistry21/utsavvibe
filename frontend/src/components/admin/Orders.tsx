@@ -1,11 +1,13 @@
 "use client";
 
+import { useCan } from "@/lib/perms";
 import Link from "next/link";
 import { useState } from "react";
 import { money, type Order } from "@/lib/api";
 import { Badge, TagList, useApi } from "./hooks";
 import { useAdminMarket } from "@/lib/adminMarket";
 import { Select } from "../Select";
+import { useAdminLocation } from "@/lib/adminLocation";
 import { NOTICES, NoticeModal, type NoticeType } from "./NoticeModal";
 import { DateRangePicker } from "./DateRangePicker";
 import { today, ymd } from "@/lib/dates";
@@ -22,8 +24,8 @@ export function Orders() {
   const [tab, setTab] = useState(() => (typeof window === "undefined" ? "" : new URLSearchParams(location.search).get("status") ?? ""));
   const { market } = useAdminMarket();
   const [channel, setChannel] = useState<"" | "online" | "in_store">("");
-  const [locId, setLocId] = useState("");
-  const { data: locations } = useApi<{ id: string; name: string }[]>("/orders/locations");
+  const { location: ctxLoc } = useAdminLocation(); // chosen in the sidebar ("Working at")
+  const locId = ctxLoc ?? "";
   const [range, setRange] = useState<"today" | "7d" | "30d" | "90d" | "year" | "custom">("30d");
   const [custom, setCustom] = useState({ from: ymd(new Date(Date.now() - 29 * 864e5)), to: today() });
   // the chosen period as days: it narrows the numbers in the banner and the list below
@@ -35,6 +37,7 @@ export function Orders() {
   })();
   const { data: stats } = useApi<{ orders: number; items: number; fulfilled: number; toFulfil: number; money: { currency: string; sales: number; refunds: number }[] }>(`/orders/stats/summary?${new URLSearchParams({ from: period.from, to: period.to, ...(market ? { market } : {}), ...(channel ? { channel } : {}), ...(locId ? { location: locId } : {}) })}`);
   const filters = new URLSearchParams({ from: period.from, to: period.to, ...(tab ? { status: tab } : {}), ...(market ? { market } : {}), ...(channel ? { channel } : {}), ...(locId ? { location: locId } : {}) });
+  const { can } = useCan();
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [notice, setNotice] = useState<NoticeType | null>(null);
   const { data, error, reload } = useApi<Order[]>(`/orders?${new URLSearchParams({ from: period.from, to: period.to, ...(tab ? { status: tab } : {}), ...(market ? { market } : {}), ...(channel ? { channel } : {}), ...(locId ? { location: locId } : {}) })}`);
@@ -54,7 +57,7 @@ export function Orders() {
     <>
       <div className="pagehead">
         <h2>Orders</h2>
-        <span className="headtools"><a className="btn-link" href={`/api/admin/orders/export.csv?${filters}`} download>Export CSV</a><Link href="/admin/orders/new" className="btn-link primary">Create order</Link></span>
+        <span className="headtools">{can("orders.export") && <a className="btn-link" href={`/api/admin/orders/export.csv?${filters}`} download>Export CSV</a>}{can("orders.create") && <Link href="/admin/orders/new" className="btn-link primary">Create order</Link>}</span>
       </div>
 
       <div className="iv">
@@ -80,7 +83,6 @@ export function Orders() {
       <div className="pl-tools">
         <div className="inv-chips" role="group" aria-label="Status">{tabs.map(([key, label]) => <button key={key} className={tab === key ? "on" : ""} onClick={() => setTab(key)}>{label}</button>)}</div>
         <div className="inv-chips" role="group" aria-label="Channel">{([["", "All channels"], ["online", "Online"], ["in_store", "In-store"]] as const).map(([k, l]) => <button key={k} className={channel === k ? "on" : ""} onClick={() => setChannel(k)}>{l}</button>)}</div>
-        {!!locations && locations.length > 0 && <Select value={locId} onChange={(e) => setLocId(e.target.value)} aria-label="Location"><option value="">All locations</option>{locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</Select>}
       </div>
       {error && <div className="error">{error}</div>}
 
@@ -95,7 +97,7 @@ export function Orders() {
       <div className="pl-list">
         {data?.map((o) => (
           <div key={o.id} className={`od-row ${stripe(o)} ${sel.has(o.id) ? "sel" : ""}`}>
-          <input type="checkbox" className="od-chk" checked={sel.has(o.id)} onChange={() => setSel((c) => { const n = new Set(c); n.has(o.id) ? n.delete(o.id) : n.add(o.id); return n; })} aria-label={`Select order #${o.number}`} />
+          {can("orders.manage") ? <input type="checkbox" className="od-chk" checked={sel.has(o.id)} onChange={() => setSel((c) => { const n = new Set(c); n.has(o.id) ? n.delete(o.id) : n.add(o.id); return n; })} aria-label={`Select order #${o.number}`} /> : <span className="od-chk" />}
           <Link href={`/admin/orders/${o.id}`} className="od-link">
             <span className="od-num"><b>#{o.number}</b><small>{new Date(o.createdAt).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}</small></span>
             <span className="od-who">

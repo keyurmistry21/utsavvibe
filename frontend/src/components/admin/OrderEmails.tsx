@@ -1,5 +1,6 @@
 "use client";
 
+import { useCan } from "@/lib/perms";
 import { useEffect, useState } from "react";
 import { api, download } from "@/lib/api";
 import { NOTICES, NoticeModal, type NoticeType } from "./NoticeModal";
@@ -15,6 +16,7 @@ export function OrderEmails({ orderId, paid, hasEmail, tick, onChanged }: { orde
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [preview, setPreview] = useState<{ subject: string; html: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const { can } = useCan();
   const [notice, setNotice] = useState<NoticeType | null>(null);
   const [num, setNum] = useState<number | null>(null);
   useEffect(() => { api<{ number: number }>(`/orders/${orderId}`).then((o) => setNum(o.number)).catch(() => {}); }, [orderId]);
@@ -42,11 +44,11 @@ export function OrderEmails({ orderId, paid, hasEmail, tick, onChanged }: { orde
         </div>
       </div>
       {msg && <div className={msg.ok ? "okmsg" : "error"}>{msg.text}</div>}
-      <div className="nt-send" role="group" aria-label="Send an email to the customer">
+      {can("orders.manage") && <div className="nt-send" role="group" aria-label="Send an email to the customer">
         <span className="muted">Send:</span>
         {NOTICES.map((n) => <button key={n.type} disabled={!hasEmail} title={hasEmail ? "" : "This order has no customer email"} onClick={() => setNotice(n.type)}>{n.label}</button>)}
         <button className="link" onClick={() => download(`/orders/${orderId}/invoice.pdf`, `Invoice-UV-${num ?? ""}.pdf`).catch((e) => setMsg({ ok: false, text: (e as Error).message }))}>Download invoice PDF</button>
-      </div>
+      </div>}
       {!hasEmail && <p className="muted">No customer email on this order, so nothing is sent automatically.</p>}
       {logs && !logs.length && hasEmail && <p className="muted">{paid ? "No emails sent yet." : "Nothing sent yet. The payment link email goes out when you click “Email to customer”."}</p>}
       {!!logs?.length && (

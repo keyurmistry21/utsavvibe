@@ -9,13 +9,18 @@ export const PermsProvider = Ctx.Provider;
 /** `can("orders.view")`: owners can do everything, and `x.manage` includes `x.view`. The server enforces the same rules; this only hides what you can't use. */
 export function useCan() {
   const u = useContext(Ctx);
-  const can = (perm: string) => !!u && (u.owner || u.permissions.includes(perm) || (perm.endsWith(".view") && u.permissions.includes(perm.replace(/\.view$/, ".manage"))));
+  const can = (perm: string) => !!u && (u.owner || u.permissions.includes(perm)
+    || (perm.endsWith(".view") && u.permissions.includes(perm.replace(/\.view$/, ".manage")))
+    || (perm === "orders.create" && u.permissions.includes("orders.manage"))
+    || (perm === "customers.create" && u.permissions.includes("customers.manage"))
+    || (perm === "marketing.view" && u.permissions.includes("integrations.manage")));
   return { can, user: u };
 }
 
 // which permission each admin area needs (first matching prefix wins)
 export const ROUTE_PERMS: [string, string][] = [
-  ["/admin/sell", "orders.manage"],
+  ["/admin/sell", "orders.create"],
+  ["/admin/orders/new", "orders.create"],
   ["/admin/orders", "orders.view"],
   ["/admin/products/import", "products.manage"],
   ["/admin/products/scan", "products.manage"],
@@ -25,13 +30,13 @@ export const ROUTE_PERMS: [string, string][] = [
   ["/admin/collections", "products.view"],
   ["/admin/gift-cards", "gift_cards.view"],
   ["/admin/customers", "customers.view"],
-  ["/admin/markets", "markets.manage"],
+  ["/admin/markets", "markets.view"],
   ["/admin/expenses", "expenses.view"],
   ["/admin/analytics", "analytics.view"],
-  ["/admin/online-store", "online_store.manage"],
-  ["/admin/marketing", "integrations.manage"],
-  ["/admin/campaigns", "integrations.manage"],
-  ["/admin/discounts", "integrations.manage"],
+  ["/admin/online-store", "online_store.view"],
+  ["/admin/marketing", "marketing.view"],
+  ["/admin/campaigns", "marketing.view"],
+  ["/admin/discounts", "marketing.view"],
   ["/admin/settings/apps", "integrations.manage"],
   ["/admin/settings/checkout", "settings.manage"],
   ["/admin/settings/users", "users.manage"],

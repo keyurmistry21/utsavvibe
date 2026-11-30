@@ -6,7 +6,7 @@ import { z } from "zod";
 import { prisma, parseJson } from "../db.js";
 import { previewEmail, sendOrderConfirmation } from "../orderEmails.js";
 import { releaseForOrder } from "../giftCards.js";
-import { orderScopeParam, scopeCodes, scopeLocations } from "../auth.js";
+import { orderLimits, orderScopeParam, requirePerm, scopeCodes, scopeLocations } from "../auth.js";
 import { emitOrder } from "../webhooks.js";
 import { audit } from "../audit.js";
 import { stripe } from "../stripe.js";
@@ -28,7 +28,6 @@ const shape = (o: any) => ({
 function orderWhere(req: Parameters<typeof scopeCodes>[0]) {
   const { status, paymentStatus, marketId, market, channel, location, from, to } = req.query as Record<string, string | undefined>;
   const scope = scopeCodes(req); // staff limited to some markets only ever see those
-  const locScope = scopeLocations(req); // ... and counter staff only see in-store sales from their own locations (online orders stay visible)
   const day = (v?: string, end = false) => (v && /^\d{4}-\d{2}-\d{2}$/.test(v) ? new Date(`${v}T${end ? "23:59:59.999" : "00:00:00"}`) : undefined);
   const gte = day(from), lte = day(to, true);
   return {
@@ -37,7 +36,7 @@ function orderWhere(req: Parameters<typeof scopeCodes>[0]) {
     ...(paymentStatus && { paymentStatus }),
     ...((channel === "online" || channel === "in_store") && { channel }),
     ...(location && { locationId: location }),
-    ...(locScope ? { OR: [{ channel: "online" }, { locationId: { in: locScope } }] } : {}),
+    AND: orderLimits(req), // assigned locations, and for Sellers only their own orders
     ...(marketId && { marketId }),
     ...(market ? { market: { code: scope && !scope.includes(market.toUpperCase()) ? "-" : market.toUpperCase() } } : scope ? { market: { code: { in: scope } } } : {}),
     ...((gte || lte) && { createdAt: { ...(gte && { gte }), ...(lte && { lte }) } }),
@@ -58,6 +57,7 @@ ordersRouter.get("/locations", async (req, res) => {
 
 // CSV of the orders the filters match (one row per order). Amounts are in the order's own currency, never mixed.
 ordersRouter.get("/export.csv", async (req, res) => {
+  requirePerm(req, "orders.export");
   const orders = await prisma.order.findMany({ where: orderWhere(req), include, orderBy: { createdAt: "desc" }, take: 5000 });
   const head = ["Order", "Date", "Customer", "Email", "Market", "Currency", "Channel", "Location", "Items", "Subtotal", "Discount", "Shipping", "Tax", "Total", "Refunded", "Payment", "Status", "Tags"];
   const m = (n: number) => (n / 100).toFixed(2);
@@ -81,7 +81,6 @@ function dayRange(from?: string, to?: string) {
 ordersRouter.get("/stats/summary", async (req, res) => {
   const { range, market, channel, location, from, to } = req.query as Record<string, string | undefined>;
   const scope = scopeCodes(req);
-  const locScope = scopeLocations(req);
   const now = new Date();
   const start = new Date(now); start.setHours(0, 0, 0, 0);
   if (range === "7d") start.setDate(start.getDate() - 6);
@@ -93,7 +92,7 @@ ordersRouter.get("/stats/summary", async (req, res) => {
       status: { notIn: ["draft"] }, createdAt: dayRange(from, to) ?? { gte: start },
       ...((channel === "online" || channel === "in_store") && { channel }),
       ...(location && { locationId: location }),
-      ...(locScope ? { OR: [{ channel: "online" }, { locationId: { in: locScope } }] } : {}),
+      AND: orderLimits(req),
       ...(market ? { market: { code: scope && !scope.includes(market.toUpperCase()) ? "-" : market.toUpperCase() } } : scope ? { market: { code: { in: scope } } } : {}),
     },
     select: { status: true, paymentStatus: true, currency: true, total: true, refundedAmount: true, items: { select: { quantity: true } } },
@@ -208,6 +207,7 @@ ordersRouter.patch("/:id", async (req, res) => {
   if (!current) return void res.status(404).json({ error: "not found" });
   if (current.status === "draft") return void res.status(409).json({ error: "draft orders are edited under Drafts" });
   if (d.status === "fulfilled" && current.paymentStatus !== "paid") return void res.status(409).json({ error: "only paid orders can be fulfilled" });
+  if (d.status === "cancelled" && current.status !== "cancelled") requirePerm(req, "orders.cancel"); // before anything changes
 
   const o = await prisma.order.update({
     where: { id: req.params.id },
@@ -238,6 +238,7 @@ const refundInput = z.object({
 });
 
 ordersRouter.post("/:id/refund", async (req, res) => {
+  requirePerm(req, "orders.refund");
   const d = refundInput.parse(req.body);
   const o = await prisma.order.findUnique({ where: { id: req.params.id }, include: { items: true, customer: true, market: true } });
   if (!o) return void res.status(404).json({ error: "not found" });

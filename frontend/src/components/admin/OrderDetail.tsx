@@ -1,5 +1,6 @@
 "use client";
 
+import { useCan } from "@/lib/perms";
 import { toast } from "@/lib/toast";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -15,6 +16,7 @@ import { Select } from "../Select";
 
 export function OrderDetail({ id }: { id: string }) {
   const router = useRouter();
+  const { can } = useCan();
   const [o, setO] = useState<Order | null>(null);
   const [err, setErr] = useState("");
   const [msg, setMsg] = useState("");
@@ -140,13 +142,14 @@ export function OrderDetail({ id }: { id: string }) {
                 <div className="field"><label>Package weight (g)</label><input type="number" min={0} value={ship.weight} onChange={(e) => setShip({ ...ship, weight: e.target.value })} /></div>
               </div>
               {o.trackingNumber && trackingUrl(o.carrier, o.trackingNumber) && <p><a className="lnk" href={trackingUrl(o.carrier, o.trackingNumber)!} target="_blank" rel="noreferrer">Track package<External /></a></p>}
-              <div className="actions">
+              {!can("orders.manage") && <p className="muted">You can view this order. Ask a manager to fulfil or change it.</p>}
+              <div className="actions" style={can("orders.manage") ? undefined : { display: "none" }}>
                 <button onClick={() => patch(shipBody(), "Tracking saved")}>Save tracking</button>{shipDirty && <button onClick={() => { if (confirm("Discard your changes to the shipping details?")) { setShip(shipSaved); toast.info("Changes discarded"); } }} style={{ marginLeft: 8 }}>Discard</button>}
                 <Link className="btn-link" href={`/admin/orders/${id}/label`} target="_blank">Print shipping label</Link>
                 <Link className="btn-link" href={`/admin/orders/${id}/label?type=slip`} target="_blank">Print packing slip</Link>
                 {o.status === "open" && <button className="primary" disabled={!paid} title={paid ? "" : "Order is not paid"} onClick={() => { if (o.riskLevel === "high" && !confirm("This order is flagged HIGH fraud risk. Ship it anyway?")) return; patch({ ...shipBody(), status: "fulfilled" }, "Marked as fulfilled"); }}>Mark as fulfilled</button>}
                 {o.status === "fulfilled" && <button onClick={() => patch({ status: "open" }, "Marked as unfulfilled")}>Mark unfulfilled</button>}
-                {o.status === "open" && <button onClick={() => confirm("Cancel this order? Refunds are done in Stripe.") && patch({ status: "cancelled" })}>Cancel order</button>}
+                {o.status === "open" && can("orders.cancel") && <button onClick={() => confirm("Cancel this order? Refunds are done in Stripe.") && patch({ status: "cancelled" })}>Cancel order</button>}
               </div>
               {o.shippedAt && <p className="muted">Fulfilled {new Date(o.shippedAt).toLocaleString()}</p>}
             </div>
@@ -154,7 +157,7 @@ export function OrderDetail({ id }: { id: string }) {
 
           {!isDraft && paid && o.status !== "cancelled" && o.items.some((i) => i.physical) && <ShippingLabel orderId={id} weightG={ship.weight} tick={emailTick} onChanged={(m) => run(async () => {}, m)} />}
 
-          {!isDraft && <RefundCard order={o} onDone={() => run(async () => {}, "Refund recorded")} />}
+          {!isDraft && can("orders.refund") && <RefundCard order={o} onDone={() => run(async () => {}, "Refund recorded")} />}
 
           <OrderEmails orderId={id} paid={paid} hasEmail={!!o.customer?.email} tick={emailTick} onChanged={() => setEmailTick((t) => t + 1)} />
         </div>

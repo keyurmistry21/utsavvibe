@@ -1,6 +1,6 @@
 import { Router } from "express";
 import type { Request } from "express";
-import { assertMarketAllowed, orderScopeParam } from "../auth.js";
+import { assertMarketAllowed, orderScopeParam, actor } from "../auth.js";
 import { z } from "zod";
 import { prisma, nextOrderNumber } from "../db.js";
 import { priceTotals, pickShipping, taxRateFor, taxBreakdownFor } from "../money.js";
@@ -116,6 +116,7 @@ draftsRouter.post("/", async (req, res) => {
     return tx.order.create({
       data: {
         number: await nextOrderNumber(tx),
+        createdById: actor(req).id,
         status: "draft",
         customerId: b.customer?.id ?? null,
         marketId: b.market.id,

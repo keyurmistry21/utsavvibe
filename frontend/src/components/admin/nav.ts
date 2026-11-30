@@ -31,17 +31,17 @@ export const icons = {
 export const links = [
   { href: "/admin", label: "Home", icon: icons.home, perm: "" },
   { href: "/admin/orders", label: "Orders", icon: icons.orders, perm: "orders.view" },
-  { href: "/admin/sell", label: "Sell in store", icon: icons.cart, perm: "orders.manage" },
+  { href: "/admin/sell", label: "Sell in store", icon: icons.cart, perm: "orders.create" },
   { href: "/admin/products", label: "Products", icon: icons.products, perm: "products.view" },
   { href: "/admin/inventory", label: "Inventory", icon: icons.box, perm: "products.view" },
   { href: "/admin/customers", label: "Customers", icon: icons.customers, perm: "customers.view" },
   { href: "/admin/expenses", label: "Expenses", icon: icons.receipt, perm: "expenses.view" },
-  { href: "/admin/markets", label: "Markets", icon: icons.markets, perm: "markets.manage" },
-  { href: "/admin/discounts", label: "Discounts", icon: icons.tag, perm: "integrations.manage" },
-  { href: "/admin/marketing", label: "Marketing", icon: icons.megaphone, perm: "integrations.manage" },
-  { href: "/admin/campaigns", label: "Campaigns", icon: icons.mail, perm: "integrations.manage" },
+  { href: "/admin/markets", label: "Markets", icon: icons.markets, perm: "markets.view" },
+  { href: "/admin/discounts", label: "Discounts", icon: icons.tag, perm: "marketing.view" },
+  { href: "/admin/marketing", label: "Marketing", icon: icons.megaphone, perm: "marketing.view" },
+  { href: "/admin/campaigns", label: "Campaigns", icon: icons.mail, perm: "marketing.view" },
   { href: "/admin/analytics", label: "Earnings", icon: icons.analytics, perm: "analytics.view" },
-  { href: "/admin/online-store", label: "Online Store", icon: icons.store, perm: "online_store.manage" },
+  { href: "/admin/online-store", label: "Online Store", icon: icons.store, perm: "online_store.view" },
 ] as const;
 
 // things the search / finder can jump to

@@ -2428,3 +2428,15 @@ a.hm-chip:hover { transform: translateY(-1px); box-shadow: 0 4px 12px rgba(0,0,0
 .admin .nt-send{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:4px 0 12px}.admin .nt-send button{height:34px}
 .admin .pl-bulk label,.admin .pl-bulk label *{color:#fff !important}
 .admin .nt-subject small{width:96px}
+.admin fieldset.cd-fs{min-width:0;margin:0 0 16px}.admin fieldset.cd-fs:disabled input,.admin fieldset.cd-fs:disabled textarea{background:#f6f6f6;color:#666}
+.admin fieldset.pe-fs{border:0;padding:0;margin:0;min-width:0}
+
+/* extra permissions per person */
+.admin .po{border:1px solid var(--border);border-radius:12px;padding:10px 14px;margin:12px 0;background:#fafafa}
+.admin .po summary{cursor:pointer;font-weight:600;display:flex;align-items:center;gap:10px}.admin .po-n{font-size:12px;font-weight:700;background:#fff4dc;color:#8a5a00;border-radius:999px;padding:1px 9px}
+.admin .po-group h5{margin:14px 0 4px;font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted)}
+.admin .po-row{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:5px 0;border-bottom:1px solid #eee;flex-wrap:wrap}.admin .po-l{font-size:13px;flex:1;min-width:200px}.admin .po-l b{margin-right:4px}
+.admin .po-seg{display:inline-flex;border:1px solid var(--border);border-radius:9px;overflow:hidden;background:#fff}
+.admin .po-seg button{box-shadow:none;border:0;border-radius:0;background:#fff;padding:4px 10px;height:auto;font-size:12px;cursor:pointer;color:#555}
+.admin .po-seg button + button{border-left:1px solid var(--border)}.admin .po-seg button.on{background:#14151a;color:#fff}.admin .po-seg button.allow.on{background:#1f9d55}.admin .po-seg button.deny.on{background:#d92d20}
+.admin .po-seg button:disabled{opacity:.4;cursor:default}

@@ -9,7 +9,10 @@ import { has, OWNER, PERMISSION_GROUPS, permsOf, validPermissions } from "../per
 export const usersRouter = Router();
 const bad = (msg: string, status = 400) => Object.assign(new Error(msg), { status });
 
-const publicUser = (u: { allowedMarkets?: string | null; allowedLocations?: string | null; id: string; email: string; name: string; active: boolean; lastLoginAt: Date | null; createdAt: Date; role: { id: string; name: string } | null }) => ({
+const parseList = (v?: string | null): string[] => { try { const a = JSON.parse(v ?? "[]"); return Array.isArray(a) ? a.map(String) : []; } catch { return []; } };
+const permList = z.array(z.string().max(60)).max(60).default([]);
+const publicUser = (u: { permissionGrants?: string | null; permissionRevokes?: string | null; allowedMarkets?: string | null; allowedLocations?: string | null; id: string; email: string; name: string; active: boolean; lastLoginAt: Date | null; createdAt: Date; role: { id: string; name: string } | null }) => ({
+  permissionGrants: parseList(u.permissionGrants), permissionRevokes: parseList(u.permissionRevokes),
   id: u.id, email: u.email, name: u.name, active: u.active, lastLoginAt: u.lastLoginAt, createdAt: u.createdAt, allowedMarkets: (() => { try { const a = JSON.parse(u.allowedMarkets ?? "[]"); return Array.isArray(a) ? a : []; } catch { return []; } })(), allowedLocations: (() => { try { const a = JSON.parse(u.allowedLocations ?? "[]"); return Array.isArray(a) ? a : []; } catch { return []; } })(), role: u.role ? { id: u.role.id, name: u.role.name } : null,
 });
 const include = { role: { select: { id: true, name: true } } } as const;
@@ -39,6 +42,16 @@ async function checkMarkets(req: Parameters<typeof actorPerms>[0], codes: string
   return up;
 }
 
+/** Personal additions and removals on top of the role. You can only hand out access you have yourself. */
+function checkOverrides(req: Parameters<typeof actorPerms>[0], grants: string[], revokes: string[]) {
+  if (!validPermissions(grants) || !validPermissions(revokes)) throw bad("Unknown permission");
+  const mine = actorPerms(req);
+  const missing = grants.find((p) => !has(mine, p));
+  if (missing) throw bad(`You can't grant access you don't have yourself (${missing})`, 403);
+  const g = [...new Set(grants)].filter((x) => !revokes.includes(x));
+  return { grants: g, revokes: [...new Set(revokes)] };
+}
+
 const otherActiveOwners = (exceptId: string) => prisma.adminUser.count({ where: { id: { not: exceptId }, active: true, role: { name: OWNER, isSystem: true } } });
 
 usersRouter.get("/meta", (_req, res) => res.json({ groups: PERMISSION_GROUPS.map((g) => ({ group: g.group, items: g.items.map(([key, label]) => ({ key, label })) })) }));
@@ -62,17 +75,19 @@ async function checkLocations(ids: string[]) {
 }
 
 usersRouter.post("/", async (req, res) => {
-  const d = z.object({ email: z.string().trim().toLowerCase().email(), name: z.string().trim().min(1, "Enter a name").max(100), roleId: z.string(), password, allowedMarkets: marketList, allowedLocations: z.array(z.string().max(40)).max(50).default([]) }).parse(req.body);
+  const d = z.object({ email: z.string().trim().toLowerCase().email(), name: z.string().trim().min(1, "Enter a name").max(100), roleId: z.string(), password, allowedMarkets: marketList, allowedLocations: z.array(z.string().max(40)).max(50).default([]) , permissionGrants: permList, permissionRevokes: permList }).parse(req.body);
   await assertCanGrant(req, d.roleId);
   const markets = await checkMarkets(req, d.allowedMarkets);
   if (await prisma.adminUser.findUnique({ where: { email: d.email } })) throw bad("A staff member with this email already exists", 409);
-  const u = await prisma.adminUser.create({ data: { email: d.email, name: d.name, roleId: d.roleId, allowedMarkets: markets.length ? JSON.stringify(markets) : null, allowedLocations: (await checkLocations(d.allowedLocations)).length ? JSON.stringify(await checkLocations(d.allowedLocations)) : null, passwordHash: await hashPassword(d.password) }, include });
+  const ov = checkOverrides(req, d.permissionGrants, d.permissionRevokes);
+  const u = await prisma.adminUser.create({ data: { permissionGrants: ov.grants.length ? JSON.stringify(ov.grants) : null, permissionRevokes: ov.revokes.length ? JSON.stringify(ov.revokes) : null, email: d.email, name: d.name, roleId: d.roleId, allowedMarkets: markets.length ? JSON.stringify(markets) : null, allowedLocations: (await checkLocations(d.allowedLocations)).length ? JSON.stringify(await checkLocations(d.allowedLocations)) : null, passwordHash: await hashPassword(d.password) }, include });
   await audit(req, "staff_created", `${u.email} as ${u.role?.name}`);
   res.status(201).json(publicUser(u));
 });
 
 usersRouter.put("/:id", async (req, res) => {
-  const d = z.object({ name: z.string().trim().min(1).max(100), roleId: z.string(), active: z.boolean(), allowedMarkets: marketList.optional(), allowedLocations: z.array(z.string().max(40)).max(50).optional() }).parse(req.body);
+  const d = z.object({ name: z.string().trim().min(1).max(100), roleId: z.string(), active: z.boolean(), allowedMarkets: marketList.optional(), allowedLocations: z.array(z.string().max(40)).max(50).optional() , permissionGrants: permList.optional(), permissionRevokes: permList.optional() }).parse(req.body);
+  if ((req.body as Record<string, unknown>)?.allowedMarkets === undefined) d.allowedMarkets = undefined; // not sent = leave the markets as they are
   const cur = await prisma.adminUser.findUnique({ where: { id: req.params.id }, include: { role: true } });
   if (!cur) throw bad("User not found", 404);
   const me = actor(req);
@@ -101,7 +116,14 @@ usersRouter.put("/:id", async (req, res) => {
     if (changed && cur.id === me.id) throw bad("You can't change your own locations. Ask another admin.");
     if (changed) { locData = { allowedLocations: locs.length ? JSON.stringify(locs) : null }; await audit(req, "staff_locations_changed", `${cur.email}: ${locs.length ? locs.length + " location(s)" : "all locations"}`); }
   }
-  const u = await prisma.adminUser.update({ where: { id: cur.id }, data: { name: d.name, roleId: d.roleId, active: d.active, ...marketsData, ...locData }, include });
+  let permData: { permissionGrants: string | null; permissionRevokes: string | null } | Record<string, never> = {};
+  if (d.permissionGrants || d.permissionRevokes) {
+    const ov = checkOverrides(req, d.permissionGrants ?? parseList(cur.permissionGrants), d.permissionRevokes ?? parseList(cur.permissionRevokes));
+    const changed = JSON.stringify([...ov.grants].sort()) !== JSON.stringify(parseList(cur.permissionGrants).sort()) || JSON.stringify([...ov.revokes].sort()) !== JSON.stringify(parseList(cur.permissionRevokes).sort());
+    if (changed && cur.id === me.id) throw bad("You can't change your own permissions. Ask another admin.");
+    if (changed) { permData = { permissionGrants: ov.grants.length ? JSON.stringify(ov.grants) : null, permissionRevokes: ov.revokes.length ? JSON.stringify(ov.revokes) : null }; await audit(req, "staff_permissions_changed", `${cur.email}: +${ov.grants.length} -${ov.revokes.length}`); }
+  }
+  const u = await prisma.adminUser.update({ where: { id: cur.id }, data: { name: d.name, roleId: d.roleId, active: d.active, ...marketsData, ...locData, ...permData }, include });
   if (!d.active) await prisma.session.deleteMany({ where: { userId: cur.id } });
   if (cur.roleId !== d.roleId || cur.active !== d.active) await audit(req, "staff_changed", `${cur.email}: role ${cur.role?.name} -> ${u.role?.name}, active ${d.active}`);
   res.json(publicUser(u));
@@ -146,10 +168,11 @@ usersRouter.delete("/:id", async (req, res) => {
 const roleInput = z.object({
   name: z.string().trim().min(1, "Enter a role name").max(50),
   description: z.string().trim().max(300).default(""),
-  permissions: z.array(z.string()).max(50),
+  permissions: z.array(z.string()).max(60),
+  ownOrdersOnly: z.boolean().default(false),
 });
-const roleJson = (r: { id: string; name: string; description: string; permissions: string; isSystem: boolean; _count: { users: number } }) => ({
-  id: r.id, name: r.name, description: r.description, isSystem: r.isSystem, users: r._count.users, permissions: [...permsOf(r).set],
+const roleJson = (r: { ownOrdersOnly?: boolean; id: string; name: string; description: string; permissions: string; isSystem: boolean; _count: { users: number } }) => ({
+  id: r.id, name: r.name, description: r.description, isSystem: r.isSystem, ownOrdersOnly: !!r.ownOrdersOnly, users: r._count.users, permissions: [...permsOf(r).set],
 });
 
 export const rolesRouter = Router();

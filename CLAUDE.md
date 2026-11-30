@@ -38,3 +38,10 @@ Custom ecommerce platform replacing Shopify. Sells in three markets (UK/GBP, US/
 - Verify changes with `npm run typecheck`; for UI changes also run `make up` and look at the page.
 - Security: never put card or bank numbers in this app (customers pay on Stripe Checkout, payout banks are added in the Stripe Dashboard). Never commit `.env`, uploads, DB files, or any real credential; scan the diff for keys before committing. Admin access changes go through roles, never hard-coded emails.
 - Commits are made only when the user asks and are not pushed unless asked.
+
+## Roles, scoping and per-person permissions
+- Permission keys `area.action` in `backend/src/permissions.ts` (`PERMISSION_GROUPS`): orders.view/create/manage/cancel/refund/export, products.view/manage/delete/export, customers.view/create/manage/export, expenses, analytics.view, markets, marketing.view, online_store, settings.manage, users.manage. `manage` implies view; orders/customers `manage` imply `create`.
+- Default roles: Owner (= Super Admin, locked), Store Manager, Seller (+ Administrator, Fulfilment, Catalog manager, Content editor, Support). `Role.ownOrdersOnly` (Seller) = sees only orders and customers they created (`Order.createdById`, `Customer.createdById`), even at the same location.
+- Per-person overrides: `AdminUser.permissionGrants/permissionRevokes` (JSON lists) applied by `withOverrides` in `currentUser()`; UI in `PermissionOverrides.tsx` (Role / Allow / Deny) inside the Users modal. Only access the granter has may be given.
+- Scoping: Users page assigns locations and markets per person. `orderLimits(req)`, `ownOrdersId(req)`, `requirePerm(req, perm)`, `orderScopeParam` (404 for invisible orders) in `backend/src/auth.ts` apply to lists, stats, exports, search, analytics (`limitWhere`), drafts, POS. Frontend "Working at" picker (`lib/adminLocation.tsx`, `LocationPicker.tsx`) shows only assigned locations; it is convenience only, the API enforces.
+- One-time role migration marker: Setting `permsSplit.v1`.

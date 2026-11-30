@@ -5,6 +5,7 @@ import Link from "next/link";
 import { api, money } from "@/lib/api";
 import { toast } from "@/lib/toast";
 import { useCan } from "@/lib/perms";
+import { useAdminLocation } from "@/lib/adminLocation";
 import { useApi } from "./hooks";
 import { Modal } from "./Modal";
 import { Drawer } from "./Drawer";
@@ -32,7 +33,8 @@ export function Inventory() {
   const [newT, setNewT] = useState(false);
   const [msg, setMsg] = useState("");
   const [err, setErr] = useState("");
-  const allLocs = data?.locations ?? [];
+  const { location: wloc } = useAdminLocation();
+  const allLocs = (data?.locations ?? []).filter((l) => !wloc || l.id === wloc);
   const markets = [...new Map(allLocs.filter((l) => l.marketCode).map((l) => [l.marketCode, l.marketName])).entries()];
   // locations of the chosen market, ordered Market → Region → name
   const locs = allLocs.filter((l) => !mkt || l.marketCode === mkt).sort((a, b) => a.marketCode.localeCompare(b.marketCode) || a.regionName.localeCompare(b.regionName) || a.name.localeCompare(b.name));

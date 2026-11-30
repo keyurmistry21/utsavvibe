@@ -7,6 +7,7 @@ import { auth, money, type AdminUser } from "@/lib/api";
 import { ROUTE_PERMS, useCan } from "@/lib/perms";
 import { useApi } from "./hooks";
 import { useAdminMarket } from "@/lib/adminMarket";
+import { useAdminLocation } from "@/lib/adminLocation";
 import { actions } from "./nav";
 import { Delta, Spark } from "./Dashboard";
 import { AreaChart, Columns, Donut, HBars, HeatStrip, PALETTE } from "./Charts";
@@ -48,10 +49,12 @@ const payTone = (o: { status: string; paymentStatus: string }) =>
 export function Home() {
   const router = useRouter();
   const { market } = useAdminMarket();
+  const { location: wloc } = useAdminLocation();
+  const lq = wloc ? `&location=${wloc}` : "";
   const { can } = useCan();
-  const { data, error } = useApi<Overview>(`/analytics/home?x=1${market ? `&market=${market}` : ""}`);
+  const { data, error } = useApi<Overview>(`/analytics/home?x=1${market ? `&market=${market}` : ""}${lq}`);
   const { data: status } = useApi<Status>("/analytics/status");
-  const { data: ex } = useApi<Extra>(`/analytics/home/extra?x=1${market ? `&market=${market}` : ""}`);
+  const { data: ex } = useApi<Extra>(`/analytics/home/extra?x=1${market ? `&market=${market}` : ""}${lq}`);
   const [user, setUser] = useState<AdminUser | null>(null);
   const [q, setQ] = useState("");
   const [hi, setHi] = useState(0);
@@ -99,8 +102,8 @@ export function Home() {
           <p className="ep-sub">{new Date().toLocaleDateString("en", { weekday: "long", day: "numeric", month: "long" })} · {market ? `${market} market` : "all markets"}</p>
         </div>
         <div className="hm-actions">
-          {can("orders.manage") && <Link href="/admin/sell" className="btn-link">Sell in store</Link>}
-          {can("orders.manage") && <Link href="/admin/orders/new" className="btn-link">Create order</Link>}
+          {can("orders.create") && <Link href="/admin/sell" className="btn-link">Sell in store</Link>}
+          {can("orders.create") && <Link href="/admin/orders/new" className="btn-link">Create order</Link>}
           {can("products.manage") && <Link href="/admin/products/new" className="btn-link primary">Add product</Link>}
         </div>
       </div>

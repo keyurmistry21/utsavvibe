@@ -7,6 +7,7 @@ import { PRESETS, today, type PresetKey } from "@/lib/dates";
 import { useCan } from "@/lib/perms";
 import { useApi } from "./hooks";
 import { useAdminMarket } from "@/lib/adminMarket";
+import { useAdminLocation } from "@/lib/adminLocation";
 import { DateRangePicker } from "./DateRangePicker";
 
 type Cur = { currency: string; markets: string[]; orders: number; revenue: number; tax: number; shipping: number; net: number; expenses: number; expenseCount: number; profit: number };
@@ -131,13 +132,14 @@ function Chart({ s, cur }: { s: Summary; cur: string }) {
 export function Dashboard() {
   const { can } = useCan();
   const { market } = useAdminMarket();
+  const { location: wloc } = useAdminLocation();
   const [preset, setPreset] = useState<PresetKey>("1m");
   const [custom, setCustom] = useState({ from: "", to: today() });
   const range = useMemo(() => {
     if (preset === "custom") return custom.from && custom.to && custom.from <= custom.to ? custom : null;
     return { from: PRESETS.find((p) => p.key === preset)!.from(), to: today() };
   }, [preset, custom]);
-  const m = market ? `&market=${market}` : "";
+  const m = `${market ? `&market=${market}` : ""}${wloc ? `&location=${wloc}` : ""}`;
   const { data, error } = useApi<Summary>(range ? `/analytics/summary?from=${range.from}&to=${range.to}${m}` : "/analytics/summary?days=30");
   const { data: years } = useApi<Year[]>(`/analytics/yearly?x=1${m}`);
   const customErr = preset === "custom" && !range && custom.from && custom.to ? "The start date must be on or before the end date." : "";

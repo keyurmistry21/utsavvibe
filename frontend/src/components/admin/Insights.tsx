@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { money } from "@/lib/api";
 import { today, ymd } from "@/lib/dates";
 import { useAdminMarket } from "@/lib/adminMarket";
+import { useAdminLocation } from "@/lib/adminLocation";
 import { useApi } from "./hooks";
 import { DateRangePicker } from "./DateRangePicker";
 import { Banner } from "./Banner";
@@ -51,13 +52,14 @@ function Bars({ data, fmt }: { data: { label: string; v: number }[]; fmt: (n: nu
 
 export function Insights() {
   const { market } = useAdminMarket();
+  const { location: wloc } = useAdminLocation();
   const [preset, setPreset] = useState<string>("30d");
   const [custom, setCustom] = useState({ from: ago(29), to: today() });
   const range = useMemo(() => {
     if (preset === "custom") return custom.from && custom.to && custom.from <= custom.to ? custom : null;
     return { from: ago(PRE.find((p) => p.key === preset)!.days), to: today() };
   }, [preset, custom]);
-  const qs = `from=${range?.from ?? ago(29)}&to=${range?.to ?? today()}${market ? `&market=${market}` : ""}`;
+  const qs = `from=${range?.from ?? ago(29)}&to=${range?.to ?? today()}${market ? `&market=${market}` : ""}${wloc ? `&location=${wloc}` : ""}`;
   const { data, error } = useApi<Insights>(`/analytics/insights?${qs}`);
   const { data: tr } = useApi<Traffic>(`/analytics/traffic?${qs}`);
   const { data: tax } = useApi<{ currency: string; market: string; region: string; orders: number; sales: number; tax: number; parts?: Record<string, number> }[]>(`/analytics/tax?${qs}`);

@@ -1,5 +1,6 @@
 "use client";
 
+import { useCan } from "@/lib/perms";
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { api, toMajor, toMinor, uploadImage, type Market, type Product, type ProductImage, type StockMarket } from "@/lib/api";
@@ -418,6 +419,8 @@ export function ProductEditor({ markets, initial, onDone }: { markets: Market[];
   };
 
   const { data: meta } = useApi<{ tags: string[]; collections: { id: string; title: string }[] }>("/products/options/meta");
+  const { can } = useCan();
+  const readOnly = !can("products.manage"); // view-only staff can look but not change
   const beforeGift = useRef<{ physical: boolean; chargeTax: boolean; trackInventory: boolean } | null>(null);
   const router = useRouter();
   const duplicate = async () => {
@@ -440,9 +443,10 @@ export function ProductEditor({ markets, initial, onDone }: { markets: Market[];
           <span className={`pe-status ${f.status}`}>{f.status === "active" ? "Active" : f.status === "draft" ? "Draft" : "Archived"}</span>
         </div>
         <div className="headtools">
-          {f.id && <button onClick={duplicate}>Duplicate</button>}
-          {dirty && <button onClick={discard}>Discard</button>}
-          <button className="primary" disabled={saving} onClick={save}>{saving ? "Saving…" : f.id ? "Save changes" : "Save product"}</button>
+          {readOnly && <span className="pe-unsaved" style={{ background: "#e8eefc", color: "#1c4fb0" }}>View only</span>}
+          {!readOnly && f.id && <button onClick={duplicate}>Duplicate</button>}
+          {!readOnly && dirty && <button onClick={discard}>Discard</button>}
+          {!readOnly && <button className="primary" disabled={saving} onClick={save}>{saving ? "Saving…" : f.id ? "Save changes" : "Save product"}</button>}
         </div>
       </div>
       {(() => {
@@ -493,7 +497,7 @@ export function ProductEditor({ markets, initial, onDone }: { markets: Market[];
       </nav>
       {err && <div className="error">{err}</div>}
 
-      <div className="cols">
+      <fieldset disabled={readOnly} className="pe-fs"><div className="cols">
         <div>
           <div className="anchor" id="sec-basics" />
           <div className="card">
@@ -700,10 +704,10 @@ export function ProductEditor({ markets, initial, onDone }: { markets: Market[];
           </div>
 
           <div className="savebar">
-            {f.id && <button className="danger" onClick={remove}>Delete product</button>}
+            {f.id && can("products.delete") && <button className="danger" onClick={remove}>Delete product</button>}
             <span style={{ flex: 1 }} />
-            {dirty && <button onClick={discard}>Discard</button>}
-            <button className="primary" disabled={saving} onClick={save}>{saving ? "Saving…" : "Save"}</button>
+            {!readOnly && dirty && <button onClick={discard}>Discard</button>}
+            {!readOnly && <button className="primary" disabled={saving} onClick={save}>{saving ? "Saving…" : "Save"}</button>}
           </div>
         </div>
 
@@ -759,7 +763,7 @@ export function ProductEditor({ markets, initial, onDone }: { markets: Market[];
             <textarea rows={3} value={f.notes} placeholder="Only you and your team see this" onChange={(e) => set("notes", e.target.value)} />
           </div>
         </aside>
-      </div>
+      </div></fieldset>
       {leaveTo && (
         <Modal title="Unsaved changes" onClose={() => setLeaveTo(null)} footer={<><button onClick={() => setLeaveTo(null)}>Keep editing</button><span style={{ display: "flex", gap: 8 }}><button onClick={() => { leaving.current = true; const to = leaveTo; setLeaveTo(null); router.push(new URL(to).pathname + new URL(to).search); }}>Discard changes</button><button className="primary" onClick={() => { goAfterSave.current = new URL(leaveTo).pathname + new URL(leaveTo).search; setLeaveTo(null); save(); }}>Save and leave</button></span></>}>
           <p>You changed this product but haven't saved yet. Save before you leave, or throw the changes away?</p>

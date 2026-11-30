@@ -1,7 +1,7 @@
 import { createHash, randomBytes, scrypt, timingSafeEqual } from "node:crypto";
 import type { Request, RequestHandler, Response } from "express";
 import { prisma } from "./db.js";
-import { has, permsOf, type Perms } from "./permissions.js";
+import { has, ownOrdersOnly, permsOf, withOverrides, type Perms } from "./permissions.js";
 import { signJwt, verifyJwt } from "./secrets.js";
 
 export const COOKIE = "uv_session";
@@ -62,7 +62,9 @@ export async function currentUser(req: Request) {
     return null;
   }
   if (!s.user.active) return null; // a deactivated user is signed out on their next request
-  return s.user;
+  // permissions are read fresh on every request, so a changed role, location, market or override applies on their next click
+  const u = s.user;
+  return { ...u, role: u.role ? withOverrides(u.role, u.permissionGrants, u.permissionRevokes) : u.role };
 }
 
 export async function destroySession(req: Request, res: Response) {
@@ -132,12 +134,31 @@ export async function assertMarketAllowed(req: Request, marketId: string) {
   const m = await prisma.market.findUnique({ where: { id: marketId }, select: { code: true } });
   if (!m || !s.includes(m.code)) throw Object.assign(new Error("An admin hasn't given you access to that market."), { status: 403 });
 }
-/** router.param("id") guard: an order in a market this staff member can't work in doesn't exist for them. */
+/** The user id when this person is a Seller (sees only orders they created), else null. */
+export const ownOrdersId = (req: Request): string | null => { const u = (req as Request & { user: { id: string; role?: Parameters<typeof ownOrdersOnly>[0] } }).user; return ownOrdersOnly(u.role) ? u.id : null; };
+/** Order filters from this person's location and own-order limits. Put them in `AND` next to everything else. */
+export function orderLimits(req: Request): Record<string, unknown>[] {
+  const out: Record<string, unknown>[] = [];
+  const loc = scopeLocations(req);
+  const uid = (req as Request & { user?: { id: string } }).user?.id;
+  // orders at the assigned locations, plus anything this person created themselves (such as a draft that has no location yet)
+  if (loc) out.push({ OR: [{ locationId: { in: loc } }, ...(uid ? [{ createdById: uid }] : [])] });
+  const me = ownOrdersId(req);
+  if (me) out.push({ OR: [{ createdById: me }, { salespersonId: me }] });
+  return out;
+}
+/** 403 unless the signed-in person has this permission (finer than the route guard, for cancel, refund, export, delete). */
+export function requirePerm(req: Request, perm: string) {
+  if (!has(actorPerms(req), perm)) throw Object.assign(new Error("You don't have permission to do that. Ask an owner to change your role."), { status: 403 });
+}
+/** router.param("id") guard: an order outside this person's markets, locations or own orders doesn't exist for them. */
 export const orderScopeParam = async (req: Request, res: Response, next: () => void, id: string) => {
   const s = scopeCodes(req);
-  if (s) {
+  const limits = orderLimits(req);
+  if (s || limits.length) {
     const o = await prisma.order.findUnique({ where: { id }, select: { market: { select: { code: true } } } });
-    if (o && !s.includes(o.market.code)) return void res.status(404).json({ error: "not found" });
+    if (o && s && !s.includes(o.market.code)) return void res.status(404).json({ error: "not found" });
+    if (o && limits.length && !(await prisma.order.count({ where: { id, AND: limits as never } }))) return void res.status(404).json({ error: "not found" });
   }
   next();
 };
