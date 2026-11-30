@@ -185,6 +185,14 @@ export function ProductEditor({ markets, initial, onDone }: { markets: Market[];
     E.handle = !handle ? "Enter a URL handle" : srv.handle ?? "";
   }
   const val = useValidation(E);
+  // Discard: put the form back to how this page opened (or blank for a new product) and stay here. Pictures already uploaded or removed are kept as they are on the server.
+  const discard = () => {
+    if (!confirm("Discard your changes and go back to the saved version of this product?")) return;
+    const next = { ...initial, images: f.images };
+    startJson.current = JSON.stringify(next);
+    setF(next); setPending([]); setErr(""); setSrv({}); setOpenV(0); val.reset();
+    toast.info("Changes discarded");
+  };
 
   const patchLoc = (i: number, locId: string, patch: Partial<LocStock>) =>
     setF((cur) => ({ ...cur, variants: cur.variants.map((v, j) => (j === i ? { ...v, stock: { ...v.stock, [locId]: { ...({ qty: "", sku: "", barcode: "" } as LocStock), ...v.stock[locId], ...patch } } } : v)) }));
@@ -432,7 +440,7 @@ export function ProductEditor({ markets, initial, onDone }: { markets: Market[];
         </div>
         <div className="headtools">
           {f.id && <button onClick={duplicate}>Duplicate</button>}
-          <button onClick={leave}>Discard</button>
+          {dirty && <button onClick={discard}>Discard</button>}
           <button className="primary" disabled={saving} onClick={save}>{saving ? "Saving…" : f.id ? "Save changes" : "Save product"}</button>
         </div>
       </div>
@@ -693,7 +701,7 @@ export function ProductEditor({ markets, initial, onDone }: { markets: Market[];
           <div className="savebar">
             {f.id && <button className="danger" onClick={remove}>Delete product</button>}
             <span style={{ flex: 1 }} />
-            <button onClick={leave}>Discard</button>
+            {dirty && <button onClick={discard}>Discard</button>}
             <button className="primary" disabled={saving} onClick={save}>{saving ? "Saving…" : "Save"}</button>
           </div>
         </div>
