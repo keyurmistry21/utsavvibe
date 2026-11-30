@@ -15,12 +15,12 @@ function transport(): Transporter {
   }));
 }
 
-export type MailKind = "order_confirmation" | "payment_link" | "gift_card" | "abandoned_checkout" | "fraud_alert" | "low_stock" | "login_code" | "campaign" | "test";
+export type MailKind = "order_confirmation" | "payment_link" | "gift_card" | "abandoned_checkout" | "fraud_alert" | "low_stock" | "login_code" | "campaign" | "test" | "order_reminder" | "pickup_ready" | "order_delivered" | "invoice";
 export type SendResult = { status: "sent" | "failed" | "skipped"; error?: string };
 
 // Never throws: callers (webhooks, admin actions) must not fail because an email did.
 // Every attempt is logged so staff can see what was sent, and so confirmations go out only once.
-export async function sendMail(m: { to: string; subject: string; html: string; text: string; kind: MailKind; orderId?: string; headers?: Record<string, string> }): Promise<SendResult> {
+export async function sendMail(m: { to: string; subject: string; html: string; text: string; kind: MailKind; orderId?: string; headers?: Record<string, string>; attachments?: { filename: string; content?: Buffer; path?: string; cid?: string; contentType?: string }[] }): Promise<SendResult> {
   const subject = m.subject.replace(/[\r\n]+/g, " ").trim().slice(0, 200); // no header injection through names
   const log = (status: SendResult["status"], error?: string) =>
     prisma.emailLog.create({ data: { orderId: m.orderId ?? null, kind: m.kind, toEmail: m.to, subject, status, error: error?.slice(0, 1000) ?? null } }).catch(() => {});
@@ -38,6 +38,7 @@ export async function sendMail(m: { to: string; subject: string; html: string; t
       html: m.html,
       text: m.text,
       headers: m.headers,
+      attachments: m.attachments,
     });
     await log("sent");
     return { status: "sent" };

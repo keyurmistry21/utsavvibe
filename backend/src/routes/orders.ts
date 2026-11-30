@@ -1,4 +1,6 @@
 import { csvCell } from "../csv.js";
+import { buildNotice, invoicePdf, invoiceNumber, loadNoticeOrder, NOTICE_KIND, NOTICE_TYPES, pickupPlace, type NoticeType } from "../notices.js";
+import { sendMail } from "../mail.js";
 import { Router } from "express";
 import { z } from "zod";
 import { prisma, parseJson } from "../db.js";
@@ -110,10 +112,62 @@ ordersRouter.get("/stats/summary", async (req, res) => {
   res.json({ orders: orders.length, items, fulfilled, toFulfil, money: [...money].map(([currency, v]) => ({ currency, ...v })) });
 });
 
+// ---- Customer notices from the Orders list: reminder, pickup ready, delivered, invoice (PDF) ----
+const noticeType = z.enum(["reminder", "pickup", "delivered", "invoice"]);
+
+// What was already sent, per order and notice (latest time), so the list can show it and a second send needs a deliberate "send again".
+ordersRouter.get("/notices", async (req, res) => {
+  const ids = String(req.query.ids ?? "").split(",").filter(Boolean).slice(0, 200);
+  const rows = await prisma.emailLog.findMany({ where: { orderId: { in: ids }, status: "sent", kind: { in: Object.values(NOTICE_KIND) } }, orderBy: { createdAt: "desc" } });
+  const out: Record<string, Partial<Record<NoticeType, string>>> = {};
+  for (const r of rows) {
+    const t = NOTICE_TYPES.find((x) => NOTICE_KIND[x] === r.kind)!;
+    ((out[r.orderId!] ??= {})[t] ??= r.createdAt.toISOString());
+  }
+  res.json(out);
+});
+
+ordersRouter.post("/notify", async (req, res) => {
+  const d = z.object({ ids: z.array(z.string()).min(1).max(100), type: noticeType, force: z.boolean().default(false) }).parse(req.body);
+  const allowed = new Set((await prisma.order.findMany({ where: { id: { in: d.ids }, ...orderWhere(req) }, select: { id: true } })).map((o) => o.id)); // market and location limits apply
+  const results: { id: string; number: number | null; status: "sent" | "failed" | "skipped" | "no_email" | "already_sent" | "not_allowed"; error?: string }[] = [];
+  for (const id of d.ids) {
+    if (!allowed.has(id)) { results.push({ id, number: null, status: "not_allowed" }); continue; }
+    const o = await loadNoticeOrder(id);
+    if (!o) { results.push({ id, number: null, status: "not_allowed" }); continue; }
+    if (!o.customer?.email) { results.push({ id, number: o.number, status: "no_email" }); continue; }
+    if (!d.force && (await prisma.emailLog.count({ where: { orderId: id, kind: NOTICE_KIND[d.type], status: "sent" } }))) { results.push({ id, number: o.number, status: "already_sent" }); continue; }
+    const m = await buildNotice(o, d.type);
+    const r = await sendMail({ to: o.customer.email, kind: NOTICE_KIND[d.type] as "invoice", orderId: id, ...m });
+    results.push({ id, number: o.number, status: r.status, error: r.error });
+  }
+  await audit(req, "order_notices_sent", `${d.type} to ${results.filter((r) => r.status === "sent").length} of ${d.ids.length} orders`);
+  res.json({ results });
+});
+
 ordersRouter.get("/:id", async (req, res) => {
   const o = await prisma.order.findUnique({ where: { id: req.params.id }, include });
   if (!o) return void res.status(404).json({ error: "not found" });
   res.json(shape(o));
+});
+
+// HTML of the notice exactly as the customer gets it (logo shown inline), without sending.
+ordersRouter.get("/:id/notice-preview", async (req, res) => {
+  const t = noticeType.parse(req.query.type);
+  const o = await loadNoticeOrder(req.params.id);
+  if (!o) return void res.status(404).json({ error: "not found" });
+  const m = await buildNotice(o, t);
+  const logo = (await import("node:fs")).readFileSync((await import("node:path")).resolve(process.cwd(), "assets", "utsavvibe-logo.png")).toString("base64");
+  res.json({ to: o.customer?.email ?? null, subject: m.subject, html: m.html.replace("cid:logo", `data:image/png;base64,${logo}`), attachment: t === "invoice" ? `Invoice-${invoiceNumber(o)}.pdf` : null });
+});
+
+ordersRouter.get("/:id/invoice.pdf", async (req, res) => {
+  const o = await loadNoticeOrder(req.params.id);
+  if (!o) return void res.status(404).json({ error: "not found" });
+  const pdf = await invoicePdf(o, await pickupPlace(o));
+  res.setHeader("content-type", "application/pdf");
+  res.setHeader("content-disposition", `attachment; filename="Invoice-${invoiceNumber(o)}.pdf"`);
+  res.send(pdf);
 });
 
 ordersRouter.get("/:id/emails", async (req, res) => {

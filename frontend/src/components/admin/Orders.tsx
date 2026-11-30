@@ -6,6 +6,7 @@ import { money, type Order } from "@/lib/api";
 import { Badge, TagList, useApi } from "./hooks";
 import { useAdminMarket } from "@/lib/adminMarket";
 import { Select } from "../Select";
+import { NOTICES, NoticeModal, type NoticeType } from "./NoticeModal";
 import { DateRangePicker } from "./DateRangePicker";
 import { today, ymd } from "@/lib/dates";
 
@@ -34,8 +35,15 @@ export function Orders() {
   })();
   const { data: stats } = useApi<{ orders: number; items: number; fulfilled: number; toFulfil: number; money: { currency: string; sales: number; refunds: number }[] }>(`/orders/stats/summary?${new URLSearchParams({ from: period.from, to: period.to, ...(market ? { market } : {}), ...(channel ? { channel } : {}), ...(locId ? { location: locId } : {}) })}`);
   const filters = new URLSearchParams({ from: period.from, to: period.to, ...(tab ? { status: tab } : {}), ...(market ? { market } : {}), ...(channel ? { channel } : {}), ...(locId ? { location: locId } : {}) });
-  const { data, error } = useApi<Order[]>(`/orders?${new URLSearchParams({ from: period.from, to: period.to, ...(tab ? { status: tab } : {}), ...(market ? { market } : {}), ...(channel ? { channel } : {}), ...(locId ? { location: locId } : {}) })}`);
+  const [sel, setSel] = useState<Set<string>>(new Set());
+  const [notice, setNotice] = useState<NoticeType | null>(null);
+  const { data, error, reload } = useApi<Order[]>(`/orders?${new URLSearchParams({ from: period.from, to: period.to, ...(tab ? { status: tab } : {}), ...(market ? { market } : {}), ...(channel ? { channel } : {}), ...(locId ? { location: locId } : {}) })}`);
 
+  // which customer emails each listed order already received
+  const ids = (data ?? []).map((o) => o.id).join(",");
+  const { data: sent, reload: reloadSent } = useApi<Record<string, Partial<Record<NoticeType, string>>>>(`/orders/notices?ids=${ids}`);
+  const picked = (data ?? []).filter((o) => sel.has(o.id)).map((o) => ({ id: o.id, number: o.number, email: o.customer?.email ?? null, sent: sent?.[o.id] }));
+  const allOn = !!data?.length && data.every((o) => sel.has(o.id));
   const CIRC = 2 * Math.PI * 48;
   const done = stats?.fulfilled ?? 0, todo = stats?.toFulfil ?? 0, rest = Math.max(0, (stats?.orders ?? 0) - done - todo);
   let off = 0;
@@ -76,23 +84,35 @@ export function Orders() {
       </div>
       {error && <div className="error">{error}</div>}
 
+      {sel.size > 0 && (
+        <div className="pl-bulk" role="toolbar" aria-label="Email the selected orders">
+          <label><input type="checkbox" checked={allOn} onChange={() => setSel(allOn ? new Set() : new Set((data ?? []).map((o) => o.id)))} aria-label="Select all" /> {sel.size} selected</label>
+          <span style={{ opacity: .7 }}>Email customers:</span>
+          {NOTICES.map((n) => <button key={n.type} onClick={() => setNotice(n.type)}>{n.label}</button>)}
+          <button className="link" onClick={() => setSel(new Set())}>Clear</button>
+        </div>
+      )}
       <div className="pl-list">
         {data?.map((o) => (
-          <Link key={o.id} href={`/admin/orders/${o.id}`} className={`od-row ${stripe(o)}`}>
+          <div key={o.id} className={`od-row ${stripe(o)} ${sel.has(o.id) ? "sel" : ""}`}>
+          <input type="checkbox" className="od-chk" checked={sel.has(o.id)} onChange={() => setSel((c) => { const n = new Set(c); n.has(o.id) ? n.delete(o.id) : n.add(o.id); return n; })} aria-label={`Select order #${o.number}`} />
+          <Link href={`/admin/orders/${o.id}`} className="od-link">
             <span className="od-num"><b>#{o.number}</b><small>{new Date(o.createdAt).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}</small></span>
             <span className="od-who">
               <b>{o.customer?.name || o.customer?.email || "No customer"}{(o.riskLevel === "high" || o.riskLevel === "medium") && <span className={`badge ${o.riskLevel === "high" ? "bad" : "warn"}`} style={{ marginLeft: 8 }} title={o.riskNote ?? ""}>{o.riskLevel === "high" ? "High risk" : "Review"}</span>}</b>
               <small>{[o.customer?.name ? o.customer.email : "", o.channel === "in_store" ? `In-store${o.salespersonName ? " · " + o.salespersonName : ""}` : "Online"].filter(Boolean).join(" · ")}</small>
             </span>
-            <span className="od-where"><span className="chip">{o.market.code}</span>{o.locationName && <span className="chip">{o.locationName}</span>}<TagList tags={o.tags} /></span>
+            <span className="od-where"><span className="chip">{o.market.code}</span>{o.locationName && <span className="chip">{o.locationName}</span>}<TagList tags={o.tags} />{sent?.[o.id] && <span className="nt-chips">{NOTICES.filter((n) => sent[o.id][n.type]).map((n) => <span key={n.type} className="nt-chip" title={`${n.label} sent ${new Date(sent[o.id][n.type]!).toLocaleString()}`}>✉ {n.short}</span>)}</span>}</span>
             <span className="od-state"><Badge value={o.paymentStatus} /><Badge value={o.status} /></span>
             <span className="od-total">{money(o.total, o.currency)}</span>
             <svg className="iv-go" viewBox="0 0 24 24" aria-hidden><path d="M9 6l6 6-6 6" /></svg>
           </Link>
+          </div>
         ))}
         {data && !data.length && <div className="iv-empty"><div aria-hidden>🧾</div><b>{tab === "draft" ? "No draft orders" : "No orders yet"}</b><span>{tab === "draft" ? "Create an order to start one." : "Orders appear here as soon as someone buys."}</span></div>}
         {!data && !error && <div className="iv-empty"><span>Loading…</span></div>}
       </div>
+      {notice && <NoticeModal type={notice} orders={picked} onClose={() => setNotice(null)} onDone={() => { reloadSent(); }} />}
     </>
   );
 }
