@@ -25,7 +25,7 @@ export const ROUTE_PERMS: [string, string][] = [
   ["/admin/products/import", "products.manage"],
   ["/admin/products/scan", "products.manage"],
   ["/admin/inventory", "products.view"],
-  ["/admin/reviews", "products.view"],
+  ["/admin/reviews", "reviews.view"],
   ["/admin/products", "products.view"],
   ["/admin/collections", "products.view"],
   ["/admin/gift-cards", "gift_cards.view"],

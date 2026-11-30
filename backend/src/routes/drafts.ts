@@ -213,10 +213,9 @@ draftsRouter.post("/:id/payment-link", async (req, res) => {
   res.json({ url: session.url, expiresInHours: 24 });
 });
 
-// Paid outside Stripe (cash, bank transfer). Converts the draft into an open order and takes stock.
-draftsRouter.post("/:id/mark-paid", async (req, res) => {
-  const { method, notify } = z.object({ method: z.enum(["cash", "bank_transfer", "other"]), notify: z.boolean().default(true) }).parse(req.body);
-  const o = await getDraft(req.params.id);
+// Converts the draft into an open order and takes stock. `paid` = payment taken outside Stripe; otherwise the order is created with payment pending.
+async function convertDraft(id: string, paid: { method: "cash" | "bank_transfer" | "other" } | null) {
+  const o = await getDraft(id);
   assertReady(o, false);
   const order = await prisma.$transaction(async (tx) => {
     for (const i of o.items) {
@@ -225,9 +224,24 @@ draftsRouter.post("/:id/mark-paid", async (req, res) => {
       if (!v || !canSell(v.product, v.inventory, i.quantity)) throw bad(`insufficient stock for ${i.title}`, 409);
       if (shouldDecrement(v.product)) { await takeStock(tx, i.variantId, i.quantity, o.marketId); await allocateSale(tx, i.variantId, i.quantity, o.marketId, o.locationId); }
     }
-    return tx.order.update({ where: { id: o.id }, data: { status: "open", paymentStatus: "paid", paymentMethod: method }, include });
+    return tx.order.update({ where: { id: o.id }, data: paid ? { status: "open", paymentStatus: "paid", paymentMethod: paid.method } : { status: "open", paymentStatus: "pending" }, include });
   });
-  if (o.stripeSessionId) await stripe().checkout.sessions.expire(o.stripeSessionId).catch(() => {});
+  if (paid && o.stripeSessionId) await stripe().checkout.sessions.expire(o.stripeSessionId).catch(() => {});
+  return order;
+}
+
+// Paid outside Stripe (cash, bank transfer).
+draftsRouter.post("/:id/mark-paid", async (req, res) => {
+  const { method, notify } = z.object({ method: z.enum(["cash", "bank_transfer", "other"]), notify: z.boolean().default(true) }).parse(req.body);
+  const order = await convertDraft(req.params.id, { method });
+  const email = notify ? await sendOrderConfirmation(order.id) : { status: "skipped" as const };
+  res.json({ ...order, email: email.status });
+});
+
+// Payment pending (pay later, invoice, payment link still open): the draft becomes a real order, stock is taken, payment stays "pending".
+draftsRouter.post("/:id/create-order", async (req, res) => {
+  const { notify } = z.object({ notify: z.boolean().default(false) }).parse(req.body ?? {});
+  const order = await convertDraft(req.params.id, null);
   const email = notify ? await sendOrderConfirmation(order.id) : { status: "skipped" as const };
   res.json({ ...order, email: email.status });
 });

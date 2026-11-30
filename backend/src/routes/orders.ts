@@ -11,7 +11,8 @@ import { orderLimits, orderScopeParam, requirePerm, scopeCodes, scopeLocations }
 import { emitOrder } from "../webhooks.js";
 import { audit } from "../audit.js";
 import { stripe } from "../stripe.js";
-import { adjustStock, adjustLocationStock } from "../stock.js";
+import { adjustStock, adjustLocationStock, canSell, shouldDecrement, takeStock, allocateSale } from "../stock.js";
+import { priceTotals, taxRateFor, taxBreakdownFor } from "../money.js";
 
 export const ordersRouter = Router();
 ordersRouter.param("id", orderScopeParam);
@@ -240,6 +241,78 @@ ordersRouter.patch("/:id", async (req, res) => {
     await audit(req, "order_cancelled", `#${o.number}`);
   }
   if (d.status === "fulfilled" && current.status !== "fulfilled") void emitOrder("order.fulfilled", o.id);
+  res.json(shape(o));
+});
+
+// ---- Edit an order that is still open and unpaid: add or remove products. Stock follows, totals are recalculated. ----
+const bad = (msg: string, status = 400) => Object.assign(new Error(msg), { status });
+async function reprice(tx: Prisma.TransactionClient, orderId: string) {
+  const o = await tx.order.findUniqueOrThrow({ where: { id: orderId }, include: { items: true, customer: true, market: { include: { regions: true } } } });
+  const subtotal = o.items.reduce((n, i) => n + i.unitPrice * i.quantity, 0);
+  const taxable = o.items.filter((i) => i.taxable).reduce((n, i) => n + i.unitPrice * i.quantity, 0);
+  const region = (parseJson<Record<string, string>>(o.shippingAddress, {}).region ?? "") || undefined;
+  const t = priceTotals({ exempt: o.customer?.taxExempt, subtotal, taxableSubtotal: taxable, discount: o.discount, taxRateBps: taxRateFor(o.market, region), inclusive: o.market.taxInclusive, shipping: o.shipping });
+  return tx.order.update({ where: { id: orderId }, data: { subtotal, discount: t.discount, tax: t.tax, total: t.total, taxBreakdown: taxBreakdownFor(o.market, region, t.tax) }, include });
+}
+function assertEditable(o: { status: string; paymentStatus: string }) {
+  if (o.status !== "open") throw bad("Only open orders can be edited", 409);
+  if (o.paymentStatus !== "pending") throw bad("This order is already paid. Refund it or create a new order for the extra items.", 409);
+}
+
+ordersRouter.post("/:id/items", async (req, res) => {
+  requirePerm(req, "orders.manage");
+  const d = z.object({ variantId: z.string(), quantity: z.number().int().min(1).max(999) }).parse(req.body);
+  const cur = await prisma.order.findUnique({ where: { id: req.params.id } });
+  if (!cur) return void res.status(404).json({ error: "not found" });
+  assertEditable(cur);
+  const order = await prisma.$transaction(async (tx) => {
+    const v = await tx.variant.findUnique({ where: { id: d.variantId }, include: { product: true, prices: { where: { marketId: cur.marketId } } } });
+    if (!v) throw bad("product not found", 404);
+    if (v.product.isGiftCard) throw bad("Gift cards can't be added to an existing order");
+    const unitPrice = v.prices[0]?.amount;
+    if (unitPrice == null) throw bad(`"${v.product.title}" has no price in this market`);
+    if (!canSell(v.product, v.inventory, d.quantity)) throw bad(`insufficient stock for ${v.product.title}`, 409);
+    if (shouldDecrement(v.product)) { await takeStock(tx, v.id, d.quantity, cur.marketId); await allocateSale(tx, v.id, d.quantity, cur.marketId, cur.locationId); }
+    const line = await tx.orderItem.findFirst({ where: { orderId: cur.id, variantId: v.id, unitPrice } });
+    if (line) await tx.orderItem.update({ where: { id: line.id }, data: { quantity: line.quantity + d.quantity } });
+    else await tx.orderItem.create({ data: { orderId: cur.id, variantId: v.id, title: v.title === "Default" ? v.product.title : `${v.product.title} — ${v.title}`, quantity: d.quantity, unitPrice, taxable: v.product.chargeTax, physical: v.product.physical, weightG: v.weightG } });
+    return reprice(tx, cur.id);
+  });
+  await audit(req, "order_item_added", `#${order.number}`);
+  res.json(shape(order));
+});
+
+ordersRouter.delete("/:id/items/:itemId", async (req, res) => {
+  requirePerm(req, "orders.manage");
+  const cur = await prisma.order.findUnique({ where: { id: req.params.id }, include: { items: true } });
+  if (!cur) return void res.status(404).json({ error: "not found" });
+  assertEditable(cur);
+  const item = cur.items.find((i) => i.id === req.params.itemId);
+  if (!item) return void res.status(404).json({ error: "item not found" });
+  if (cur.items.length < 2) throw bad("An order needs at least one item. Cancel the order instead.", 409);
+  const order = await prisma.$transaction(async (tx) => {
+    if (item.variantId) {
+      const v = await tx.variant.findUnique({ where: { id: item.variantId }, include: { product: { select: { trackInventory: true, continueSelling: true } } } });
+      if (v && shouldDecrement(v.product)) { if (cur.locationId) await adjustLocationStock(tx, item.variantId, cur.locationId, item.quantity); else await adjustStock(tx, item.variantId, cur.marketId, item.quantity); } // back on the shelf
+    }
+    await tx.orderItem.delete({ where: { id: item.id } });
+    return reprice(tx, cur.id);
+  });
+  await audit(req, "order_item_removed", `#${order.number}`);
+  res.json(shape(order));
+});
+
+// Payment arrived later (order was created with payment pending): record it. Stock was already taken when the order was created.
+ordersRouter.post("/:id/mark-paid", async (req, res) => {
+  requirePerm(req, "orders.manage");
+  const { method, notify } = z.object({ method: z.enum(["cash", "bank_transfer", "other"]), notify: z.boolean().default(false) }).parse(req.body);
+  const cur = await prisma.order.findUnique({ where: { id: req.params.id } });
+  if (!cur) return void res.status(404).json({ error: "not found" });
+  if (cur.status !== "open" || cur.paymentStatus !== "pending") return void res.status(409).json({ error: "Only open orders waiting for payment can be marked as paid" });
+  const o = await prisma.order.update({ where: { id: cur.id }, data: { paymentStatus: "paid", paymentMethod: method }, include });
+  if (cur.stripeSessionId) await stripe().checkout.sessions.expire(cur.stripeSessionId).catch(() => {});
+  await audit(req, "order_marked_paid", `#${o.number} (${method})`);
+  if (notify && o.customer?.email) await sendOrderConfirmation(o.id).catch(() => {});
   res.json(shape(o));
 });
 

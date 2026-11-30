@@ -83,7 +83,7 @@ app.use("/api/admin/discounts", guard({ read: ["marketing.view", "integrations.m
 app.use("/api/admin/files", guard({ write: ["online_store.manage"] }), filesRouter);
 app.use("/api/admin/redirects", guard({ write: ["online_store.manage"] }), redirectsRouter);
 app.use("/api/admin/inventory", guard({ read: ["products.view"], write: ["products.manage"] }), inventoryRouter);
-app.use("/api/admin/reviews", guard({ read: ["products.view"], write: ["products.manage"] }), reviewsAdminRouter);
+app.use("/api/admin/reviews", guard({ read: ["reviews.view"], write: ["reviews.manage"] }), reviewsAdminRouter);
 app.use("/api/admin/campaigns", guard({ read: ["marketing.view", "integrations.manage"], write: ["integrations.manage"] }), campaignsRouter);
 app.use("/api/admin/terminal", guard({ read: ["orders.manage", "orders.create"], write: ["orders.manage", "orders.create"] }), terminalRouter);
 app.use("/api/admin/drafts", guard({ read: ["orders.view", "orders.create"], write: ["orders.manage", "orders.create"] }), draftsRouter);

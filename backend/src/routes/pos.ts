@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { z } from "zod";
 import { prisma, nextOrderNumber } from "../db.js";
-import { actor, assertMarketAllowed, assertLocationAllowed, scopeCodes, scopeLocations, workingMarket } from "../auth.js";
+import { actor, requirePerm, assertMarketAllowed, assertLocationAllowed, scopeCodes, scopeLocations, workingMarket } from "../auth.js";
 import { priceTotals, taxRateFor, taxBreakdownFor } from "../money.js";
 import { canSell, takeStock, allocateSale } from "../stock.js";
 import { sendOrderConfirmation } from "../orderEmails.js";
@@ -113,6 +113,7 @@ posRouter.post("/sale", async (req, res) => {
 
   const email = d.email;
   const existing = await prisma.customer.findUnique({ where: { email } });
+  if (!existing) requirePerm(req, "customers.create"); // a sale to a new email adds a customer, which needs that permission
   const customer = existing ?? (await prisma.customer.create({ data: { email, name: d.name, phone: d.phone || null, tags: JSON.stringify(["in-store"]), notes: "" } }));
 
   const subtotal = lines.reduce((a, l) => a + l.unitPrice * l.quantity, 0);

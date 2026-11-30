@@ -15,7 +15,7 @@ export function Reviews() {
   const [err, setErr] = useState("");
   const set = async (id: string, s: string) => { setErr(""); try { await api(`/reviews/${id}`, { method: "PUT", json: { status: s } }); reload(); } catch (e) { setErr((e as Error).message); } };
   const del = async (id: string) => { if (!confirm("Delete this review for good?")) return; try { await api(`/reviews/${id}`, { method: "DELETE" }); reload(); } catch (e) { setErr((e as Error).message); } };
-  const manage = can("products.manage");
+  const manage = can("reviews.manage");
 
   return (
     <>

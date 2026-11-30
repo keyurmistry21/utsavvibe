@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { z } from "zod";
 import { prisma, parseJson } from "../db.js";
+import { scopeCodes } from "../auth.js";
 
 export const marketsRouter = Router();
 
@@ -29,12 +30,14 @@ const marketInput = z.object({
 const shape = (m: any) => ({ ...m, countries: parseJson<string[]>(m.countries, []), regions: (m.regions ?? []).map((r: any) => ({ ...r, components: parseJson<{ name: string; bps: number }[] | null>(r.components ?? "null", null) })) });
 const encodeRegion = (r: { code: string; name: string; taxRateBps: number; components?: { name: string; bps: number }[] | null }) => ({ code: r.code, name: r.name, taxRateBps: r.taxRateBps, components: r.components?.length ? JSON.stringify(r.components) : null });
 
-marketsRouter.get("/", async (_req, res) => {
-  const markets = await prisma.market.findMany({ include: { shippingRates: true, regions: { orderBy: { name: "asc" } } }, orderBy: { name: "asc" } });
+marketsRouter.get("/", async (req, res) => {
+  const scope = scopeCodes(req); // staff limited to some markets only see those
+  const markets = await prisma.market.findMany({ where: scope ? { code: { in: scope } } : undefined, include: { shippingRates: true, regions: { orderBy: { name: "asc" } } }, orderBy: { name: "asc" } });
   res.json(markets.map(shape));
 });
 
 marketsRouter.post("/", async (req, res) => {
+  if (scopeCodes(req)) return void res.status(403).json({ error: "An admin hasn't given you access to add markets." });
   const d = marketInput.parse(req.body);
   const { shippingRates, regions, countries, ...rest } = d;
   const m = await prisma.market.create({
@@ -45,6 +48,11 @@ marketsRouter.post("/", async (req, res) => {
 });
 
 marketsRouter.put("/:id", async (req, res) => {
+  const scope = scopeCodes(req);
+  if (scope) {
+    const cur = await prisma.market.findUnique({ where: { id: req.params.id }, select: { code: true } });
+    if (!cur || !scope.includes(cur.code)) return void res.status(403).json({ error: "An admin hasn't given you access to that market." });
+  }
   const d = marketInput.parse(req.body);
   const { shippingRates, regions, countries, ...rest } = d;
   const m = await prisma.$transaction(async (tx) => {

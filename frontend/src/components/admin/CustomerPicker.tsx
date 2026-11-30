@@ -3,11 +3,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type CustHit } from "@/lib/api";
 import { Plus } from "../Icons";
+import { useCan } from "@/lib/perms";
 
 const PAGE = 30;
 
 // Search box with a dropdown: "Create a new customer" first, then every customer (loads more as you scroll).
 export function CustomerPicker({ onPick, onCreate }: { onPick: (c: CustHit) => void; onCreate: (query: string) => void }) {
+  const { can } = useCan();
   const [q, setQ] = useState("");
   const [open, setOpen] = useState(false);
   const [items, setItems] = useState<CustHit[]>([]);
@@ -57,9 +59,11 @@ export function CustomerPicker({ onPick, onCreate }: { onPick: (c: CustHit) => v
             if (more && !loading && el.scrollTop + el.clientHeight >= el.scrollHeight - 40) load(q.trim(), items.length);
           }}
         >
-          <button className="create" onMouseDown={() => onCreate(q)}>
-            <Plus />Create a new customer{q.trim() ? ` “${q.trim()}”` : ""}
-          </button>
+          {can("customers.create") && (
+            <button className="create" onMouseDown={() => onCreate(q)}>
+              <Plus />Create a new customer{q.trim() ? ` “${q.trim()}”` : ""}
+            </button>
+          )}
           {items.map((c) => (
             <button key={c.id} className="hit" onMouseDown={() => onPick(c)}>
               <span>{c.name || c.phone || c.email}</span>

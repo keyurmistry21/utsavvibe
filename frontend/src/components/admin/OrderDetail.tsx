@@ -5,7 +5,7 @@ import { toast } from "@/lib/toast";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { api, money, type Order } from "@/lib/api";
+import { api, money, type Order, type Product } from "@/lib/api";
 import { carriers, trackingUrl } from "@/lib/carriers";
 import { Badge } from "./hooks";
 import { OrderEmails } from "./OrderEmails";
@@ -13,6 +13,7 @@ import { ShippingLabel } from "./ShippingLabel";
 import { RefundCard } from "./RefundCard";
 import { External } from "../Icons";
 import { Select } from "../Select";
+import { ProductPicker } from "./ProductPicker";
 
 export function OrderDetail({ id }: { id: string }) {
   const router = useRouter();
@@ -26,6 +27,7 @@ export function OrderDetail({ id }: { id: string }) {
   const [payMethod, setPayMethod] = useState("bank_transfer");
   const [notify, setNotify] = useState(true);
   const [emailTick, setEmailTick] = useState(0);
+  const [picker, setPicker] = useState<Product[] | null>(null); // catalog while the "Add product" dialog is open
 
   const load = () =>
     api<Order>(`/orders/${id}`).then((x) => {
@@ -46,6 +48,7 @@ export function OrderDetail({ id }: { id: string }) {
   const region = o.market.regions?.find((r) => r.code === addr.region)?.name ?? addr.region;
   const isDraft = o.status === "draft";
   const paid = o.paymentStatus === "paid";
+  const editable = !isDraft && o.status === "open" && o.paymentStatus === "pending" && can("orders.manage"); // add or remove products until it is paid
   const shipBody = () => ({
     carrier: ship.carrier || null,
     trackingNumber: ship.trackingNumber || null,
@@ -81,9 +84,11 @@ export function OrderDetail({ id }: { id: string }) {
             <h3>Items</h3>
             <table>
               <tbody>
-                {o.items.map((i) => <tr key={i.id}><td>{i.title}</td><td>{money(i.unitPrice, o.currency)} × {i.quantity}</td><td style={{ textAlign: "right" }}>{money(i.unitPrice * i.quantity, o.currency)}</td></tr>)}
+                {o.items.map((i) => <tr key={i.id}><td>{i.title}</td><td>{money(i.unitPrice, o.currency)} × {i.quantity}</td><td style={{ textAlign: "right" }}>{money(i.unitPrice * i.quantity, o.currency)}</td>{editable && <td style={{ textAlign: "right", width: 1 }}>{o.items.length > 1 && <button className="btn-link" onClick={() => confirm(`Remove ${i.title} from this order?`) && run(() => api(`/orders/${id}/items/${i.id}`, { method: "DELETE" }), "Item removed")}>Remove</button>}</td>}</tr>)}
               </tbody>
             </table>
+            {editable && <p style={{ marginTop: 8 }}><button onClick={() => api<Product[]>("/products").then(setPicker).catch((e) => setErr(e.message))}>Add product</button></p>}
+            {picker && <ProductPicker products={picker} market={o.market} inOrder={new Set(o.items.map((i) => i.variantId).filter(Boolean) as string[])} onClose={() => setPicker(null)} onAdd={(items) => { setPicker(null); run(async () => { for (const it of items) await api(`/orders/${id}/items`, { method: "POST", json: { variantId: it.variantId, quantity: 1 } }); }, `${items.length} product${items.length > 1 ? "s" : ""} added`); }} />}
             <div className="totals">
               <div><span>Subtotal</span><span>{money(o.subtotal, o.currency)}</span></div>
               {o.discount > 0 && <div><span>Discount{o.discountNote ? ` (${o.discountNote})` : ""}</span><span>−{money(o.discount, o.currency)}</span></div>}
@@ -109,6 +114,9 @@ export function OrderDetail({ id }: { id: string }) {
                     <option value="bank_transfer">Bank transfer</option><option value="cash">Cash</option><option value="other">Other</option>
                   </Select>
                   <button onClick={() => confirm("Mark as paid? This takes stock and creates the order.") && run(() => api(`/drafts/${id}/mark-paid`, { method: "POST", json: { method: payMethod, notify: notify && !!o.customer?.email } }), notify && o.customer?.email ? "Order created. Confirmation emailed." : "Order created.")}>Mark as paid</button>
+                </div>
+                <div>
+                  <button onClick={() => confirm("Create the order with payment pending? This takes stock. You can take payment later.") && run(() => api(`/drafts/${id}/create-order`, { method: "POST", json: { notify: notify && !!o.customer?.email } }), "Order created. Payment is pending.")}>Create order, payment pending</button>
                 </div>
               </div>
               {!!o.customer?.email && (
@@ -151,6 +159,14 @@ export function OrderDetail({ id }: { id: string }) {
                 {o.status === "fulfilled" && <button onClick={() => patch({ status: "open" }, "Marked as unfulfilled")}>Mark unfulfilled</button>}
                 {o.status === "open" && can("orders.cancel") && <button onClick={() => confirm("Cancel this order? Refunds are done in Stripe.") && patch({ status: "cancelled" })}>Cancel order</button>}
               </div>
+              {o.status === "open" && o.paymentStatus === "pending" && can("orders.manage") && (
+                <div className="actions" style={{ marginTop: 10 }}>
+                  <Select value={payMethod} onChange={(e) => setPayMethod(e.target.value)} style={{ width: 150 }}>
+                    <option value="bank_transfer">Bank transfer</option><option value="cash">Cash</option><option value="other">Other</option>
+                  </Select>
+                  <button className="primary" onClick={() => confirm("Mark this order as paid?") && run(() => api(`/orders/${id}/mark-paid`, { method: "POST", json: { method: payMethod, notify: false } }), "Marked as paid")}>Mark as paid</button>
+                </div>
+              )}
               {o.shippedAt && <p className="muted">Fulfilled {new Date(o.shippedAt).toLocaleString()}</p>}
             </div>
           )}

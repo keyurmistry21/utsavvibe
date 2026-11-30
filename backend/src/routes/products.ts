@@ -136,6 +136,45 @@ async function shapeFull(p: any) {
   return out;
 }
 
+
+/**
+ * Staff limited to some markets (Users page) may only create or change prices, stock and market selection inside those markets.
+ * Anything the form sends for another market is ignored: on edit the stored prices, stock and regions of those markets are kept as they are.
+ */
+async function confineToMarkets(req: Request, d: z.infer<typeof productInput>, productId?: string) {
+  const scope = scopeCodes(req);
+  if (!scope) return;
+  const deny = (m: string) => Object.assign(new Error(m), { status: 403 });
+  const mine = new Set((await prisma.market.findMany({ where: { code: { in: scope } }, select: { id: true } })).map((m) => m.id));
+  const asked = d.marketIds.filter((m) => mine.has(m));
+  if (!productId) {
+    if (asked.length !== d.marketIds.length) throw deny("An admin hasn't given you access to that market.");
+    return;
+  }
+  const had = await prisma.productMarket.findMany({ where: { productId } });
+  const locked = had.filter((m) => !mine.has(m.marketId));
+  const hadIds = new Set(had.map((m) => m.marketId));
+  if (d.marketIds.some((m) => !mine.has(m) && !hadIds.has(m))) throw deny("An admin hasn't given you access to that market.");
+  // allowed-market data comes from the form, everything else from the database
+  const oldPrices = await prisma.variantPrice.findMany({ where: { variant: { productId } } });
+  const oldLevels = await prisma.inventoryLevel.findMany({ where: { variant: { productId } } });
+  if (locked.length && d.variants.some((v) => !v.id)) throw deny("This product is also sold in markets you can't work in, so new variants must be added by someone with access to them.");
+  d.marketIds = [...asked, ...locked.map((m) => m.marketId)];
+  for (const k of Object.keys(d.regions)) if (!mine.has(k)) delete d.regions[k];
+  for (const m of locked) d.regions[m.marketId] = parseJson<string[]>(m.regions ?? "[]", []);
+  const outside = new Set<string>();
+  for (const l of await prisma.location.findMany({ select: { id: true, marketId: true, country: true } })) { const mid = await marketOfLocation(prisma, l); if (!mid || !mine.has(mid)) outside.add(l.id); }
+  for (const v of d.variants) {
+    for (const k of Object.keys(v.prices)) if (!mine.has(k)) delete v.prices[k];
+    for (const m of locked) { const o = oldPrices.find((x) => x.variantId === v.id && x.marketId === m.marketId); if (o) v.prices[m.marketId] = { amount: o.amount, compareAt: o.compareAt }; }
+    if (v.stock) {
+      for (const k of Object.keys(v.stock)) if (!mine.has(k)) delete v.stock[k];
+      for (const m of locked) { const o = oldLevels.find((x) => x.variantId === v.id && x.marketId === m.marketId); if (o) v.stock[m.marketId] = { quantity: o.quantity, sku: o.sku, barcode: o.barcode }; }
+    }
+    if (v.locationStock) for (const k of Object.keys(v.locationStock)) if (outside.has(k)) delete v.locationStock[k];
+  }
+}
+
 // Every selected market must have a price for every variant.
 function assertPrices(d: z.infer<typeof productInput>) {
   for (const v of d.variants)
@@ -533,6 +572,7 @@ productsRouter.get("/:id", async (req, res) => {
 
 productsRouter.post("/", async (req, res) => {
   const d = productInput.parse(req.body);
+  await confineToMarkets(req, d);
   assertPrices(d);
   await assertLocationCodes(d);
   const p = await prisma.product.create({
@@ -601,6 +641,7 @@ productsRouter.post("/:id/duplicate", async (req, res) => {
 // Variants that already have order items are kept by id so order history stays valid.
 productsRouter.put("/:id", async (req, res) => {
   const d = productInput.parse(req.body);
+  await confineToMarkets(req, d, req.params.id);
   assertPrices(d);
   await assertLocationCodes(d, req.params.id);
   const id = req.params.id;
