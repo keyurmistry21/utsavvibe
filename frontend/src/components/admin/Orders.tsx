@@ -11,6 +11,7 @@ import { useAdminLocation } from "@/lib/adminLocation";
 import { NOTICES, NoticeModal, type NoticeType } from "./NoticeModal";
 import { DateRangePicker } from "./DateRangePicker";
 import { today, ymd } from "@/lib/dates";
+import { CompactListSort, ListSortHeading, type ListSort } from "./ListSort";
 
 const tabs = [
   ["", "All"],
@@ -20,7 +21,11 @@ const tabs = [
   ["draft", "Drafts"],
 ] as const;
 
+const orderSorts = [["date", "Date"], ["number", "Order ID"], ["payment", "Payment status"], ["status", "Order status"], ["total", "Total by currency"]] as const;
+type OrderSort = (typeof orderSorts)[number][0];
+
 export function Orders() {
+  const [sort, setSort] = useState<ListSort<OrderSort>>({ sort: "date", dir: "desc" });
   const [tab, setTab] = useState(() => (typeof window === "undefined" ? "" : new URLSearchParams(location.search).get("status") ?? ""));
   const { market } = useAdminMarket();
   const [channel, setChannel] = useState<"" | "online" | "in_store">("");
@@ -36,11 +41,11 @@ export function Orders() {
     return { from: ymd(d), to: today() };
   })();
   const { data: stats } = useApi<{ orders: number; items: number; fulfilled: number; toFulfil: number; money: { currency: string; sales: number; refunds: number }[] }>(`/orders/stats/summary?${new URLSearchParams({ from: period.from, to: period.to, ...(market ? { market } : {}), ...(channel ? { channel } : {}), ...(locId ? { location: locId } : {}) })}`);
-  const filters = new URLSearchParams({ from: period.from, to: period.to, ...(tab ? { status: tab } : {}), ...(market ? { market } : {}), ...(channel ? { channel } : {}), ...(locId ? { location: locId } : {}) });
+  const filters = new URLSearchParams({ ...sort, from: period.from, to: period.to, ...(tab ? { status: tab } : {}), ...(market ? { market } : {}), ...(channel ? { channel } : {}), ...(locId ? { location: locId } : {}) });
   const { can } = useCan();
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [notice, setNotice] = useState<NoticeType | null>(null);
-  const { data, error, reload } = useApi<Order[]>(`/orders?${new URLSearchParams({ from: period.from, to: period.to, ...(tab ? { status: tab } : {}), ...(market ? { market } : {}), ...(channel ? { channel } : {}), ...(locId ? { location: locId } : {}) })}`);
+  const { data, error, reload } = useApi<Order[]>(`/orders?${filters}`);
 
   // which customer emails each listed order already received
   const ids = (data ?? []).map((o) => o.id).join(",");
@@ -94,19 +99,37 @@ export function Orders() {
           <button className="link" onClick={() => setSel(new Set())}>Clear</button>
         </div>
       )}
-      <div className="pl-list">
-        {data?.map((o) => (
-          <div key={o.id} className={`od-row ${stripe(o)} ${sel.has(o.id) ? "sel" : ""}`}>
-          {can("orders.manage") ? <input type="checkbox" className="od-chk" checked={sel.has(o.id)} onChange={() => setSel((c) => { const n = new Set(c); n.has(o.id) ? n.delete(o.id) : n.add(o.id); return n; })} aria-label={`Select order #${o.number}`} /> : <span className="od-chk" />}
-          <Link href={`/admin/orders/${o.id}`} className="od-link">
-            <span className="od-num"><b>#{o.number}</b><small>{new Date(o.createdAt).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}</small></span>
-            <span className="od-who">
+      <div className="pl-list labelled-admin-list orders-list">
+        {!!data?.length && (
+          <>
+            <CompactListSort options={orderSorts} value={sort} onChange={setSort} />
+            <div className={`admin-list-head order-list-columns ${can("orders.manage") ? "has-chk" : ""}`}>
+              <span>Sr. no.</span>
+              <span className="list-sort-fields">
+                <ListSortHeading label="Order ID" sort="number" value={sort} onChange={setSort} />
+                <ListSortHeading label="Date" sort="date" value={sort} onChange={setSort} />
+              </span>
+              <span>Customer / channel</span><span>Market / location / tags</span>
+              <ListSortHeading label="Payment status" sort="payment" value={sort} onChange={setSort} />
+              <ListSortHeading label="Order status" sort="status" value={sort} onChange={setSort} />
+              <ListSortHeading label="Total" sort="total" value={sort} onChange={setSort} className="list-align-end" hint="Totals are sorted within each currency" />
+            </div>
+          </>
+        )}
+        {data?.map((o, index) => (
+          <div key={o.id} className={`od-wrap ${sel.has(o.id) ? "sel" : ""}`}>
+            {can("orders.manage") && <input type="checkbox" className="od-chk" checked={sel.has(o.id)} onChange={() => setSel((c) => { const n = new Set(c); if (n.has(o.id)) n.delete(o.id); else n.add(o.id); return n; })} aria-label={`Select order #${o.number}`} />}
+          <Link href={`/admin/orders/${o.id}`} className={`od-row order-list-columns ${stripe(o)} ${can("orders.manage") ? "has-chk" : ""}`}>
+            <span><span className="list-field-label">Sr. no.</span>{index + 1}</span>
+            <span className="od-num"><span className="list-field-label">Order ID / date</span><b>#{o.number}</b><small>{new Date(o.createdAt).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}</small></span>
+            <span className="od-who"><span className="list-field-label">Customer / channel</span>
               <b>{o.customer?.name || o.customer?.email || "No customer"}{(o.riskLevel === "high" || o.riskLevel === "medium") && <span className={`badge ${o.riskLevel === "high" ? "bad" : "warn"}`} style={{ marginLeft: 8 }} title={o.riskNote ?? ""}>{o.riskLevel === "high" ? "High risk" : "Review"}</span>}</b>
               <small>{[o.customer?.name ? o.customer.email : "", o.channel === "in_store" ? `In-store${o.salespersonName ? " · " + o.salespersonName : ""}` : "Online"].filter(Boolean).join(" · ")}</small>
             </span>
-            <span className="od-where"><span className="chip">{o.market.code}</span>{o.locationName && <span className="chip">{o.locationName}</span>}<TagList tags={o.tags} />{sent?.[o.id] && <span className="nt-chips">{NOTICES.filter((n) => sent[o.id][n.type]).map((n) => <span key={n.type} className="nt-chip" title={`${n.label} sent ${new Date(sent[o.id][n.type]!).toLocaleString()}`}>✉ {n.short}</span>)}</span>}</span>
-            <span className="od-state"><Badge value={o.paymentStatus} /><Badge value={o.status} /></span>
-            <span className="od-total">{money(o.total, o.currency)}</span>
+            <span className="order-market"><span className="list-field-label">Market / location / tags</span><span className="od-where"><span className="chip">{o.market.code}</span>{o.locationName && <span className="chip">{o.locationName}</span>}<TagList tags={o.tags} />{sent?.[o.id] && <span className="nt-chips">{NOTICES.filter((n) => sent[o.id][n.type]).map((n) => <span key={n.type} className="nt-chip" title={`${n.label} sent ${new Date(sent[o.id][n.type]!).toLocaleString()}`}>✉ {n.short}</span>)}</span>}</span></span>
+            <span><span className="list-field-label">Payment status</span><Badge value={o.paymentStatus} /></span>
+            <span><span className="list-field-label">Order status</span><Badge value={o.status} /></span>
+            <span className="order-list-total"><span className="list-field-label">Total</span><span className="od-total">{money(o.total, o.currency)}</span></span>
             <svg className="iv-go" viewBox="0 0 24 24" aria-hidden><path d="M9 6l6 6-6 6" /></svg>
           </Link>
           </div>

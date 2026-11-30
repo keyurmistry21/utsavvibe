@@ -2,6 +2,7 @@ import { csvCell } from "../csv.js";
 import { buildNotice, invoicePdf, invoiceNumber, loadNoticeOrder, NOTICE_KIND, NOTICE_TYPES, pickupPlace, type NoticeType } from "../notices.js";
 import { sendMail } from "../mail.js";
 import { Router } from "express";
+import type { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { prisma, parseJson } from "../db.js";
 import { previewEmail, sendOrderConfirmation } from "../orderEmails.js";
@@ -43,8 +44,22 @@ function orderWhere(req: Parameters<typeof scopeCodes>[0]) {
   };
 }
 
+const orderSortQuery = z.object({
+  sort: z.enum(["date", "number", "payment", "status", "total"]).default("date"),
+  dir: z.enum(["asc", "desc"]).default("desc"),
+});
+
+function listOrder(query: Parameters<typeof orderWhere>[0]["query"]): Prisma.OrderOrderByWithRelationInput[] {
+  const { sort, dir } = orderSortQuery.parse(query);
+  const fields = { date: "createdAt", number: "number", payment: "paymentStatus", status: "status", total: "total" } as const;
+  // Keep totals in the same currency together so the numbers are comparable.
+  const order: Prisma.OrderOrderByWithRelationInput[] = sort === "total" ? [{ currency: "asc" }] : [];
+  order.push({ [fields[sort]]: dir }, { id: dir });
+  return order;
+}
+
 ordersRouter.get("/", async (req, res) => {
-  const orders = await prisma.order.findMany({ where: orderWhere(req), include, orderBy: { createdAt: "desc" }, take: 200 });
+  const orders = await prisma.order.findMany({ where: orderWhere(req), include, orderBy: listOrder(req.query), take: 200 });
   res.json(orders.map(shape));
 });
 
@@ -58,7 +73,7 @@ ordersRouter.get("/locations", async (req, res) => {
 // CSV of the orders the filters match (one row per order). Amounts are in the order's own currency, never mixed.
 ordersRouter.get("/export.csv", async (req, res) => {
   requirePerm(req, "orders.export");
-  const orders = await prisma.order.findMany({ where: orderWhere(req), include, orderBy: { createdAt: "desc" }, take: 5000 });
+  const orders = await prisma.order.findMany({ where: orderWhere(req), include, orderBy: listOrder(req.query), take: 5000 });
   const head = ["Order", "Date", "Customer", "Email", "Market", "Currency", "Channel", "Location", "Items", "Subtotal", "Discount", "Shipping", "Tax", "Total", "Refunded", "Payment", "Status", "Tags"];
   const m = (n: number) => (n / 100).toFixed(2);
   const lines = orders.map((o: any) => [

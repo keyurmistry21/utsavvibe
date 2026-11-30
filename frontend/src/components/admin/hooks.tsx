@@ -1,15 +1,26 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
 
 export function useApi<T>(path: string) {
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState("");
+  const requestId = useRef(0);
   const reload = useCallback(() => {
-    api<T>(path).then(setData).catch((e) => setError(e.message));
+    const id = ++requestId.current;
+    api<T>(path).then((result) => {
+      if (id !== requestId.current) return;
+      setData(result);
+      setError("");
+    }).catch((e) => {
+      if (id === requestId.current) setError(e.message);
+    });
   }, [path]);
-  useEffect(reload, [reload]);
+  useEffect(() => {
+    reload();
+    return () => { requestId.current++; };
+  }, [reload]);
   return { data, error, reload };
 }
 

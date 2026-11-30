@@ -4,7 +4,7 @@ import { prisma, parseJson } from "../db.js";
 import { normalizeHandle, sanitizeDescription } from "../html.js";
 import { imageUrls } from "../storage.js";
 
-// Admin side of Collections. Manual collections hold hand-picked products; smart ones match products by rules at read time.
+// Manual collections hold hand-picked products. Automated collections also include products matching their rules.
 export const collectionsRouter = Router();
 
 const bad = (msg: string, status = 400) => Object.assign(new Error(msg), { status });
@@ -40,13 +40,15 @@ function matches(p: P, r: RuleSet) {
   return r.match === "all" ? r.conditions.every(test) : r.conditions.some(test);
 }
 
-/** Product ids in a collection, in display order (manual: by position; smart: newest first). */
+/** Product ids in display order, with explicit assignments after automated matches. */
 export async function collectionProductIds(c: { id: string; kind: string; rules: string }): Promise<string[]> {
-  if (c.kind === "manual") return (await prisma.collectionProduct.findMany({ where: { collectionId: c.id }, orderBy: [{ position: "asc" }, { productId: "asc" }], select: { productId: true } })).map((x) => x.productId);
+  const assigned = c.id ? (await prisma.collectionProduct.findMany({ where: { collectionId: c.id }, orderBy: [{ position: "asc" }, { productId: "asc" }], select: { productId: true } })).map((x) => x.productId) : [];
+  if (c.kind === "manual") return assigned;
   const rules = ruleSet.safeParse(parseJson(c.rules, {}));
-  if (!rules.success) return [];
+  if (!rules.success) return assigned;
   const all = await prisma.product.findMany({ orderBy: { createdAt: "desc" }, select: { id: true, title: true, vendor: true, productType: true, tags: true } });
-  return all.filter((p) => matches(p, rules.data)).map((p) => p.id);
+  const matching = all.filter((p) => matches(p, rules.data)).map((p) => p.id);
+  return [...new Set([...matching, ...assigned])];
 }
 
 async function freeHandle(wanted: string, title: string, exceptId?: string) {
@@ -125,7 +127,7 @@ collectionsRouter.put("/:id", async (req, res) => {
     where: { id: cur.id },
     data: { title: d.title, handle, description: sanitizeDescription(d.description), kind: d.kind, rules: JSON.stringify(d.kind === "smart" ? d.rules : { match: "all", conditions: [] }), visible: d.visible, seoTitle: d.seoTitle, seoDescription: d.seoDescription },
   });
-  await writeProducts(c.id, d.kind, d.productIds);
+  if (c.kind === "manual" || cur.kind !== c.kind) await writeProducts(c.id, d.kind, d.productIds);
   res.json(await shape(c));
 });
 

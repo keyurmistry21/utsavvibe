@@ -10,11 +10,15 @@ import { useApi } from "./hooks";
 import { Modal } from "./Modal";
 import { Drawer } from "./Drawer";
 import { Select } from "../Select";
+import { CompactListSort, ListSortHeading, type ListSort } from "./ListSort";
 
 type Loc = { id: string; name: string; marketId: string | null; marketCode: string; marketName: string; regionCode: string | null; regionName: string; isDefault: boolean };
 type Row = { variantId: string; productId: string; thumbUrl: string | null; product: string; variant: string; sku: string | null; tracked: boolean; byLocation: Record<string, number>; unassignedByMarket: Record<string, number>; unassigned: number; total: number };
 type Move = { kind: "stock" | "price"; currency?: string; oldAmount?: number; newAmount?: number; id: string; createdAt: string; delta: number; source: string; reason: string; actorEmail: string; reverted: boolean; productId: string | null; product: string; variant: string; where: string };
 type Transfer = { id: string; fromName: string; toName: string; fromLocationId: string; toLocationId: string; status: "in_transit" | "received" | "cancelled"; note: string; createdAt: string; createdByEmail: string; items: { id: string; title: string; quantity: number }[] };
+
+const inventorySorts = [["product", "Product name"], ["stock", "Stock quantity"]] as const;
+type InventorySort = (typeof inventorySorts)[number][0];
 
 const PAL = ["#f97203", "#2f80ed", "#27ae60", "#9b51e0", "#eb5757", "#f2c94c", "#00b8d9", "#ff6b9a"];
 
@@ -25,6 +29,7 @@ export function Inventory() {
   const manage = can("products.manage");
   const [tab, setTab] = useState<"stock" | "transfers" | "history">("stock");
   const [q, setQ] = useState("");
+  const [sort, setSort] = useState<ListSort<InventorySort>>({ sort: "product", dir: "asc" });
   const [f, setF] = useState<"all" | "low" | "out">("all");
   const [mkt, setMkt] = useState(""); // market code: show only its locations
   const { data, error, reload } = useApi<{ locations: Loc[]; rows: Row[] }>(`/inventory?q=${encodeURIComponent(q)}`);
@@ -61,7 +66,9 @@ export function Inventory() {
   const products = (() => {
     const m = new Map<string, { id: string; title: string; thumbUrl: string | null; variants: Row[] }>();
     for (const r of shown) { const g = m.get(r.productId) ?? { id: r.productId, title: r.product, thumbUrl: r.thumbUrl, variants: [] }; g.variants.push(r); m.set(r.productId, g); }
-    return [...m.values()];
+    const sign = sort.dir === "asc" ? 1 : -1;
+    return [...m.values()].map((p) => ({ ...p, quantity: p.variants.reduce((total, variant) => total + scoped(variant), 0) }))
+      .sort((a, b) => sign * ((sort.sort === "stock" ? a.quantity - b.quantity : a.title.localeCompare(b.title)) || a.id.localeCompare(b.id)));
   })();
 
   // header groups: consecutive locations in the same market, then the same region
@@ -131,25 +138,38 @@ export function Inventory() {
             <span className="muted iv-count">{products.length} product{products.length === 1 ? "" : "s"}</span>
           </div>
 
-          <div className="iv-list">
-            {products.map((p) => {
+          <div className="iv-list labelled-admin-list inventory-list">
+            {!!products.length && (
+              <>
+                <CompactListSort options={inventorySorts} value={sort} onChange={setSort} />
+                <div className="admin-list-head inventory-list-columns">
+                  <span>Sr. no.</span><span>Image</span>
+                  <ListSortHeading label="Product / variants" sort="product" value={sort} onChange={setSort} hint="Sort by product name" />
+                  <span>Stock by location</span>
+                  <ListSortHeading label="Stock / status" sort="stock" value={sort} onChange={setSort} className="list-align-end" hint="Sort by stock quantity" />
+                </div>
+              </>
+            )}
+            {products.map((p, index) => {
               const total = p.variants.reduce((a, v) => a + scoped(v), 0);
               const worst = p.variants.some((v) => scoped(v) <= 0) ? "out" : p.variants.some((v) => scoped(v) <= 5) ? "low" : "ok";
               const byLoc = locs.map((l, i) => ({ l, i, n: p.variants.reduce((a, v) => a + (v.byLocation[l.id] ?? 0), 0) })).filter((x) => x.n > 0);
               return (
-                <button key={p.id} className={`iv-row ${worst}`} onClick={() => setEditing(p.id)} aria-label={`Edit stock of ${p.title}`}>
-                  <span className="iv-thumb">{p.thumbUrl ? <img src={p.thumbUrl} alt="" /> : <span aria-hidden>📦</span>}</span>
+                <button key={p.id} className={`iv-row inventory-list-columns ${worst}`} onClick={() => setEditing(p.id)} aria-label={`Edit stock of ${p.title}`}>
+                  <span className="inventory-list-number"><span className="list-field-label">Sr. no.</span>{index + 1}</span>
+                  <span className="inventory-list-image"><span className="list-field-label">Image</span><span className="iv-thumb">{p.thumbUrl ? <img src={p.thumbUrl} alt="" /> : <span aria-hidden>📦</span>}</span></span>
                   <span className="iv-main">
+                    <span className="list-field-label">Product / variants</span>
                     <b>{p.title}</b>
                     <span className="iv-vars">{p.variants.map((v) => { const n = scoped(v); return <em key={v.variantId} className={n <= 0 ? "out" : n <= 5 ? "low" : ""}>{v.variant || "Default"} {n}</em>; })}</span>
                   </span>
-                  <span className="iv-pills">
+                  <span className="inventory-list-locations"><span className="list-field-label">Stock by location</span><span className="iv-pills">
                     {byLoc.slice(0, 3).map((x) => <span key={x.l.id} className="iv-pill" style={{ ["--c" as string]: PAL[x.i % PAL.length] }}><i />{x.l.name}<b>{x.n}</b></span>)}
                     {byLoc.length > 3 && <span className="iv-pill more">+{byLoc.length - 3}</span>}
                     {p.variants.some((v) => v.unassigned > 0) && <span className="iv-pill warn">{p.variants.reduce((a, v) => a + v.unassigned, 0)} not placed</span>}
                     {!byLoc.length && !p.variants.some((v) => v.unassigned > 0) && <span className="iv-pill none">No stock anywhere</span>}
-                  </span>
-                  <span className={`iv-total ${worst}`}><b>{total}</b><small>{worst === "out" ? "sold out" : worst === "low" ? "low" : "in stock"}</small></span>
+                  </span></span>
+                  <span className={`iv-total ${worst}`}><span className="list-field-label">Stock / status</span><b>{total}</b><small>{worst === "out" ? "sold out" : worst === "low" ? "low" : "in stock"}</small></span>
                   <svg className="iv-go" viewBox="0 0 24 24" aria-hidden><path d="M9 6l6 6-6 6" /></svg>
                 </button>
               );
@@ -166,7 +186,7 @@ export function Inventory() {
           <div className="inv-toolbar"><span className="muted">Every stock and price change made by hand. If one was a mistake, press Restore to put it back.</span></div>
           <div className="inv-scroll">
             <table className="inv-table">
-              <thead><tr><th>When</th><th>Product</th><th>Where</th><th className="r">Change</th><th>What happened</th><th /></tr></thead>
+              <thead><tr><th>When</th><th>Product</th><th>Where</th><th className="r">Change</th><th>What happened</th><th className="r">Actions</th></tr></thead>
               <tbody>
                 {history?.map((h) => (
                   <tr key={`${h.kind}-${h.id}`} className={h.reverted ? "inv-undone" : ""}>
@@ -187,7 +207,7 @@ export function Inventory() {
       {tab === "transfers" && (
         <div className="card">
           <table>
-            <thead><tr><th>Date</th><th>From</th><th>To</th><th>Items</th><th>Status</th><th /></tr></thead>
+            <thead><tr><th>Date</th><th>From</th><th>To</th><th>Items</th><th>Status</th><th className="r">Actions</th></tr></thead>
             <tbody>
               {transfers?.map((t) => (
                 <tr key={t.id}>

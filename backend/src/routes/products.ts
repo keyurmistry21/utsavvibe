@@ -35,7 +35,7 @@ const productInput = z.object({
   tags: z.array(z.string()).default([]),
   notes: z.string().default(""),
   marketIds: z.array(z.string()).min(1, "select at least one market"),
-  collectionIds: z.array(z.string()).max(200).optional(), // manual collections this product is in (omitted = leave as is)
+  collectionIds: z.array(z.string()).max(200).optional(), // explicit collection memberships (omitted = leave as is)
   // optional per-market subset of provinces/states; missing or empty = sold across the whole market
   regions: z.record(z.string(), z.array(z.string())).default({}),
   variants: z
@@ -161,14 +161,19 @@ function variantData(v: z.infer<typeof productInput>["variants"][number], market
  * Per-location counts. Sent explicitly -> stored as given. Not sent (import, API) -> the plain quantity goes to the default location.
  * Variant.inventory stays the total, so storefront, feeds and checkout keep working unchanged.
  */
-// Put the product in exactly these manual collections (smart collections fill themselves from rules).
+// Explicit assignments are stored separately from automated rule matches.
 async function syncCollections(productId: string, ids: string[] | undefined) {
   if (!ids) return;
-  const manual = new Set((await prisma.collection.findMany({ where: { kind: "manual", id: { in: ids } }, select: { id: true } })).map((c) => c.id));
-  await prisma.collectionProduct.deleteMany({ where: { productId, collection: { kind: "manual" }, collectionId: { notIn: [...manual] } } });
-  const have = new Set((await prisma.collectionProduct.findMany({ where: { productId }, select: { collectionId: true } })).map((c) => c.collectionId));
-  const add = [...manual].filter((id) => !have.has(id));
-  if (add.length) await prisma.collectionProduct.createMany({ data: add.map((collectionId) => ({ collectionId, productId, position: 9999 })) });
+  await prisma.$transaction(async (tx) => {
+    const collections = await tx.collection.findMany({ where: { id: { in: ids } }, select: { id: true } });
+    await tx.collectionProduct.deleteMany({ where: { productId, collectionId: { notIn: collections.map((c) => c.id) } } });
+    if (collections.length) {
+      await tx.collectionProduct.createMany({
+        data: collections.map(({ id: collectionId }) => ({ collectionId, productId, position: 9999 })),
+        skipDuplicates: true,
+      });
+    }
+  });
 }
 
 async function applyStock(d: z.infer<typeof productInput>, productId: string, email = "") {
@@ -318,7 +323,7 @@ const listQuery = z.object({
   q: z.string().trim().default(""),
   status: z.enum(["all", "active", "draft", "archived"]).default("all"),
   filter: z.enum(["all", "out_of_stock", "low_stock"]).default("all"),
-  sort: z.enum(["updated", "created", "title"]).default("updated"),
+  sort: z.enum(["updated", "created", "title", "status", "inventory"]).default("updated"),
   dir: z.enum(["asc", "desc"]).default("desc"),
   limit: z.coerce.number().int().min(1).max(100).default(50),
   offset: z.coerce.number().int().min(0).default(0),
@@ -363,7 +368,24 @@ function summarize(p: any) {
 productsRouter.get("/list", async (req, res) => {
   const q = listQuery.parse(req.query);
   const where = productWhere(q);
-  const orderBy = q.sort === "title" ? [{ title: q.dir }, { id: q.dir }] : q.sort === "created" ? [{ createdAt: q.dir }, { id: q.dir }] : [{ updatedAt: q.dir }, { id: q.dir }];
+  if (q.sort === "inventory") {
+    const [stock, withoutVariants] = await Promise.all([
+      prisma.variant.groupBy({ by: ["productId"], where: { product: where }, _sum: { inventory: true } }),
+      prisma.product.findMany({ where: { AND: [where, { variants: { none: {} } }] }, select: { id: true } }),
+    ]);
+    const totals = [
+      ...stock.map((row) => ({ id: row.productId, units: row._sum.inventory ?? 0 })),
+      ...withoutVariants.map(({ id }) => ({ id, units: 0 })),
+    ];
+    const sign = q.dir === "asc" ? 1 : -1;
+    totals.sort((a, b) => sign * (a.units - b.units || a.id.localeCompare(b.id)));
+    const ids = totals.slice(q.offset, q.offset + q.limit).map(({ id }) => id);
+    const rows = await prisma.product.findMany({ where: { AND: [where, { id: { in: ids } }] }, include: listInclude });
+    const byId = new Map(rows.map((row) => [row.id, row]));
+    return void res.json({ items: ids.flatMap((id) => { const row = byId.get(id); return row ? [summarize(row)] : []; }), total: totals.length });
+  }
+  const fields = { title: "title", created: "createdAt", updated: "updatedAt", status: "status" } as const;
+  const orderBy = [{ [fields[q.sort]]: q.dir }, { id: q.dir }];
   const [rows, total] = await Promise.all([
     prisma.product.findMany({ where, orderBy, take: q.limit, skip: q.offset, include: listInclude }),
     prisma.product.count({ where }),
@@ -494,11 +516,11 @@ productsRouter.post("/codes/taken", async (req, res) => {
   res.json({ skus: [...s, ...ls].map((x) => x.sku), barcodes: [...b, ...lb].map((x) => x.barcode) });
 });
 
-// Everything the product form can pick from: tags already used on other products, and the manual collections.
+// Tags already used on other products and collections available for direct assignment.
 productsRouter.get("/options/meta", async (_req, res) => {
   const rows = await prisma.product.findMany({ select: { tags: true } });
   const tags = [...new Set(rows.flatMap((r) => parseJson<string[]>(r.tags, [])))].sort((a, b) => a.localeCompare(b));
-  const collections = await prisma.collection.findMany({ where: { kind: "manual" }, select: { id: true, title: true }, orderBy: { title: "asc" } });
+  const collections = await prisma.collection.findMany({ select: { id: true, title: true, kind: true }, orderBy: { title: "asc" } });
   res.json({ tags, collections });
 });
 

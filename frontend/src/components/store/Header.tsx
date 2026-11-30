@@ -9,7 +9,7 @@ import { WishLink } from "./wishlistContext";
 export type NavItem = { label: string; href: string; children?: { label: string; href: string }[] };
 
 // Header with a drop-down "mega" menu for items that have sub-links, and a slide-down menu on phones.
-export function Header({ code, name, items, markets, current }: { code: string; name: string; items: NavItem[]; markets: { id: string; code: string; name: string; currency: string; on: boolean }[]; current: { code: string; currency: string } }) {
+export function Header({ code, name, logo, items, markets, current }: { code: string; name: string; logo: string; items: NavItem[]; markets: { id: string; code: string; name: string; currency: string; on: boolean }[]; current: { code: string; currency: string } }) {
   const [open, setOpen] = useState<number | null>(null);
   const [menu, setMenu] = useState(false);
   const [sub, setSub] = useState<number | null>(null);
@@ -28,7 +28,7 @@ export function Header({ code, name, items, markets, current }: { code: string; 
       <button type="button" className="sf-burger" aria-label="Menu" aria-expanded={menu} onClick={() => setMenu(!menu)}>
         <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round">{menu ? <path d="M5 5l14 14M19 5L5 19" /> : <path d="M4 7h16M4 12h16M4 17h16" />}</svg>
       </button>
-      <Link href={`/${code}`} className="logo" aria-label={name} onClick={close}><img src="/theme/utsavvive-logo.webp" alt={name} width={150} height={77} /></Link>
+      <Link href={`/${code}`} className="logo" aria-label={name} onClick={close}><img src={logo} alt={name} width={150} height={77} /></Link>
       <nav aria-label="Main" ref={nav} className={menu ? "open" : ""}>
         {items.map((m, i) => m.children?.length ? (
           <div key={i} className={`mm ${open === i ? "on" : ""} ${sub === i ? "sub-on" : ""}`} onMouseEnter={() => setOpen(i)} onMouseLeave={() => setOpen(null)}>

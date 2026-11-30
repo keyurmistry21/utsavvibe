@@ -2,7 +2,7 @@ import Link from "next/link";
 import { Mukta } from "next/font/google";
 import localFont from "next/font/local";
 import "../theme.css";
-import { brand } from "@/lib/brand";
+import { brand, defaultStorefrontLogos } from "@/lib/brand";
 import { notFound } from "next/navigation";
 import { getMarkets, getPolicyLinks, getSite, menuHref } from "@/lib/store";
 import { CartProvider } from "@/components/store/cart";
@@ -32,6 +32,7 @@ export default async function MarketLayout({ children, params }: { children: Rea
         <Header
           code={code}
           name={site.storeName}
+          logo={site.headerLogo || defaultStorefrontLogos.headerLogo}
           items={site.headerMenu.map((m) => ({ label: m.label, href: menuHref(code, m.url), children: m.children?.map((c) => ({ label: c.label, href: menuHref(code, c.url) })) }))}
           markets={markets.map((m) => ({ id: m.id, code: m.code, name: m.name, currency: m.currency, on: m.id === current.id }))}
           current={{ code: current.code, currency: current.currency }}
@@ -40,7 +41,7 @@ export default async function MarketLayout({ children, params }: { children: Rea
         <footer className="sf-foot">
           <div className="foot-grid">
             <div className="foot-about">
-              <img src="/theme/logo-white.png" alt={site.storeName} width={160} />
+              <img src={site.footerLogo || defaultStorefrontLogos.footerLogo} alt={site.storeName} width={160} />
               <p>{site.tagline}</p>
               <p><a href={brand.instagram} target="_blank" rel="noreferrer noopener">Instagram</a> · <a href={brand.whatsapp} target="_blank" rel="noreferrer noopener">WhatsApp</a></p>
             </div>
