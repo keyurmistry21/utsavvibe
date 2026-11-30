@@ -2402,3 +2402,10 @@ a.hm-chip:hover { transform: translateY(-1px); box-shadow: 0 4px 12px rgba(0,0,0
 @media(max-width:1000px){.admin .hm-three,.admin .hm-month .hm-three,.admin .hm-glance{grid-template-columns:1fr}.admin .hm-mstats{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .admin .ch-legend li.ch-empty{display:block;padding:0;grid-column:1/-1}
 .admin .ch-donut .ch-empty{padding:4px 0}
+
+.admin .iv-pill.warn{background:#fff4dc;color:#8a5a00}
+.admin .iv-orphan{margin-top:10px;padding:12px 14px;border-radius:14px;background:#fff8e8;border:1px solid #f1dca4;display:flex;flex-direction:column;gap:10px}
+.admin .iv-orphan-t{display:flex;flex-direction:column;gap:2px}.admin .iv-orphan-t b{font-size:13.5px;color:#6b4300}.admin .iv-orphan-t small{color:#8a6a2b;font-size:12.5px}
+.admin .iv-orphan-a{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.admin .iv-orphan-a .iv-step{max-width:170px}.admin .iv-orphan-b{display:flex;gap:14px;flex-wrap:wrap;font-size:13px}
+.admin .pe-orphan{margin:0 0 12px;padding:10px 12px;border-radius:12px;background:#fff8e8;border:1px solid #f1dca4;color:#8a6a2b;font-size:13px;line-height:1.45}.admin .pe-orphan b{color:#6b4300}

@@ -11,7 +11,7 @@ import { Drawer } from "./Drawer";
 import { Select } from "../Select";
 
 type Loc = { id: string; name: string; marketId: string | null; marketCode: string; marketName: string; regionCode: string | null; regionName: string; isDefault: boolean };
-type Row = { variantId: string; productId: string; thumbUrl: string | null; product: string; variant: string; sku: string | null; tracked: boolean; byLocation: Record<string, number>; unassigned: number; total: number };
+type Row = { variantId: string; productId: string; thumbUrl: string | null; product: string; variant: string; sku: string | null; tracked: boolean; byLocation: Record<string, number>; unassignedByMarket: Record<string, number>; unassigned: number; total: number };
 type Move = { kind: "stock" | "price"; currency?: string; oldAmount?: number; newAmount?: number; id: string; createdAt: string; delta: number; source: string; reason: string; actorEmail: string; reverted: boolean; productId: string | null; product: string; variant: string; where: string };
 type Transfer = { id: string; fromName: string; toName: string; fromLocationId: string; toLocationId: string; status: "in_transit" | "received" | "cancelled"; note: string; createdAt: string; createdByEmail: string; items: { id: string; title: string; quantity: number }[] };
 
@@ -144,7 +144,8 @@ export function Inventory() {
                   <span className="iv-pills">
                     {byLoc.slice(0, 3).map((x) => <span key={x.l.id} className="iv-pill" style={{ ["--c" as string]: PAL[x.i % PAL.length] }}><i />{x.l.name}<b>{x.n}</b></span>)}
                     {byLoc.length > 3 && <span className="iv-pill more">+{byLoc.length - 3}</span>}
-                    {!byLoc.length && <span className="iv-pill none">No stock anywhere</span>}
+                    {p.variants.some((v) => v.unassigned > 0) && <span className="iv-pill warn">{p.variants.reduce((a, v) => a + v.unassigned, 0)} not placed</span>}
+                    {!byLoc.length && !p.variants.some((v) => v.unassigned > 0) && <span className="iv-pill none">No stock anywhere</span>}
                   </span>
                   <span className={`iv-total ${worst}`}><b>{total}</b><small>{worst === "out" ? "sold out" : worst === "low" ? "low" : "in stock"}</small></span>
                   <svg className="iv-go" viewBox="0 0 24 24" aria-hidden><path d="M9 6l6 6-6 6" /></svg>
@@ -229,7 +230,26 @@ export function Inventory() {
                       );
                     })}
                   </div>
-                  {v.unassigned > 0 && <div className="iv-un">{v.unassigned} not at any location yet</div>}
+                  {Object.entries(v.unassignedByMarket ?? {}).filter(([, n]) => n > 0).map(([mid, n]) => {
+                    const ml = allLocs.filter((l) => l.marketId === mid);
+                    const mname = ml[0]?.marketName || ml[0]?.marketCode || "this market";
+                    const set = (to: number) => to !== n && act(() => api("/inventory/adjust", { method: "POST", json: { variantId: v.variantId, marketId: mid, delta: to - n, reason: "Not at any location" } }), "Stock updated.");
+                    return (
+                      <div key={mid} className="iv-orphan">
+                        <div className="iv-orphan-t"><b>{n} in {mname} but not at any location</b><small>These units still count as in stock. Put them where they are, or set them to 0 if they are gone.</small></div>
+                        <div className="iv-orphan-a">
+                          {manage && (
+                            <div className="iv-step">
+                              <button type="button" aria-label="Remove one" disabled={n <= 0} onClick={() => set(n - 1)}>−</button>
+                              <input type="number" min={0} defaultValue={n} key={`${v.variantId}-${mid}-${n}`} aria-label={`Units in ${mname} not at any location`} onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()} onBlur={(e) => set(Math.max(0, parseInt(e.target.value || "0") || 0))} />
+                              <button type="button" aria-label="Add one" onClick={() => set(n + 1)}>+</button>
+                            </div>
+                          )}
+                          {manage && ml.length > 0 && <div className="iv-orphan-b">{ml.map((l) => <button key={l.id} type="button" className="link" onClick={() => act(async () => { await api("/inventory/assign", { method: "POST", json: { variantId: v.variantId, locationId: l.id, quantity: n } }); }, `Moved ${n} to ${l.name}.`)}>Move all to {l.name}</button>)}</div>}
+                        </div>
+                      </div>
+                    );
+                  })}
                 </section>
               ))}
             </div>

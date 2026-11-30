@@ -22,7 +22,7 @@ const PAL = ["#f97203", "#2f80ed", "#27ae60", "#9b51e0", "#eb5757", "#f2c94c", "
 export type OptionDef = { name: string; values: string[] };
 type PriceForm = { amount: string };
 export type LocStock = { qty: string; sku: string; barcode: string }; // stock of one variant at one location, with that location's own SKU and barcode
-export type VForm = { id?: string; imageId?: string | null; qrActive?: boolean; options: Record<string, string>; title: string; sku: string; barcode: string; inventory: string; stock: Record<string, LocStock>; locQty: Record<string, string>; weight: string; prices: Record<string, PriceForm> };
+export type VForm = { id?: string; imageId?: string | null; qrActive?: boolean; options: Record<string, string>; title: string; sku: string; barcode: string; inventory: string; stock: Record<string, LocStock>; locQty: Record<string, string>; unassigned?: Record<string, number>; weight: string; prices: Record<string, PriceForm> };
 export type Form = {
   id?: string; title: string; description: string; status: Product["status"]; vendor: string; productType: string; tagsText: string; notes: string;
   collectionIds: string[]; marketIds: string[]; regions: Record<string, string[]>; images: ProductImage[];
@@ -56,7 +56,7 @@ export function fromProduct(p: Product): Form {
     seoTitle: p.seoTitle ?? "", seoDescription: p.seoDescription ?? "", handle: p.handle, handleTouched: true,
     options,
     variants: p.variants.map((v) => ({
-      id: v.id, imageId: (v as { imageId?: string | null }).imageId ?? null, qrActive: v.qrActive !== false, options: v.options, title: v.title, sku: v.sku ?? "", barcode: v.barcode ?? "", inventory: String(v.inventory), stock: Object.fromEntries(Object.entries(v.stock ?? {}).map(([k, l]) => [k, { qty: String(l.quantity), sku: l.sku ?? "", barcode: l.barcode ?? "" }])), locQty: Object.fromEntries(Object.entries(v.locationStock ?? {}).map(([k, q]) => [k, String(q)])), weight: gramsToUnit(v.weightG, "kg"),
+      id: v.id, imageId: (v as { imageId?: string | null }).imageId ?? null, qrActive: v.qrActive !== false, options: v.options, title: v.title, sku: v.sku ?? "", barcode: v.barcode ?? "", inventory: String(v.inventory), stock: Object.fromEntries(Object.entries(v.stock ?? {}).map(([k, l]) => [k, { qty: String(l.quantity), sku: l.sku ?? "", barcode: l.barcode ?? "" }])), locQty: Object.fromEntries(Object.entries(v.locationStock ?? {}).map(([k, q]) => [k, String(q)])), unassigned: v.unassigned ?? {}, weight: gramsToUnit(v.weightG, "kg"),
       prices: Object.fromEntries(Object.entries(v.prices).map(([m, x]) => [m, { amount: toMajor(x.amount) }])),
     })),
   };
@@ -246,6 +246,7 @@ export function ProductEditor({ markets, initial, onDone }: { markets: Market[];
           return (
             <section key={m.id} className={`plan-m ${err ? "bad" : ""}`} aria-label={`Stock in ${m.name}`}>
               <header><div><b>{m.name}</b><span>{m.code}</span></div><em className="plan-sum"><b>{total}</b> units</em></header>
+              {(() => { const lost = f.variants.map((x) => ({ t: x.title, n: x.unassigned?.[m.id] ?? 0 })).filter((x) => x.n > 0); const tot = lost.reduce((a, x) => a + x.n, 0); return tot ? <div className="pe-orphan" role="note"><b>{tot} unit{tot === 1 ? "" : "s"} counted for {m.name} but not at any location{f.variants.length > 1 ? ` (${lost.map((x) => `${x.t}: ${x.n}`).join(", ")})` : ""}.</b> They still show as in stock. Saving sets this market to the sum of its locations below, so they are removed unless you enter them at a location. You can also move them on the Inventory page.</div> : null; })()}
               {ml.length === 0 ? (
                 <div className="plan-row single">
                   <label htmlFor={`pt-${vi}-${m.id}`}>{f.variants.length > 1 ? `${v.title} · whole market` : "Whole market"}</label>
