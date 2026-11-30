@@ -61,7 +61,7 @@ export function CelebrationWall({ photos, market }: { photos: CelebrationPhoto[]
                         {p.image2 && <img className="cw-face cw-back" src={p.thumb2 || p.image2} alt={`The idol from ${p.name || "this customer"}'s celebration`} width={480} height={480} loading="lazy" />}
                       </span>
                     </span>
-                    <figcaption><b>{p.name || "Happy customer"}</b><span>{[p.place, p.year].filter(Boolean).join(" · ")}</span></figcaption>
+                    <span className="cw-cap-in"><b>{p.name || "Happy customer"}</b><span>{[p.place, p.year].filter(Boolean).join(" · ")}</span></span>
                   </button>
                   {p.image2 && <button className="cw-flip" onClick={() => setFlipped((f) => { const n = new Set(f); if (n.has(p.id)) n.delete(p.id); else n.add(p.id); return n; })} aria-pressed={flipped.has(p.id)}>{flipped.has(p.id) ? "See the setup" : "See the idol"}</button>}
                 </figure>
