@@ -13,6 +13,7 @@ const input = z.object({
   image: z.string().regex(/^\/uploads\/gallery-[\w-]+\.webp$/, "Upload a picture first"),
   width: z.number().int().min(0).max(20000).default(0),
   height: z.number().int().min(0).max(20000).default(0),
+  image2: z.string().regex(/^(\/uploads\/gallery-[\w-]+\.webp)?$/, "Upload a picture first").default(""),
   caption: z.string().trim().max(300).default(""),
   name: z.string().trim().max(100).default(""),
   place: z.string().trim().max(100).default(""),
@@ -20,7 +21,9 @@ const input = z.object({
   productHandle: z.string().trim().max(200).default(""),
   published: z.boolean().default(true),
 });
-const edit = input.omit({ image: true, width: true, height: true });
+const edit = input.omit({ image: true, width: true, height: true }).extend({ image2: z.string().regex(/^(\/uploads\/gallery-[\w-]+\.webp)?$/, "Upload a picture first").optional() }); // image2 left out = keep, "" = remove
+const thumbOf = (u: string) => (u ? u.replace(/\.webp$/, "-thumb.webp") : "");
+const files = (...urls: string[]) => urls.filter(Boolean).map((u) => u.replace("/uploads/", ""));
 
 // same pipeline as product images: re-encoded to WebP, EXIF (GPS, camera) stripped
 galleryRouter.post("/images", raw({ type: () => true, limit: "15mb" }), async (req, res) => {
@@ -39,7 +42,7 @@ galleryRouter.get("/photos", async (_req, res) => {
 galleryRouter.post("/photos", async (req, res) => {
   const d = input.parse(req.body);
   const top = await prisma.celebrationPhoto.aggregate({ _min: { sortOrder: true } });
-  const photo = await prisma.celebrationPhoto.create({ data: { ...d, thumb: d.image.replace(/\.webp$/, "-thumb.webp"), sortOrder: (top._min.sortOrder ?? 0) - 1 } }); // new photos go first
+  const photo = await prisma.celebrationPhoto.create({ data: { ...d, thumb: thumbOf(d.image), thumb2: thumbOf(d.image2), sortOrder: (top._min.sortOrder ?? 0) - 1 } }); // new photos go first
   res.status(201).json(photo);
 });
 
@@ -53,16 +56,19 @@ galleryRouter.put("/photos/:id", async (req, res) => {
   const d = edit.parse(req.body);
   const hit = await prisma.celebrationPhoto.findUnique({ where: { id: req.params.id } });
   if (!hit) throw bad("not found", 404);
-  res.json(await prisma.celebrationPhoto.update({ where: { id: hit.id }, data: d }));
+  const swapped = d.image2 !== undefined && d.image2 !== hit.image2;
+  const row = await prisma.celebrationPhoto.update({ where: { id: hit.id }, data: { ...d, ...(swapped ? { thumb2: thumbOf(d.image2 ?? "") } : {}) } });
+  if (swapped && hit.image2) await removeFiles(files(hit.image2, hit.thumb2)).catch(() => {}); // the replaced idol photo is no longer used
+  res.json(row);
 });
 
 galleryRouter.delete("/photos/:id", async (req, res) => {
   const hit = await prisma.celebrationPhoto.findUnique({ where: { id: req.params.id } });
   if (!hit) throw bad("not found", 404);
   await prisma.celebrationPhoto.delete({ where: { id: hit.id } });
-  await removeFiles([hit.image, hit.thumb].map((u) => u.replace("/uploads/", "")).filter(Boolean)).catch(() => {});
+  await removeFiles(files(hit.image, hit.thumb, hit.image2, hit.thumb2)).catch(() => {});
   res.json({ ok: true });
 });
 
 export const publicGallery = async () =>
-  prisma.celebrationPhoto.findMany({ where: { published: true }, orderBy: [{ sortOrder: "asc" }, { createdAt: "desc" }], select: { id: true, image: true, thumb: true, width: true, height: true, caption: true, name: true, place: true, year: true, productHandle: true } });
+  prisma.celebrationPhoto.findMany({ where: { published: true }, orderBy: [{ sortOrder: "asc" }, { createdAt: "desc" }], select: { id: true, image: true, thumb: true, image2: true, thumb2: true, width: true, height: true, caption: true, name: true, place: true, year: true, productHandle: true } });

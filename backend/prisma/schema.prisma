@@ -395,6 +395,8 @@ model CelebrationPhoto {
   id            String   @id @default(cuid())
   image         String   @db.VarChar(500) // /uploads/gallery-….webp
   thumb         String   @default("") @db.VarChar(500)
+  image2        String   @default("") @db.VarChar(500) // optional second photo: the idol on its own (the first is the decorated setup)
+  thumb2        String   @default("") @db.VarChar(500)
   width         Int      @default(0)
   height        Int      @default(0)
   caption       String   @default("") @db.VarChar(300)

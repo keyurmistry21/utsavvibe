@@ -67,6 +67,6 @@ export type BlogPost = BlogSummary & { contentHtml: string; seoTitle: string; se
 export const getPosts = async (): Promise<BlogSummary[]> => { try { return (await get<BlogSummary[]>("/blog", true)) ?? []; } catch { return []; } };
 export const getPost = (handle: string) => get<BlogPost>(`/blog/${encodeURIComponent(handle)}`, true);
 
-export type CelebrationPhoto = { id: string; image: string; thumb: string; width: number; height: number; caption: string; name: string; place: string; year: number | null; productHandle: string };
+export type CelebrationPhoto = { id: string; image: string; thumb: string; image2?: string; thumb2?: string; width: number; height: number; caption: string; name: string; place: string; year: number | null; productHandle: string };
 // fresh on purpose: unpublishing or deleting a photo must take it off the site straight away
 export const getGallery = async (): Promise<CelebrationPhoto[]> => { try { return (await get<CelebrationPhoto[]>("/gallery", true)) ?? []; } catch { return []; } };
