@@ -4,7 +4,7 @@
 //   npm run up -- --no-docker   use a MySQL 8 you already run (the DATABASE_URL in backend/.env) instead of Docker
 //   node scripts/dev.mjs --no-run   do the setup steps only
 import { spawn, spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, readFileSync } from "node:fs";
+import { copyFileSync, existsSync, readFileSync, statSync } from "node:fs";
 import net from "node:net";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -23,7 +23,11 @@ const run = (cmd, quiet = false) => spawnSync(cmd, { shell: true, stdio: quiet ?
 const must = (cmd, what) => { const r = run(cmd); if (r.status !== 0) { console.error(`\nStep failed: ${what} (${cmd})`); process.exit(r.status ?? 1); } };
 
 console.log("1/5 dependencies");
-if (!existsSync("node_modules")) must("npm install", "installing packages");
+// install on first run, and again whenever a pull changed package.json / package-lock.json (new dependencies would otherwise crash the API on start)
+const stamp = (f) => { try { return statSync(f).mtimeMs; } catch { return 0; } };
+const installedAt = stamp("node_modules/.package-lock.json");
+const wanted = Math.max(stamp("package-lock.json"), stamp("package.json"), stamp("backend/package.json"), stamp("frontend/package.json"));
+if (!existsSync("node_modules") || wanted > installedAt) must("npm install", "installing packages");
 if (!existsSync("backend/.env")) { copyFileSync("backend/.env.example", "backend/.env"); console.log("    created backend/.env from the template"); }
 
 // where the app will look for MySQL (backend/.env)
