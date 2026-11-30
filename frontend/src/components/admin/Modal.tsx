@@ -2,14 +2,17 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
-export function Modal({ title, onClose, children, footer, wide = false, dismissOnScrim = true }: { title: string; onClose: () => void; children: React.ReactNode; footer?: React.ReactNode; wide?: boolean; dismissOnScrim?: boolean }) {
+export function Modal({ title, onClose, children, footer, wide = false, dismissOnScrim = true, dirty = false }: { title: string; onClose: () => void; children: React.ReactNode; footer?: React.ReactNode; wide?: boolean; dismissOnScrim?: boolean; dirty?: boolean }) {
   const [closing, setClosing] = useState(false);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
   // play the close transition (--modal-close-dur), then tell the parent
   const closingRef = useRef(false);
+  const dirtyRef = useRef(dirty);
+  dirtyRef.current = dirty;
   const close = useCallback(() => {
     if (closingRef.current) return;
+    if (dirtyRef.current && !confirm("Discard your changes?")) return; // unsaved typing: ask before closing
     closingRef.current = true;
     setClosing(true);
     const ms = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--modal-close-dur")) || 150;

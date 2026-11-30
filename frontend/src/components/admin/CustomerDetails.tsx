@@ -1,5 +1,6 @@
 "use client";
 
+import { toast } from "@/lib/toast";
 import { useUnsavedGuard } from "./unsaved";
 import { useRef, useState } from "react";
 import { api, blankAddress, money, type Address, type Customer, type CustomerRow, type Market } from "@/lib/api";
@@ -51,6 +52,14 @@ export function CustomerDetails({ customer, onSaved, onClose }: { customer: Cust
     } catch (e) { setErr((e as Error).message); setSaving(false); return false; }
   };
   const { guard, allow } = useUnsavedGuard(dirty, save);
+  const discard = () => {
+    if (!confirm("Discard your changes and go back to the saved version?")) return;
+    setFirst(customer.firstName); setLast(customer.lastName); setEmail(customer.email ?? ""); setPhone(customer.phone ?? "");
+    setSubEmail(customer.acceptsEmail); setSubSms(customer.acceptsSms); setSubWa(customer.acceptsWhatsapp);
+    setTags(customer.tags.join(", ")); setNotes(customer.notes); setTaxExempt(customer.taxExempt);
+    if (full) setAddress((full.address as Address | null) ?? null);
+    setErr(""); toast.info("Changes discarded");
+  };
   const close = () => { if (dirty && !confirm("Discard your changes?")) return; allow(); onClose(); };
 
   return (
@@ -63,7 +72,7 @@ export function CustomerDetails({ customer, onSaved, onClose }: { customer: Cust
       footer={
         <>
           {err ? <span className="error" style={{ margin: 0 }}>{err}</span> : <span />}
-          <span style={{ display: "flex", gap: 12 }}><button onClick={close}>Close</button><button className="primary" disabled={saving} onClick={save}>{saving ? "Saving…" : "Save"}</button></span>
+          <span style={{ display: "flex", gap: 12 }}><button onClick={close}>Close</button>{dirty && <button onClick={discard}>Discard</button>}<button className="primary" disabled={saving} onClick={save}>{saving ? "Saving…" : "Save"}</button></span>
         </>
       }
     >

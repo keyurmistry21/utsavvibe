@@ -1,5 +1,6 @@
 "use client";
 
+import { toast } from "@/lib/toast";
 import { useCallback, useEffect, useState } from "react";
 import { api, download, money, toMajor, toMinor } from "@/lib/api";
 import { today } from "@/lib/dates";
@@ -17,6 +18,8 @@ type Form = { id?: string; date: string; amount: string; currency: string; vendo
 
 function ExpenseForm({ initial, meta, onClose, onSaved }: { initial: Form; meta: Meta; onClose: () => void; onSaved: () => void }) {
   const [f, setF] = useState(initial);
+  const dirty = JSON.stringify(f) !== JSON.stringify(initial);
+  const discard = () => { if (!confirm("Discard your changes?")) return; setF(initial); setErr(""); val.reset(); toast.info("Changes discarded"); };
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
   const set = (k: keyof Form, v: string) => setF((c) => ({ ...c, [k]: v }));
@@ -35,7 +38,7 @@ function ExpenseForm({ initial, meta, onClose, onSaved }: { initial: Form; meta:
     } catch (e) { setErr((e as Error).message); setBusy(false); }
   };
   return (
-    <Modal title={f.id ? "Edit expense" : "Add expense"} onClose={onClose} footer={<><button onClick={onClose}>Cancel</button><button className="primary" disabled={busy} onClick={save}>{busy ? "Saving…" : "Save expense"}</button></>}>
+    <Modal title={f.id ? "Edit expense" : "Add expense"} onClose={onClose} dirty={dirty} footer={<><button onClick={() => { if (!dirty || confirm("Discard your changes?")) onClose(); }}>Cancel</button><span style={{ display: "flex", gap: 8 }}>{dirty && <button onClick={discard}>Discard</button>}<button className="primary" disabled={busy} onClick={save}>{busy ? "Saving…" : "Save expense"}</button></span></>}>
       {err && <div className="error">{err}</div>}
       <div className="row">
         <div className="field"><label htmlFor="ex-date">Date</label><input id="ex-date" type="date" max={today()} value={f.date} onChange={(e) => set("date", e.target.value)} {...val.props("date")} /><FieldError k="date" msg={val.err("date")} /></div>

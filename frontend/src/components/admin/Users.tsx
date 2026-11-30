@@ -37,7 +37,9 @@ function PasswordField({ id, value, onChange, val, k }: { id: string; value: str
 }
 
 function AddUser({ roles, onClose, onDone }: { roles: Role[]; onClose: () => void; onDone: () => void }) {
-  const [f, setF] = useState({ name: "", email: "", roleId: "", password: "", allowedMarkets: [] as string[], allowedLocations: [] as string[] });
+  const start = { name: "", email: "", roleId: "", password: "", allowedMarkets: [] as string[], allowedLocations: [] as string[] };
+  const [f, setF] = useState(start);
+  const dirty = JSON.stringify(f) !== JSON.stringify(start);
   const [srv, setSrv] = useState<{ email?: string; role?: string }>({});
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
@@ -54,7 +56,7 @@ function AddUser({ roles, onClose, onDone }: { roles: Role[]; onClose: () => voi
     catch (e) { const m = (e as Error).message; if (/email/i.test(m)) setSrv({ email: m }); else if (/role|grant|owner/i.test(m)) setSrv({ role: m }); else setErr(m); setBusy(false); }
   };
   return (
-    <Modal title="Add user" onClose={onClose} dismissOnScrim={false} footer={<><button onClick={onClose}>Cancel</button><button className="primary" disabled={busy} onClick={save}>{busy ? "Adding…" : "Add user"}</button></>}>
+    <Modal title="Add user" onClose={onClose} dirty={dirty} dismissOnScrim={false} footer={<><button onClick={() => { if (!dirty || confirm("Discard your changes?")) onClose(); }}>Cancel</button>{dirty && <button onClick={() => { if (confirm("Discard your changes?")) { setF(start); setErr(""); setSrv({}); val.reset(); } }}>Discard</button>}<button className="primary" disabled={busy} onClick={save}>{busy ? "Adding…" : "Add user"}</button></>}>
       {err && <div className="error">{err}</div>}
       <div className="row">
         <div className="field"><label htmlFor="u-name">Name</label><input id="u-name" autoFocus value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} {...val.props("name")} /><FieldError k="name" msg={val.err("name")} /></div>

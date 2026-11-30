@@ -1,5 +1,6 @@
 "use client";
 
+import { toast } from "@/lib/toast";
 import { useState } from "react";
 import { api, money, toMajor, toMinor } from "@/lib/api";
 import { useApi } from "./hooks";
@@ -62,6 +63,8 @@ export function Discounts() {
 
 function Editor({ f: init, onClose, onSaved }: { f: Form; onClose: () => void; onSaved: () => void }) {
   const [f, setF] = useState(init);
+  const dirty = JSON.stringify(f) !== JSON.stringify(init);
+  const discard = () => { if (!confirm("Discard your changes?")) return; setF(init); setErr(""); toast.info("Changes discarded"); };
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
   const { data: prodList } = useApi<{ items: { id: string; title: string }[] }>("/products/list?limit=100");
@@ -90,8 +93,8 @@ function Editor({ f: init, onClose, onSaved }: { f: Form; onClose: () => void; o
   };
 
   return (
-    <Modal title={f.id ? "Edit discount code" : "Create discount code"} onClose={onClose} dismissOnScrim={false}
-      footer={<><span>{f.id && <button onClick={remove}>Delete</button>}</span><span style={{ display: "flex", gap: 8 }}><button onClick={onClose}>Cancel</button><button className="primary" disabled={busy} onClick={save}>{busy ? "Saving…" : "Save"}</button></span></>}>
+    <Modal title={f.id ? "Edit discount code" : "Create discount code"} onClose={onClose} dirty={dirty} dismissOnScrim={false}
+      footer={<><span>{f.id && <button onClick={remove}>Delete</button>}</span><span style={{ display: "flex", gap: 8 }}><button onClick={() => { if (!dirty || confirm("Discard your changes?")) onClose(); }}>Cancel</button>{dirty && <button onClick={discard}>Discard</button>}<button className="primary" disabled={busy} onClick={save}>{busy ? "Saving…" : "Save"}</button></span></>}>
       {err && <div className="error">{err}</div>}
       <div className="field"><label htmlFor="dc-code">Code</label><input id="dc-code" autoFocus value={f.code} onChange={(e) => set("code", e.target.value.toUpperCase())} placeholder="DIWALI10" /></div>
       <div className="row">

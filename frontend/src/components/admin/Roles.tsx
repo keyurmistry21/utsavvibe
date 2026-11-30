@@ -1,5 +1,6 @@
 "use client";
 
+import { toast } from "@/lib/toast";
 import { useDirty, useUnsavedGuard } from "./unsaved";
 import { useState } from "react";
 import { api } from "@/lib/api";
@@ -39,6 +40,8 @@ function RoleEditor({ initial, meta, onDone }: { initial: Role; meta: Meta; onDo
   };
   const { guard, allow } = useUnsavedGuard(dirty && !locked, save);
   const cancel = () => { if (dirty && !locked && !confirm("Discard your changes?")) return; allow(); onDone(); };
+  // Discard: back to the saved version, staying on this page
+  const discard = () => { if (!confirm("Discard your changes and go back to the saved version?")) return; setF(initial); setErr(""); setSrvName(""); val.reset(); toast.info("Changes discarded"); };
   const remove = async () => {
     if (!f.id || !confirm(`Delete the role "${f.name}"?`)) return;
     try { await api(`/roles/${f.id}`, { method: "DELETE" }); allow(); onDone(); } catch (e) { setErr((e as Error).message); }
@@ -77,7 +80,7 @@ function RoleEditor({ initial, meta, onDone }: { initial: Role; meta: Meta; onDo
       <div className="savebar">
         {f.id && !locked && <button className="danger" onClick={remove}>Delete role</button>}
         <span style={{ flex: 1 }} />
-        <button onClick={cancel}>{locked ? "Back" : "Discard"}</button>
+        {locked ? <button onClick={cancel}>Back</button> : dirty && <button onClick={discard}>Discard</button>}
         {!locked && <button className="primary" disabled={busy} onClick={save}>{busy ? "Saving…" : "Save"}</button>}
       </div>
     </>

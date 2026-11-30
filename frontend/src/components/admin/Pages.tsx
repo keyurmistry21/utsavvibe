@@ -1,5 +1,6 @@
 "use client";
 
+import { toast } from "@/lib/toast";
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import { maxLen, required } from "@/lib/validators";
@@ -51,6 +52,8 @@ function PageEditor({ initial, onDone }: { initial: Form; onDone: () => void }) 
   };
   const { guard, allow } = useUnsavedGuard(dirty, save);
   const cancel = () => { if (dirty && !confirm("Discard your changes?")) return; allow(); onDone(); };
+  // Discard: back to the saved version, staying on this page
+  const discard = () => { if (!confirm("Discard your changes and go back to the saved version?")) return; setF(initial); setErr(""); setSrv(""); val.reset(); toast.info("Changes discarded"); };
   const remove = async () => {
     if (!f.id || !confirm("Delete this page? Its link will stop working.")) return;
     try { await api(`/online-store/pages/${f.id}`, { method: "DELETE" }); allow(); onDone(); } catch (e) { setErr((e as Error).message); }
@@ -92,7 +95,7 @@ function PageEditor({ initial, onDone }: { initial: Form; onDone: () => void }) 
       <div className="savebar">
         {f.id && <button className="danger" onClick={remove}>Delete page</button>}
         <span style={{ flex: 1 }} />
-        <button onClick={cancel}>Discard</button>
+        {dirty && <button onClick={discard}>Discard</button>}
         <button className="primary" disabled={saving} onClick={save}>{saving ? "Saving…" : "Save"}</button>
       </div>
     </>

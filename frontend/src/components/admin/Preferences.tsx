@@ -1,5 +1,6 @@
 "use client";
 
+import { toast } from "@/lib/toast";
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import { maxLen, required } from "@/lib/validators";
@@ -31,7 +32,8 @@ export function Preferences() {
     metaTitle: p ? maxLen(p.metaTitle, 70, "The title") : "",
     metaDescription: p ? maxLen(p.metaDescription, 320, "The description") : "",
   });
-  const { dirty, markSaved } = useDirty(p, !!p);
+  const { dirty, markSaved, saved } = useDirty(p, !!p);
+  const discard = () => { if (!confirm("Discard your changes and go back to the saved version?")) return; const v = saved<Prefs>(); if (v) setP(v); setMsg(null); val.reset(); toast.info("Changes discarded"); };
   const save = async (): Promise<boolean> => {
     if (!p || !val.submit()) return false;
     setSaving(true); setMsg(null);
@@ -93,7 +95,7 @@ export function Preferences() {
             <MenuCard id="footer" title="Footer menu" hint="Links at the bottom of every page. Good for policies and contact." items={p.footerMenu} onChange={(footerMenu) => setP({ ...p, footerMenu })} val={val} quick={quick} />
           </div>
           {msg && <div className={msg.ok ? "okmsg" : "error"} style={{ maxWidth: 720 }}>{msg.text}</div>}
-          <div className="savebar" style={{ maxWidth: 720 }}><span style={{ flex: 1 }} /><button className="primary" disabled={saving} onClick={save}>{saving ? "Saving…" : "Save"}</button></div>
+          <div className="savebar" style={{ maxWidth: 720 }}><span style={{ flex: 1 }} />{dirty && <button onClick={discard}>Discard</button>}<button className="primary" disabled={saving} onClick={save}>{saving ? "Saving…" : "Save"}</button></div>
         </>
       )}
     </>

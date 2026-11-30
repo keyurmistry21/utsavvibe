@@ -1,5 +1,6 @@
 "use client";
 
+import { toast } from "@/lib/toast";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { api, toMajor, toMinor, type StockMarket } from "@/lib/api";
@@ -75,6 +76,7 @@ function PriceTable({ markets }: { markets: StockMarket[] }) {
       {guard}
       <div className="pagehead">
         <div><Link className="btn-link" href="/admin/products"><ArrowLeft /> Products</Link><h2>Prices by market</h2><div className="muted">Edit every price for one market on one screen. Each market keeps its own prices and currency.</div></div>
+        {manage && changed.length > 0 && <button onClick={() => { if (confirm("Discard your price changes?")) { setEdits({}); setErr(""); setMsg(""); toast.info("Changes discarded"); } }}>Discard</button>}
         {manage && <button className="primary" disabled={saving || !changed.length} onClick={save}>{saving ? "Saving…" : `Save${changed.length ? ` ${changed.length} change${changed.length === 1 ? "" : "s"}` : ""}`}</button>}
       </div>
       {err && <div className="error">{err}</div>}

@@ -13,7 +13,12 @@ export function useDirty(value: unknown, ready = true) {
   const json = JSON.stringify(value);
   const [, bump] = useState(0);
   if (ready && base.current === null) base.current = json;
-  return { dirty: ready && base.current !== null && json !== base.current, markSaved: () => { base.current = json; bump((n) => n + 1); } };
+  return {
+    dirty: ready && base.current !== null && json !== base.current,
+    markSaved: () => { base.current = json; bump((n) => n + 1); },
+    /** the value as it was when it loaded or last saved (a copy), for Discard */
+    saved: <T,>() => (base.current === null ? null : (JSON.parse(base.current) as T)),
+  };
 }
 
 /**
