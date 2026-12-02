@@ -2869,3 +2869,68 @@ a.hm-chip:hover { transform: translateY(-1px); box-shadow: 0 4px 12px rgba(0,0,0
 .admin .he-pick { display: inline-flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .admin .he-pick img { width: 64px; height: 64px; object-fit: cover; border-radius: 8px; }
 .admin .he-img { display: grid; gap: 4px; padding-top: 10px; border-top: 1px dashed var(--line, #e5e5e5); margin-top: 8px; }
+
+/* FAQ groups: cards, collapsible questions, live preview */
+.admin .fq-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; }
+.admin .fq-card { display: flex; flex-direction: column; gap: 12px; padding: 16px; border: 1px solid var(--line, #e5e5e5); border-radius: 14px; background: var(--card, #fff); transition: box-shadow .15s, transform .15s; }
+.admin .fq-card:hover { border-color: #e9a56a; box-shadow: 0 4px 14px rgba(194,87,12,.1); }
+.admin .fq-card:hover .fq-ico { background: #ffe3cc; }
+.admin .fq-card-main { all: unset; display: grid; gap: 4px; cursor: pointer; }
+.admin .fq-card-main b { font-size: 16px; overflow-wrap: anywhere; }
+.admin .fq-ico { width: 38px; height: 38px; border-radius: 12px; background: #fff2e6; color: #c2570c; display: grid; place-items: center; font-weight: 800; font-size: 20px; margin-bottom: 6px; }
+.admin .fq-chip { all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; max-width: 100%; padding: 5px 6px 5px 10px; border-radius: 99px; background: #f3f3f1; font-size: 12px; }
+.admin .fq-chip code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.admin .fq-chip i { font-style: normal; font-weight: 600; padding: 2px 9px; border-radius: 99px; background: #fff; }
+.admin .fq-chip:hover i { background: #c2570c; color: #fff; }
+.admin .fq-card-act { display: flex; gap: 8px; flex-wrap: wrap; margin-top: auto; }
+.admin .fq-find { max-width: 320px; margin-bottom: 14px; }
+.admin .fq-empty { display: grid; justify-items: center; gap: 8px; text-align: center; padding: 48px 16px; border: 1.5px dashed var(--line, #ddd); border-radius: 14px; }
+.admin .fq-empty > div { font-size: 38px; }
+
+.admin .fq-layout { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 20px; align-items: start; }
+.admin .fq-layout.nopv { grid-template-columns: minmax(0, 1fr); }
+.admin .fq-main { display: grid; gap: 14px; min-width: 0; }
+.admin .fq-top { display: grid; gap: 12px; }
+.admin .fq-code { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 13px; color: var(--muted, #666); }
+.admin .fq-bar { display: flex; gap: 10px; }
+.admin .fq-bar input { flex: 1; }
+.admin .fq-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.admin .fq-item { border: 1px solid var(--line, #e5e5e5); border-radius: 12px; background: var(--card, #fff); overflow: hidden; transition: border-color .15s, box-shadow .15s; }
+.admin .fq-item.open { border-color: #e9a56a; box-shadow: 0 4px 16px rgba(194,87,12,.08); }
+.admin .fq-item.bad { border-color: #d92d20; }
+.admin .fq-head { display: flex; align-items: center; gap: 6px; padding-right: 8px; }
+.admin .fq-title { all: unset; box-sizing: border-box; flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; padding: 14px 14px; cursor: pointer; font-weight: 600; }
+.admin .fq-title > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.admin .fq-title:focus-visible { outline: 2px solid #c2570c; outline-offset: -2px; border-radius: 12px; }
+.admin .fq-no { flex: none; width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; background: #fff2e6; color: #c2570c; }
+.admin .fq-chev { flex: none; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; transition: transform .2s; }
+.admin .fq-item.open .fq-chev { transform: rotate(180deg); }
+.admin .fq-tools { display: inline-flex; gap: 4px; }
+.admin .fq-tools button { min-width: 30px; height: 30px; padding: 0 6px; border-radius: 8px; line-height: 1; }
+.admin .fq-tools .rm:hover { background: #fee4e2; color: #b42318; }
+.admin .fq-body { padding: 4px 16px 16px; border-top: 1px solid var(--line, #eee); padding-top: 14px; }
+.admin .fq-bad { border-color: #d92d20 !important; }
+.admin .fq-add { display: flex; align-items: center; justify-content: center; gap: 10px; padding: 16px; border: 1.5px dashed #e9a56a; border-radius: 12px; background: #fffaf5; color: #c2570c; font-weight: 600; cursor: pointer; }
+.admin .fq-add b { font-size: 20px; line-height: 1; }
+.admin .fq-add:hover { background: #fff2e6; }
+.admin .fq-side { position: sticky; top: 76px; }
+.admin .fq-pv { background: #fdf6f1; border-radius: 14px; padding: 18px; display: grid; gap: 10px; max-height: calc(100vh - 110px); overflow: auto; }
+.admin .fq-pvh { font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: #8a6a55; }
+.admin .fq-pv h3 { margin: 0 0 4px; font-size: 19px; }
+.admin .fq-pv details { background: #fff; border-radius: 12px; padding: 12px 14px; border: 1.5px solid transparent; }
+.admin .fq-pv details[open] { background: #fff2e6; border-color: #f2994a; }
+.admin .fq-pv summary { font-weight: 600; cursor: pointer; }
+.admin .fq-pv .faq-answer { margin-top: 8px; font-size: 14px; }
+@media (max-width: 1100px) { .admin .fq-layout { grid-template-columns: minmax(0, 1fr); } .admin .fq-side { position: static; } }
+
+/* the page-wide button hover (lift, shadow, grey fill) must not apply to the card's plain buttons */
+.admin .fq-card-main:hover, .admin .fq-card-main:active, .admin .fq-title:hover, .admin .fq-title:active, .admin .fq-chip:active { transform: none !important; box-shadow: none !important; background: transparent !important; }
+.admin .fq-chip:hover { transform: none !important; box-shadow: none !important; background: #f3f3f1 !important; }
+.admin .fq-card-main:focus-visible { outline: 2px solid #c2570c; outline-offset: 4px; border-radius: 8px; }
+.admin .fq-card-main { transition: color .15s; }
+.admin .fq-card-main:hover b { color: #c2570c; }
+.admin .fq-title:hover { background: #fffaf5 !important; }
+.admin .fq-add:hover { transform: none !important; box-shadow: none !important; background: #fff2e6 !important; }
+.admin .fq-card-act button { font-size: 13px; padding: 5px 11px; }
+.admin .fq-back .crumb { font-size: 18px; font-weight: 600; padding: 6px 10px 6px 4px; }
+.admin .fq-back .crumb svg { width: 22px; height: 22px; }

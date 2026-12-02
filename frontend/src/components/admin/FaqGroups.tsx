@@ -5,12 +5,13 @@ import { api } from "@/lib/api";
 import { useCan } from "@/lib/perms";
 import type { FaqItem } from "@/lib/store";
 import { toast } from "@/lib/toast";
+import { ArrowLeft } from "../Icons";
 import { useApi } from "./hooks";
 import { Modal } from "./Modal";
 import { plainTextToEditorHtml, RichTextEditor } from "./RichTextEditor";
 import { useDirty, useUnsavedGuard } from "./unsaved";
 
-type Summary = { id: string; name: string; shortcode: string };
+type Summary = { id: string; name: string; shortcode: string; count?: number };
 type Group = Summary & { items: FaqItem[] };
 
 const path = "/online-store/sections/faq";
@@ -26,6 +27,10 @@ async function copyShortcode(shortcode: string) {
     toast.error("Select and copy the shortcode manually.");
   }
 }
+
+// answers are rich HTML (or older plain text): the plain words, for "is it empty?" and search
+function htmlText(a: string, format?: string) { return format === "html" ? a.replace(/<[^>]*>/g, " ").replace(/&nbsp;/g, " ") : a; }
+const escapeText = (t: string) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\n/g, "<br>");
 
 function GroupEditor({ group, canManage, onClose, onChange, onDelete }: {
   group: Group;
@@ -49,8 +54,8 @@ function GroupEditor({ group, canManage, onClose, onChange, onDelete }: {
   async function save() {
     if (pending.current || !canManage) return false;
     const body = { name: name.trim(), items: items.map(({ q, a, format }) => ({ q: q.trim(), a: a.trim(), format })) };
-    if (!body.name || body.items.some(({ q, a }) => !q || !a)) {
-      setError("Enter a group name and complete every question and answer.");
+    if (!body.name || body.items.some(({ q, a, format }) => !q || !htmlText(a, format).trim())) {
+      setError("Enter a group name and complete every question and answer. Incomplete ones are outlined in red.");
       return false;
     }
 
@@ -83,71 +88,138 @@ function GroupEditor({ group, canManage, onClose, onChange, onDelete }: {
     onClose();
   }
 
+  const [open, setOpen] = useState<Set<number>>(() => new Set(items.length === 1 ? [items[0].key] : []));
+  const [tried, setTried] = useState(false); // after a failed save, empty fields are outlined
+  const [find, setFind] = useState("");
+  const [preview, setPreview] = useState(true);
+  const toggle = (key: number) => setOpen((o) => { const n = new Set(o); if (n.has(key)) n.delete(key); else n.add(key); return n; });
+  const move = (i: number, d: number) => setItems((cur) => { const j = i + d; if (j < 0 || j >= cur.length) return cur; const n = [...cur]; [n[i], n[j]] = [n[j], n[i]]; return n; });
+  const addQuestion = () => {
+    const key = nextKey.current++;
+    setItems((cur) => [...cur, { key, q: "", a: "" }]);
+    setOpen((o) => new Set(o).add(key));
+    setTimeout(() => { const el = document.getElementById("faq-q-" + key); el?.scrollIntoView({ block: "center", behavior: "smooth" }); el?.focus({ preventScroll: true }); }, 60);
+  };
+  const dupQuestion = (i: number) => setItems((cur) => { const key = nextKey.current++; const n = [...cur]; n.splice(i + 1, 0, { ...cur[i], key }); setOpen((o) => new Set(o).add(key)); return n; });
+  const needle = find.trim().toLowerCase();
+  const empty = (x: { q: string; a: string; format?: string }) => !x.q.trim() || !htmlText(x.a, x.format).trim();
+  const filled = items.filter((x) => !empty(x)).length;
+  const allOpen = open.size >= items.length && items.length > 0;
+  const submit = () => {
+    setTried(true);
+    const bad = items.filter(empty).map((x) => x.key);
+    if (bad.length) setOpen((o) => new Set([...o, ...bad])); // show what needs filling in
+    void save();
+  };
+
   return (
     <>
       {guard}
-      <div className="crumbbar"><button type="button" className="link crumb" onClick={cancel} disabled={busy}>FAQ groups</button></div>
+      <div className="crumbbar fq-back"><button type="button" className="link crumb" onClick={cancel} disabled={busy}><ArrowLeft />FAQ groups</button></div>
       <div className="pagehead">
-        <div><h2 style={{ overflowWrap: "anywhere" }}>{group.name || "Add FAQ group"}</h2></div>
+        <div><h2 style={{ overflowWrap: "anywhere" }}>{name.trim() || group.name || "New FAQ group"}</h2><p className="muted" style={{ margin: "2px 0 0" }}>{items.length} question{items.length === 1 ? "" : "s"}{dirty && canManage ? " · unsaved changes" : ""}</p></div>
         {canManage && (
           <div className="headtools">
-            <button type="submit" form={formId} className="primary" disabled={busy}>{busy ? "Working…" : "Save group"}</button>
+            <button type="button" onClick={() => setPreview(!preview)}>{preview ? "Hide preview" : "Show preview"}</button>
+            <button type="button" form={formId} className="primary" disabled={busy} onClick={submit}>{busy ? "Saving…" : "Save group"}</button>
           </div>
         )}
       </div>
       {error && <div className="error" role="alert">{error}</div>}
-      <form id={formId} onSubmit={(e) => { e.preventDefault(); void save(); }}>
-        <div className="card">
-          <div className="field">
-            <label htmlFor="faq-name">Group name</label>
-            <input id="faq-name" value={name} onChange={(e) => setName(e.target.value)} maxLength={190} required readOnly={!canManage || busy} />
-          </div>
-          {group.shortcode && (
-            <>
-              <div className="field">
-                <label htmlFor="faq-shortcode">Shortcode</label>
-                <input id="faq-shortcode" value={group.shortcode} readOnly onFocus={(e) => e.currentTarget.select()} />
+      <form id={formId} onSubmit={(e) => { e.preventDefault(); submit(); }}>
+        <div className={`fq-layout ${preview ? "" : "nopv"}`}>
+          <div className="fq-main">
+            <div className="card fq-top">
+              <div className="field" style={{ margin: 0 }}>
+                <label htmlFor="faq-name">Group name</label>
+                <input id="faq-name" className={tried && !name.trim() ? "fq-bad" : ""} value={name} onChange={(e) => setName(e.target.value)} maxLength={190} placeholder="e.g. Shipping and delivery" readOnly={!canManage || busy} />
               </div>
-              <button type="button" onClick={() => void copyShortcode(group.shortcode)}>Copy shortcode</button>
-            </>
-          )}
-        </div>
-        <div className="card">
-          <h3>Questions and answers</h3>
-          {items.map(({ key, q, a, format }, index) => (
-            <div className="card" key={key}>
-              <div className="field">
-                <label htmlFor={"faq-q-" + key}>Question {index + 1}</label>
-                <input id={"faq-q-" + key} value={q} onChange={(e) => editItem(key, { q: e.target.value })} maxLength={300} required readOnly={!canManage || busy} />
-              </div>
-              <div className="field">
-                <label>Answer</label>
-                <RichTextEditor
-                  label={"Answer " + (index + 1)}
-                  placeholder="Write the answer"
-                  value={format === "html" ? a : plainTextToEditorHtml(a)}
-                  onChange={(html) => editItem(key, { a: html, format: "html" })}
-                  resetKey={String(key)}
-                  readOnly={!canManage || busy}
-                />
-              </div>
-              {canManage && items.length > 1 && (
-                <button type="button" className="danger" disabled={busy} onClick={() => setItems((current) => current.filter((item) => item.key !== key))}>Remove question</button>
+              {group.shortcode && (
+                <div className="fq-code">
+                  <span>Show it on a page with</span>
+                  <button type="button" className="fq-chip" onClick={() => void copyShortcode(group.shortcode)} title="Copy shortcode"><code>{group.shortcode}</code><i>Copy</i></button>
+                </div>
               )}
             </div>
-          ))}
-          {canManage && items.length < questionLimit && (
-            <button type="button" disabled={busy} onClick={() => {
-              const key = nextKey.current++;
-              setItems((current) => [...current, { key, q: "", a: "" }]);
-            }}>Add question</button>
+
+            <div className="fq-bar">
+              <input type="search" value={find} onChange={(e) => setFind(e.target.value)} placeholder="Search your questions" aria-label="Search questions" />
+              <button type="button" onClick={() => setOpen(allOpen ? new Set() : new Set(items.map((x) => x.key)))}>{allOpen ? "Collapse all" : "Expand all"}</button>
+            </div>
+
+            <ol className="fq-list">
+              {items.map(({ key, q, a, format }, index) => {
+                if (needle && !(q + " " + htmlText(a, format)).toLowerCase().includes(needle)) return null;
+                const isOpen = open.has(key);
+                const bad = tried && empty({ q, a, format });
+                return (
+                  <li key={key} className={`fq-item ${isOpen ? "open" : ""} ${bad ? "bad" : ""}`}>
+                    <div className="fq-head">
+                      <button type="button" className="fq-title" aria-expanded={isOpen} onClick={() => toggle(key)}>
+                        <b className="fq-no">{index + 1}</b>
+                        <span className={q.trim() ? "" : "muted"}>{q.trim() || "New question"}</span>
+                        <svg className="fq-chev" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 8l5 5 5-5" /></svg>
+                      </button>
+                      {canManage && (
+                        <span className="fq-tools">
+                          <button type="button" aria-label="Move up" title="Move up" disabled={busy || index === 0} onClick={() => move(index, -1)}>↑</button>
+                          <button type="button" aria-label="Move down" title="Move down" disabled={busy || index === items.length - 1} onClick={() => move(index, 1)}>↓</button>
+                          <button type="button" aria-label="Duplicate question" title="Duplicate" disabled={busy || items.length >= questionLimit} onClick={() => dupQuestion(index)}>⧉</button>
+                          {items.length > 1 && <button type="button" className="rm" aria-label="Remove question" title="Remove" disabled={busy} onClick={() => setItems((cur) => cur.filter((x) => x.key !== key))}>✕</button>}
+                        </span>
+                      )}
+                    </div>
+                    {isOpen && (
+                      <div className="fq-body">
+                        <div className="field">
+                          <label htmlFor={"faq-q-" + key}>Question<span className="pf-count">{q.length}/300</span></label>
+                          <input id={"faq-q-" + key} className={bad && !q.trim() ? "fq-bad" : ""} value={q} onChange={(e) => editItem(key, { q: e.target.value })} maxLength={300} placeholder="What do customers ask?" readOnly={!canManage || busy} />
+                        </div>
+                        <div className="field" style={{ marginBottom: 0 }}>
+                          <label>Answer</label>
+                          <RichTextEditor
+                            label={"Answer " + (index + 1)}
+                            placeholder="Write the answer. You can use bold, lists and links."
+                            value={format === "html" ? a : plainTextToEditorHtml(a)}
+                            onChange={(html) => editItem(key, { a: html, format: "html" })}
+                            resetKey={String(key)}
+                            readOnly={!canManage || busy}
+                          />
+                          {bad && !htmlText(a, format).trim() && <div className="ferr"><span>Write an answer</span></div>}
+                        </div>
+                      </div>
+                    )}
+                  </li>
+                );
+              })}
+            </ol>
+            {needle && !items.some(({ q, a, format }) => (q + " " + htmlText(a, format)).toLowerCase().includes(needle)) && <p className="muted">No question matches “{find}”.</p>}
+            {canManage && items.length < questionLimit && <button type="button" className="fq-add" disabled={busy} onClick={addQuestion}><b>+</b> Add a question</button>}
+          </div>
+
+          {preview && (
+            <aside className="fq-side" aria-label="Preview">
+              <div className="fq-pv">
+                <span className="fq-pvh">Preview · how it looks on your shop</span>
+                <h3>{name.trim() || "Frequently Asked Questions"}</h3>
+                {items.filter((x) => x.q.trim()).slice(0, 8).map((x, i) => (
+                  <details key={x.key} open={i === 0}>
+                    <summary>{x.q}</summary>
+                    {htmlText(x.a, x.format).trim() ? <div className="faq-answer" dangerouslySetInnerHTML={{ __html: x.format === "html" ? x.a : escapeText(x.a) }} /> : <p className="muted">No answer yet.</p>}
+                  </details>
+                ))}
+                {!items.some((x) => x.q.trim()) && <p className="muted">Questions you add appear here.</p>}
+                {items.filter((x) => x.q.trim()).length > 8 && <p className="muted">+ {items.filter((x) => x.q.trim()).length - 8} more</p>}
+              </div>
+            </aside>
           )}
         </div>
         {canManage && (
           <div className="savebar">
             {group.id && <button type="button" className="danger" disabled={busy} onClick={onDelete}>Delete group</button>}
-            <span style={{ flex: 1 }} />
-            <button type="submit" className="primary" disabled={busy}>{busy ? "Working…" : "Save group"}</button>
+            <span style={{ flex: 1 }} className="muted">{filled} of {items.length} complete{dirty ? " · unsaved changes" : ""}</span>
+            <button type="button" disabled={busy} onClick={cancel}>Cancel</button>
+            <button type="submit" className="primary" disabled={busy}>{busy ? "Saving…" : "Save group"}</button>
           </div>
         )}
       </form>
@@ -160,6 +232,7 @@ export function FaqGroups() {
   const canManage = can("online_store.manage");
   const { data, error, reload } = useApi<Summary[]>(path);
   const [group, setGroup] = useState<Group | null>(null);
+  const [find, setFind] = useState("");
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState("");
   const [deleteTarget, setDeleteTarget] = useState<Summary | null>(null);
@@ -222,36 +295,29 @@ export function FaqGroups() {
         <h2>FAQ groups</h2>
         {canManage && <div className="headtools"><button className="primary" disabled={busy} onClick={() => { setActionError(""); setGroup(blankGroup); }}>Add FAQ group</button></div>}
       </div>
-      <div className="card">
-        <p>Paste a shortcode in its own paragraph where you want the FAQ group to appear in storefront content.</p>
-        {(error || (!deleteTarget && actionError)) && <div className="error" role="alert">{(!deleteTarget && actionError) || error}</div>}
-        {!data && !error && <p className="muted" role="status">Loading FAQ groups…</p>}
-        {data?.length === 0 && <p className="muted">No FAQ groups yet.</p>}
-        {!!data?.length && (
-          <div className="tablescroll">
-            <table className="faq-groups-table">
-              <thead><tr><th scope="col">Group</th><th scope="col">Shortcode</th><th scope="col">Actions</th></tr></thead>
-              <tbody>
-                {data.map((row) => (
-                  <tr key={row.id}>
-                    <td><strong>{row.name}</strong>{row.id === "home" && <div className="muted">Homepage FAQ</div>}</td>
-                    <td><code>{row.shortcode}</code></td>
-                    <td>
-                      <div className="actions">
-                        <button onClick={() => void copyShortcode(row.shortcode)}>Copy shortcode</button>
-                        <button disabled={busy} onClick={() => void open(row.id)}>{canManage ? "Edit" : "View"}</button>
-                        {canManage && <button disabled={busy} onClick={() => void duplicate(row.id)}>Duplicate</button>}
-                        {canManage && (
-                          <button className="danger" disabled={busy} onClick={() => askToDelete(row)}>Delete</button>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+      <p className="muted" style={{ margin: "0 0 14px" }}>Build a set of questions once, then show it anywhere: paste its shortcode on its own line in a page or post.</p>
+      {(error || (!deleteTarget && actionError)) && <div className="error" role="alert">{(!deleteTarget && actionError) || error}</div>}
+      {!data && !error && <p className="muted" role="status">Loading FAQ groups…</p>}
+      {(data?.length ?? 0) > 5 && <input className="fq-find" type="search" placeholder="Search groups" aria-label="Search FAQ groups" value={find} onChange={(e) => setFind(e.target.value)} />}
+      {data?.length === 0 && (
+        <div className="fq-empty"><div aria-hidden>❓</div><b>No FAQ groups yet</b><span>Add your first group, for example “Shipping” or “Ordering”.</span>{canManage && <button className="primary" onClick={() => { setActionError(""); setGroup(blankGroup); }}>Add FAQ group</button>}</div>
+      )}
+      <div className="fq-cards">
+        {(data ?? []).filter((r) => !find.trim() || r.name.toLowerCase().includes(find.trim().toLowerCase())).map((row) => (
+          <div className="fq-card" key={row.id}>
+            <button type="button" className="fq-card-main" disabled={busy} onClick={() => void open(row.id)} aria-label={`${canManage ? "Edit" : "View"} ${row.name}`}>
+              <span className="fq-ico" aria-hidden>?</span>
+              <b>{row.name}</b>
+              <span className="muted">{row.count != null ? `${row.count} question${row.count === 1 ? "" : "s"}` : ""}{row.id === "home" ? `${row.count != null ? " · " : ""}Shown on the home page` : ""}</span>
+            </button>
+            <button type="button" className="fq-chip" onClick={() => void copyShortcode(row.shortcode)} title="Copy shortcode"><code>{row.shortcode}</code><i>Copy</i></button>
+            <div className="fq-card-act">
+              <button disabled={busy} onClick={() => void open(row.id)}>{canManage ? "Edit" : "View"}</button>
+              {canManage && <button disabled={busy} onClick={() => void duplicate(row.id)}>Duplicate</button>}
+              {canManage && <button className="danger" disabled={busy} onClick={() => askToDelete(row)}>Delete</button>}
+            </div>
           </div>
-        )}
+        ))}
       </div>
     </>
   );
