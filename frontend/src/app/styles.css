@@ -1677,6 +1677,7 @@ a.hm-chip:hover { transform: translateY(-1px); box-shadow: 0 4px 12px rgba(0,0,0
 .toast-ic{width:20px;height:20px;border-radius:50%;display:grid;place-items:center;font-size:12px;font-weight:700;background:#2fb464;flex:none}
 .toast.error .toast-ic{background:#fff;color:#8e1f0b}.toast.info .toast-ic{background:#5c9cf5}
 .toast-msg{flex:1;line-height:1.35;overflow-wrap:anywhere}
+.toast.error .toast-msg{color:#fff}
 .toast button{box-shadow:none;background:none;border:0;color:#fff;opacity:.7;font-size:18px;padding:0 4px;height:auto;cursor:pointer}
 .toast button:hover{opacity:1}
 @keyframes toastin{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
