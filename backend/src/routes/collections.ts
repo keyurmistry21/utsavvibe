@@ -131,6 +131,20 @@ collectionsRouter.put("/:id", async (req, res) => {
   res.json(await shape(c));
 });
 
+// Add products to a manual collection without touching the ones already in it (used by the product list bulk action).
+collectionsRouter.post("/:id/add-products", async (req, res) => {
+  const d = z.object({ ids: z.array(z.string()).min(1).max(5000) }).parse(req.body);
+  const c = await prisma.collection.findUnique({ where: { id: req.params.id } });
+  if (!c) return void res.status(404).json({ error: "collection not found" });
+  if (c.kind !== "manual") throw bad("This collection is automated: its products come from its rules. Pick a manual collection.");
+  const real = (await prisma.product.findMany({ where: { id: { in: d.ids } }, select: { id: true } })).map((p) => p.id);
+  const have = new Set((await prisma.collectionProduct.findMany({ where: { collectionId: c.id }, select: { productId: true } })).map((x) => x.productId));
+  const fresh = real.filter((id) => !have.has(id));
+  const start = await prisma.collectionProduct.count({ where: { collectionId: c.id } });
+  if (fresh.length) await prisma.collectionProduct.createMany({ data: fresh.map((productId, i) => ({ collectionId: c.id, productId, position: start + i })) });
+  res.json({ added: fresh.length, already: real.length - fresh.length });
+});
+
 collectionsRouter.delete("/:id", async (req, res) => {
   await prisma.collection.deleteMany({ where: { id: req.params.id } });
   res.json({ ok: true });

@@ -12,7 +12,7 @@ type Preview = {
   products: { handle: string; title: string; status: string; variants: number; images: number; exists: boolean; samplePrice: string }[];
 };
 type Result = { handle: string; status: "created" | "skipped" | "failed"; message: string; warnings: string[] };
-const BATCH = 10;
+const BATCH = 3;
 
 export function ShopifyImport() {
   const [prev, setPrev] = useState<Preview | null>(null);
@@ -21,6 +21,9 @@ export function ShopifyImport() {
   const [busy, setBusy] = useState(false);
   const [pick, setPick] = useState<Record<string, { on: boolean; source: string }>>({});
   const [images, setImages] = useState(true);
+  const [publish, setPublish] = useState(false);
+  const [log, setLog] = useState("");
+  const showLog = async () => { try { setLog((await api<{ log: string }>("/products/import/log")).log || "(log is empty)"); } catch (e) { setLog((e as Error).message); } };
   const [results, setResults] = useState<Result[] | null>(null);
   const [done, setDone] = useState(0);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -41,19 +44,28 @@ export function ShopifyImport() {
   };
 
   const chosen = prev?.markets.filter((m) => pick[m.id]?.on) ?? [];
-  const todo = prev?.products.filter((p) => !p.exists) ?? [];
+  // with photos on, existing products are re-checked too: any that have no photos get them
+  const todo = prev?.products.filter((p) => images || !p.exists) ?? [];
 
   const run = async () => {
     if (!prev || !chosen.length) return;
     setErr(""); setBusy(true); setResults([]); setDone(0);
-    const all: Result[] = prev.products.filter((p) => p.exists).map((p) => ({ handle: p.handle, status: "skipped", message: "a product with this URL handle already exists", warnings: [] }));
-    try {
-      for (let i = 0; i < todo.length; i += BATCH) {
-        const r = await api<{ results: Result[] }>("/products/import", { method: "POST", json: { token: prev.token, handles: todo.slice(i, i + BATCH).map((p) => p.handle), markets: chosen.map((m) => ({ marketId: m.id, source: pick[m.id].source })), images } });
+    const all: Result[] = prev.products.filter((p) => p.exists && !images).map((p) => ({ handle: p.handle, status: "skipped", message: "a product with this URL handle already exists", warnings: [] }));
+    let lastErr = "";
+    for (let i = 0; i < todo.length; i += BATCH) {
+      const handles = todo.slice(i, i + BATCH).map((p) => p.handle);
+      try {
+        const r = await api<{ results: Result[] }>("/products/import", { method: "POST", json: { token: prev.token, handles, markets: chosen.map((m) => ({ marketId: m.id, source: pick[m.id].source })), images, publish } });
         all.push(...r.results);
-        setResults([...all]); setDone(Math.min(todo.length, i + BATCH));
+      } catch (e) {
+        // one failed batch must not stop the rest: record it per product and carry on
+        lastErr = (e as Error).message;
+        all.push(...handles.map((h): Result => ({ handle: h, status: "failed", message: `request failed: ${lastErr}`, warnings: [] })));
       }
-    } catch (e) { setErr(`${(e as Error).message}. Products imported so far are kept; run the import again to continue (existing ones are skipped).`); } finally { setBusy(false); }
+      setResults([...all]); setDone(Math.min(todo.length, i + BATCH));
+    }
+    if (lastErr) setErr(`Some batches failed (${lastErr}). Click "Show import log" for the exact error, then run the import again: finished products are skipped.`);
+    setBusy(false);
   };
 
   const created = results?.filter((r) => r.status === "created").length ?? 0;
@@ -65,6 +77,8 @@ export function ShopifyImport() {
       <div className="crumbbar"><Link href="/admin/products" className="link crumb"><ArrowLeft />Products</Link></div>
       <div className="pagehead"><h2>Import products from Shopify</h2></div>
       {err && <div className="error">{err}</div>}
+      <p><button type="button" className="btn" onClick={showLog}>Show import log</button> <span className="muted">(also in the API console and backend/logs/import.log)</span></p>
+      {log && <pre style={{ maxHeight: 320, overflow: "auto", fontSize: 12, background: "#111", color: "#ddd", padding: 12, borderRadius: 8, whiteSpace: "pre-wrap" }}>{log}</pre>}
 
       <div className="card">
         <h3>1. Export from Shopify</h3>
@@ -96,6 +110,7 @@ export function ShopifyImport() {
 
           <div className="card">
             <h3>3. Review</h3>
+            <label className="check"><input type="checkbox" disabled={busy} checked={publish} onChange={(e) => setPublish(e.target.checked)} />Make imported products Active (otherwise they keep their Shopify status; this file has only Draft products)</label>
             <label className="check"><input type="checkbox" disabled={busy} checked={images} onChange={(e) => setImages(e.target.checked)} />Download product images from Shopify (only Shopify’s own image servers are allowed)</label>
             <p><b>{todo.length}</b> product{todo.length === 1 ? "" : "s"} will be created{prev.products.length > todo.length ? `, ${prev.products.length - todo.length} skipped because the URL handle already exists` : ""}.{prev.skippedRows ? ` ${prev.skippedRows} row(s) without a handle were ignored.` : ""}</p>
             <div className="tablescroll" style={{ maxHeight: 280, overflow: "auto" }}>

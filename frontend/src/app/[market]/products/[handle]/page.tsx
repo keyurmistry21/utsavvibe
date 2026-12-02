@@ -82,7 +82,7 @@ export default async function ProductPage({ params, searchParams }: Props) {
       <p className="crumbs"><Link href={`/${market}`}>Shop</Link> / {p.title}</p>
       <PdpImageProvider initial={p.variants.find((v) => v.id === variant)?.imageUrl}>
       <div className="pdp pdx">
-        <Gallery images={p.images} title={p.title} />
+        <Gallery images={p.images} title={p.title} soldOut={p.variants.length > 0 && p.variants.every((v) => !v.inStock)} />
         <div className="pdx-info">
           {p.tags.filter((t) => t !== "demo").length > 0 && <div className="pdx-tags">{p.tags.filter((t) => t !== "demo").slice(0, 4).map((t) => <span key={t}>{t}</span>)}</div>}
           <h1>{p.title} <WishButton id={p.id} title={p.title} className="pdp-wish" /></h1>

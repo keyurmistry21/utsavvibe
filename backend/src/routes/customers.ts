@@ -235,7 +235,8 @@ customersRouter.get("/search", async (req, res) => {
 });
 
 customersRouter.post("/", async (req, res) => {
-  if (!has(actorPerms(req), "customers.create") && !has(actorPerms(req), "orders.manage")) throw Object.assign(new Error("You don't have permission to add customers. Ask an owner to change your role."), { status: 403 });
+  const mine = actorPerms(req);
+  if (!has(mine, "customers.create") && !(has(mine, "orders.manage") && !mine.denied.has("customers.create"))) throw Object.assign(new Error("You don't have permission to add customers. Ask an owner to change your role."), { status: 403 });
   const d = customerInput.parse(req.body);
   const email = d.email || null;
   const phone = d.phone || null;

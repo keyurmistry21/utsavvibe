@@ -84,7 +84,19 @@ const link = z.object({ label: z.string().trim().min(1, "Every link needs a labe
 // one level of sub-links: shown as a drop-down (mega menu) under the item
 const menu = z.array(link.extend({ children: z.array(link).max(20).optional() })).max(20);
 const logoUrl = z.string().refine((url) => !url || /^\/uploads\/logo-[a-f0-9-]{36}\.webp$/.test(url), "Upload a storefront logo image").default("");
+// "Sold" mark drawn over a product photo when every variant is sold out. A built-in style, or the store's own uploaded image.
+export const SOLD_STYLES = ["tag", "ribbon", "stamp", "circle", "banner", "fade", "corner", "diagonal", "topbar", "ticket", "crossout", "flag", "frame", "glass", "sticker", "starburst", "dot", "outline", "custom"] as const;
+const soldBadge = z.object({
+  style: z.enum(SOLD_STYLES).default("tag"),
+  label: z.string().trim().max(24).default("Sold out"),
+  imageUrl: logoUrl,
+  position: z.enum(["tl", "tr", "bl", "br", "c"]).default("tl"),
+  size: z.enum(["small", "medium", "large"]).default("medium"),
+  color: z.string().refine((c) => !c || /^#[0-9a-fA-F]{6}$/.test(c), "Pick a colour").default(""), // "" = the design's own colour
+  photo: z.enum(["none", "fade", "gray", "blur"]).default("none"), // what happens to the photo behind the badge
+}).default({ style: "tag", label: "Sold out", imageUrl: "", position: "tl", size: "medium", color: "", photo: "none" });
 export const prefs = z.object({
+  soldBadge,
   headerLogo: logoUrl,
   footerLogo: logoUrl,
   storeName: z.string().trim().min(1, "Enter a store name").max(60).default("UtsavVibe"),

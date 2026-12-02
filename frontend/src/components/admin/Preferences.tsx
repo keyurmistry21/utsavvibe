@@ -8,15 +8,18 @@ import { maxLen, required } from "@/lib/validators";
 import { FieldError, useValidation } from "./validation";
 import { useApi } from "./hooks";
 import { useDirty, useUnsavedGuard } from "./unsaved";
-import { MenuCard, urlErr, type Item } from "./Menus";
+import { SoldBadgeView, DEFAULT_SOLD } from "../store/SoldBadge";
+import type { SoldBadgeCfg } from "@/lib/store";
+import { Select } from "../Select";
+import { MenuCard, urlErr, type Item, type Sugg } from "./Menus";
 import { Switch } from "./Switch";
 
 type LogoSlot = keyof typeof defaultStorefrontLogos;
 const logoFields = { headerLogo: "Header logo image", footerLogo: "Footer logo image" } as const;
-const SECTIONS = [["pf-store", "Storefront"], ["pf-logos", "Logos"], ["pf-seo", "Search results"], ["pf-popup", "Pop-up"], ["pf-header", "Header menu"], ["pf-footer", "Footer menu"]] as const;
+const SECTIONS = [["pf-store", "Storefront"], ["pf-logos", "Logos"], ["pf-sold", "Sold badge"], ["pf-seo", "Search results"], ["pf-popup", "Pop-up"], ["pf-header", "Header menu"], ["pf-footer", "Footer menu"]] as const;
 const logoSlots = ["headerLogo", "footerLogo"] as const;
 
-type Prefs = { headerLogo: string; footerLogo: string; storeName: string; announcement: string; tagline: string; metaTitle: string; metaDescription: string; publicUrl: string; headerMenu: Item[]; footerMenu: Item[]; popup: { enabled: boolean; title: string; text: string } };
+type Prefs = { soldBadge: SoldBadgeCfg; headerLogo: string; footerLogo: string; storeName: string; announcement: string; tagline: string; metaTitle: string; metaDescription: string; publicUrl: string; headerMenu: Item[]; footerMenu: Item[]; popup: { enabled: boolean; title: string; text: string } };
 
 export function Preferences() {
   const { data, error } = useApi<Prefs>("/online-store/preferences");
@@ -26,7 +29,20 @@ export function Preferences() {
   const [uploading, setUploading] = useState<LogoSlot | null>(null);
   const [uploadError, setUploadError] = useState("");
   const busy = saving || uploading !== null;
-  useEffect(() => { if (data) setP(data); }, [data]);
+  useEffect(() => { if (data) setP({ ...data, soldBadge: { ...DEFAULT_SOLD, ...(data.soldBadge ?? {}) } }); }, [data]);
+  const [badgeUp, setBadgeUp] = useState(false);
+  const setBadge = (patch: Partial<SoldBadgeCfg>) => setP((c) => c && { ...c, soldBadge: { ...c.soldBadge, ...patch } });
+  const uploadBadge = async (file: File) => {
+    setUploadError(""); setMsg(null);
+    if (file.size > 5 * 1024 * 1024) { setUploadError("Choose an image that is 5 MB or smaller."); return; }
+    setBadgeUp(true);
+    try {
+      const response = await fetch("/api/admin/online-store/preferences/logos", { method: "POST", credentials: "same-origin", headers: { "content-type": "application/octet-stream" }, body: file });
+      const result = await response.json().catch(() => null);
+      if (!response.ok || typeof result?.url !== "string") throw new Error(result?.error ?? "Could not upload the image");
+      setBadge({ style: "custom", imageUrl: result.url });
+    } catch (e) { setUploadError(`Sold badge: ${(e as Error).message}`); } finally { setBadgeUp(false); }
+  };
   const menuErrors: Record<string, string> = {};
   (["header", "footer"] as const).forEach((k) => (p?.[k === "header" ? "headerMenu" : "footerMenu"] ?? []).forEach((it, i) => {
     menuErrors[`${k}-l${i}`] = it.label.trim() ? (it.label.length > 60 ? "Keep it under 60 characters" : "") : "Enter a label";
@@ -88,6 +104,15 @@ export function Preferences() {
     ...(colls ?? []).filter((x) => x.visible).map((x) => ({ label: x.title, url: `/collections/${x.handle}` })),
     ...(pages ?? []).filter((x) => x.visible).map((x) => ({ label: x.title, url: `/pages/${x.handle}` })),
   ];
+  const { data: posts } = useApi<{ handle: string; title: string; published: boolean }[]>("/blog/posts");
+  const POLICY_LINKS = [["refund", "Return and refund policy"], ["privacy", "Privacy policy"], ["terms", "Terms of service"], ["shipping", "Shipping policy"], ["contact", "Contact information"], ["legal", "Legal notice"], ["cancellation", "Purchase options cancellation policy"]];
+  const suggest: Sugg[] = [
+    { label: "Home", url: "/", group: "Shop" }, { label: "Blog", url: "/blog", group: "Blog" }, { label: "All collections", url: "/collections", group: "Collections" }, { label: "Celebration gallery", url: "/celebrations", group: "Gallery" }, { label: "Search", url: "/search", group: "Shop" }, { label: "Track your order", url: "/track-order", group: "Shop" },
+    ...(colls ?? []).map((x) => ({ label: x.title, url: `/collections/${x.handle}`, group: "Collections" })),
+    ...(pages ?? []).map((x) => ({ label: x.title, url: `/pages/${x.handle}`, group: "Pages" })),
+    ...(posts ?? []).filter((x) => x.published).map((x) => ({ label: x.title, url: `/blog/${x.handle}`, group: "Blog" })),
+    ...POLICY_LINKS.map(([k, t]) => ({ label: t, url: `/policies/${k}`, group: "Policies" })),
+  ];
   const f = (k: "storeName" | "publicUrl" | "announcement" | "tagline" | "metaTitle" | "metaDescription", label: string, hint?: string, area = false, max?: number) => p && (
     <div className="field"><label htmlFor={`pf-${k}`}>{label}{max ? <span className={`pf-count ${p[k].length > max * .9 ? "warn" : ""}`}>{p[k].length}/{max}</span> : null}</label>
       {area
@@ -116,7 +141,7 @@ export function Preferences() {
   const footLogo = p ? p.footerLogo || defaultStorefrontLogos.footerLogo : "";
   const host = p ? (p.publicUrl.trim() || "utsavvibe.com").replace(/^https?:\/\//, "").replace(/\/$/, "") : "";
   const title = p ? (p.metaTitle.trim() || p.storeName) : "";
-  const dirtyTag = (id: string) => (id === "pf-store" && p && data && (p.storeName !== data.storeName || p.tagline !== data.tagline || p.publicUrl !== data.publicUrl || p.announcement !== data.announcement)) || (id === "pf-logos" && p && data && (p.headerLogo !== data.headerLogo || p.footerLogo !== data.footerLogo)) || (id === "pf-seo" && p && data && (p.metaTitle !== data.metaTitle || p.metaDescription !== data.metaDescription)) || (id === "pf-popup" && p && data && JSON.stringify(p.popup) !== JSON.stringify(data.popup)) || (id === "pf-header" && p && data && JSON.stringify(p.headerMenu) !== JSON.stringify(data.headerMenu)) || (id === "pf-footer" && p && data && JSON.stringify(p.footerMenu) !== JSON.stringify(data.footerMenu));
+  const dirtyTag = (id: string) => (id === "pf-sold" && p && data && JSON.stringify(p.soldBadge) !== JSON.stringify(data.soldBadge)) || (id === "pf-store" && p && data && (p.storeName !== data.storeName || p.tagline !== data.tagline || p.publicUrl !== data.publicUrl || p.announcement !== data.announcement)) || (id === "pf-logos" && p && data && (p.headerLogo !== data.headerLogo || p.footerLogo !== data.footerLogo)) || (id === "pf-seo" && p && data && (p.metaTitle !== data.metaTitle || p.metaDescription !== data.metaDescription)) || (id === "pf-popup" && p && data && JSON.stringify(p.popup) !== JSON.stringify(data.popup)) || (id === "pf-header" && p && data && JSON.stringify(p.headerMenu) !== JSON.stringify(data.headerMenu)) || (id === "pf-footer" && p && data && JSON.stringify(p.footerMenu) !== JSON.stringify(data.footerMenu));
 
   return (
     <>
@@ -178,6 +203,89 @@ export function Preferences() {
               {uploadError && <div role="alert" className="error">{uploadError}</div>}
             </section>
 
+            <section id="pf-sold" className="card pf-sec">
+              <header><h3>Sold badge</h3><p>Shown on the product photo (shop cards and the product page) when every variant is sold out. The preview updates as you choose.</p></header>
+              <div className="sbp">
+                <div className="sbp-controls">
+                  <div className="sbp-group">
+                    <span className="sbp-h">Design</span>
+                    <div className="sbp-sub">Trending</div>
+                    <div className="sbp-styles" role="radiogroup" aria-label="Trending designs">
+                      {([["glass", "Frosted glass"], ["sticker", "Sticker"], ["dot", "Live dot"], ["starburst", "Starburst"], ["outline", "Minimal outline"]] as const).map(([k, name]) => (
+                        <button key={k} type="button" role="radio" aria-checked={p.soldBadge.style === k} className={p.soldBadge.style === k ? "on" : ""} onClick={() => setBadge({ style: k })}>{name}</button>
+                      ))}
+                    </div>
+                    <div className="sbp-sub">Classic</div>
+                    <div className="sbp-styles" role="radiogroup" aria-label="Classic designs">
+                      {([["tag", "Tag"], ["ribbon", "Ribbon"], ["corner", "Corner"], ["stamp", "Stamp"], ["circle", "Seal"], ["banner", "Banner"], ["topbar", "Top bar"], ["diagonal", "Diagonal band"], ["ticket", "Ticket"], ["flag", "Hanging flag"], ["crossout", "Cross out"], ["frame", "Frame"], ["fade", "Centre text"], ["custom", "My image"]] as const).map(([k, name]) => (
+                        <button key={k} type="button" role="radio" aria-checked={p.soldBadge.style === k} className={p.soldBadge.style === k ? "on" : ""} onClick={() => setBadge({ style: k })}>{name}</button>
+                      ))}
+                    </div>
+                  </div>
+                  {p.soldBadge.style !== "custom" && (
+                    <div className="sbp-group">
+                      <label className="sbp-h" htmlFor="sb-label">Text</label>
+                      <input id="sb-label" maxLength={24} value={p.soldBadge.label} placeholder="Sold out" onChange={(e) => setBadge({ label: e.target.value })} />
+                    </div>
+                  )}
+                  {p.soldBadge.style === "custom" && (
+                    <div className="sbp-group">
+                      <span className="sbp-h">Your image</span>
+                      <input id="sb-file" type="file" accept="image/png,image/webp,image/jpeg,image/gif" hidden disabled={busy || badgeUp} onChange={(e) => { const file = e.currentTarget.files?.[0]; e.currentTarget.value = ""; if (file) void uploadBadge(file); }} />
+                      <div className="sbp-up">
+                        {p.soldBadge.imageUrl && <img src={p.soldBadge.imageUrl} alt="Your badge" />}
+                        <button type="button" disabled={busy || badgeUp} onClick={() => document.getElementById("sb-file")?.click()}>{badgeUp ? "Uploading…" : p.soldBadge.imageUrl ? "Replace image" : "Upload image"}</button>
+                        {p.soldBadge.imageUrl && <button type="button" className="rm" onClick={() => setBadge({ imageUrl: "", style: "tag" })}>Remove</button>}
+                      </div>
+                      <span className="muted">A PNG with a transparent background looks best. Up to 5 MB.</span>
+                    </div>
+                  )}
+                  <div className="sbp-row">
+                    <div className="sbp-group">
+                      <span className="sbp-h">Size</span>
+                      <div className="sbp-seg" role="radiogroup" aria-label="Badge size">
+                        {([["small", "S"], ["medium", "M"], ["large", "L"]] as const).map(([k, n]) => <button key={k} type="button" role="radio" aria-checked={p.soldBadge.size === k} className={p.soldBadge.size === k ? "on" : ""} onClick={() => setBadge({ size: k })}>{n}</button>)}
+                      </div>
+                    </div>
+                    {!["banner", "stamp", "fade", "topbar", "diagonal", "crossout", "frame"].includes(p.soldBadge.style) && (
+                      <div className="sbp-group">
+                        <span className="sbp-h">Position</span>
+                        <div className="sbp-pos" role="radiogroup" aria-label="Badge position">
+                          {(["tl", "", "tr", "", "c", "", "bl", "", "br"] as const).map((k, i) => k
+                            ? <button key={i} type="button" role="radio" aria-checked={p.soldBadge.position === k} aria-label={{ tl: "Top left", tr: "Top right", c: "Centre", bl: "Bottom left", br: "Bottom right" }[k]} className={p.soldBadge.position === k ? "on" : ""} onClick={() => setBadge({ position: k })} />
+                            : <span key={i} />)}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                  {p.soldBadge.style !== "custom" && (
+                    <div className="sbp-group">
+                      <span className="sbp-h">Colour</span>
+                      <div className="sbp-colors" role="radiogroup" aria-label="Badge colour">
+                        <button type="button" role="radio" aria-checked={!p.soldBadge.color} className={`auto ${!p.soldBadge.color ? "on" : ""}`} onClick={() => setBadge({ color: "" })}>Auto</button>
+                        {["#c62828", "#1d1d1b", "#1f5f3f", "#c8962c", "#e91e63", "#1565c0", "#6a1b9a", "#ef6c00"].map((c) => <button key={c} type="button" role="radio" aria-checked={p.soldBadge.color === c} aria-label={c} className={p.soldBadge.color === c ? "on" : ""} style={{ background: c }} onClick={() => setBadge({ color: c })} />)}
+                        <input type="color" aria-label="Custom colour" value={p.soldBadge.color || "#c62828"} onChange={(e) => setBadge({ color: e.target.value })} />
+                      </div>
+                    </div>
+                  )}
+                  <div className="sbp-group">
+                    <span className="sbp-h">Photo behind the badge</span>
+                    <div className="sbp-styles" role="radiogroup" aria-label="Photo effect">
+                      {([["none", "Normal"], ["fade", "Faded"], ["gray", "Black & white"], ["blur", "Soft blur"]] as const).map(([k, n]) => <button key={k} type="button" role="radio" aria-checked={p.soldBadge.photo === k} className={p.soldBadge.photo === k ? "on" : ""} onClick={() => setBadge({ photo: k })}>{n}</button>)}
+                    </div>
+                  </div>
+                </div>
+                <div className="sbp-preview" aria-label="Preview of a sold-out product">
+                  <span className="sbp-h">Preview</span>
+                  <div className="sbp-card">
+                    <div className="sbp-img"><img src="/theme/eco-friendly-lalbaugh-cha-raja-ganesh-murti-canada.webp" alt="" /><SoldBadgeView cfg={p.soldBadge} /></div>
+                    <div className="sbp-t">Lalbaugcha Raja Ganesha</div>
+                    <div className="sbp-p">£120.00</div>
+                  </div>
+                </div>
+              </div>
+            </section>
+
             <section id="pf-seo" className="card pf-sec">
               <header><h3>Home page title and description</h3><p>What search engines show for your store's home page.</p></header>
               <div className="pf-serp" aria-label="Search result preview">
@@ -204,10 +312,10 @@ export function Preferences() {
               </div>
             </section>
 
-            <section id="pf-header"><MenuCard id="header" title="Header menu" hint="Links across the top of every storefront page. A link of / is the shop home. Add drop-down links under an item to show a menu when visitors point at it." items={p.headerMenu} onChange={(headerMenu) => setP({ ...p, headerMenu })} val={val} quick={quick} subs /></section>
+            <section id="pf-header"><MenuCard id="header" title="Header menu" hint="Links across the top of every storefront page. A link of / is the shop home. Add drop-down links under an item to show a menu when visitors point at it." items={p.headerMenu} onChange={(headerMenu) => setP({ ...p, headerMenu })} val={val} quick={quick} suggest={suggest} subs /></section>
             <section id="pf-footer">
               <div className="pf-pv foot" aria-label="Footer preview"><img src={footLogo} alt="" /><p>{p.tagline || "Your tagline"}</p><ul>{p.footerMenu.slice(0, 8).map((m, i) => <li key={i}>{m.label || "…"}</li>)}</ul></div>
-              <MenuCard id="footer" title="Footer menu" hint="Links at the bottom of every page. Good for policies and contact." items={p.footerMenu} onChange={(footerMenu) => setP({ ...p, footerMenu })} val={val} quick={quick} />
+              <MenuCard id="footer" title="Footer menu" hint="Links at the bottom of every page. Good for policies and contact." items={p.footerMenu} onChange={(footerMenu) => setP({ ...p, footerMenu })} val={val} quick={quick} suggest={suggest} />
             </section>
           </div>
 

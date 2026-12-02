@@ -269,7 +269,10 @@ export function ProductEditor({ markets, initial, onDone }: { markets: Market[];
                   })}
                 </ul>
               )}
-              {ml.length > 1 && <button type="button" className="link plan-zero" onClick={() => setVariant(vi, { locQty: { ...v.locQty, ...Object.fromEntries(ml.filter((l) => (v.locQty[l.id] ?? "").trim() === "").map((l) => [l.id, "0"])) } })}>Fill empty with 0</button>}
+              {/* every location of this market, for every variant: a product kept only for reference needs no counts */}
+              <button type="button" className="link plan-zero" onClick={() => setF((cur) => ({ ...cur, variants: cur.variants.map((x) => ml.length
+                ? { ...x, locQty: { ...x.locQty, ...Object.fromEntries(ml.filter((l) => (x.locQty[l.id] ?? "").trim() === "").map((l) => [l.id, "0"])) } }
+                : (x.stock[m.id]?.qty ?? "").trim() === "" ? { ...x, stock: { ...x.stock, [m.id]: { ...({ qty: "", sku: "", barcode: "" } as LocStock), ...x.stock[m.id], qty: "0" } } } : x) }))}>Fill empty with 0{f.variants.length > 1 ? " (all variants)" : ""}</button>
               {err && <div className="qtymx-err" role="alert">{err}</div>}
             </section>
           );

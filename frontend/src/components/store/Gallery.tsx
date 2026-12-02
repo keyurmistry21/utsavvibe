@@ -3,9 +3,10 @@
 import { useRef, useState } from "react";
 import { ProductArt } from "./ProductArt";
 import { usePdpImage } from "./PdpImage";
+import { SoldBadge } from "./SoldBadge";
 
 /** Product gallery: the photo floats on a glowing stage, tilts in 3D toward the pointer and zooms where you point. */
-export function Gallery({ images, title }: { images: { url: string; thumbUrl: string; alt: string }[]; title: string }) {
+export function Gallery({ images, title, soldOut = false }: { images: { url: string; thumbUrl: string; alt: string }[]; title: string; soldOut?: boolean }) {
   const [i, setI] = useState(0);
   const { url, set } = usePdpImage();
   const card = useRef<HTMLDivElement>(null);
@@ -42,6 +43,7 @@ export function Gallery({ images, title }: { images: { url: string; thumbUrl: st
         <div className="pdx-card" ref={card}>
           <img key={cur.url} className="pdx-img" src={cur.url} alt={cur.alt || title} width={1000} height={1000} fetchPriority="high" draggable={false} />
           <span className="pdx-glare" aria-hidden />
+          {soldOut && <SoldBadge />}
         </div>
         {images.length > 1 && (
           <>

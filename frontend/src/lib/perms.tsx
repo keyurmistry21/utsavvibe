@@ -9,11 +9,11 @@ export const PermsProvider = Ctx.Provider;
 /** `can("orders.view")`: owners can do everything, and `x.manage` includes `x.view`. The server enforces the same rules; this only hides what you can't use. */
 export function useCan() {
   const u = useContext(Ctx);
-  const can = (perm: string) => !!u && (u.owner || u.permissions.includes(perm)
+  const can = (perm: string) => !!u && (u.owner || (!u.denied?.includes(perm) && (u.permissions.includes(perm)
     || (perm.endsWith(".view") && u.permissions.includes(perm.replace(/\.view$/, ".manage")))
     || (perm === "orders.create" && u.permissions.includes("orders.manage"))
     || (perm === "customers.create" && u.permissions.includes("customers.manage"))
-    || (perm === "marketing.view" && u.permissions.includes("integrations.manage")));
+    || (perm === "marketing.view" && u.permissions.includes("integrations.manage")))));
   return { can, user: u };
 }
 

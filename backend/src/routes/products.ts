@@ -6,7 +6,7 @@ import { prisma, parseJson } from "../db.js";
 import { processImage } from "../images.js";
 import { csvCell } from "../csv.js";
 import { normalizeHandle, sanitizeDescription } from "../html.js";
-import { importProduct, keepParsed, parseShopify, takeParsed } from "../shopifyImport.js";
+import { importLog, importProduct, keepParsed, parseShopify, readImportLog, takeParsed } from "../shopifyImport.js";
 import { adjustStock, logMovement, logPriceChange, marketOfLocation, setLevels, type LevelInput } from "../stock.js";
 import { audit } from "../audit.js";
 import { requirePerm, scopeCodes } from "../auth.js";
@@ -404,6 +404,13 @@ function summarize(p: any) {
   };
 }
 
+// Every product id matching the list filters (not just the visible page), so "select all N" can act on all of them.
+productsRouter.get("/ids", async (req, res) => {
+  const q = listQuery.parse({ ...req.query, limit: 1, offset: 0 });
+  const rows = await prisma.product.findMany({ where: productWhere(q), select: { id: true }, take: 5001 });
+  res.json({ ids: rows.slice(0, 5000).map((r) => r.id), capped: rows.length > 5000 });
+});
+
 productsRouter.get("/list", async (req, res) => {
   const q = listQuery.parse(req.query);
   const where = productWhere(q);
@@ -447,7 +454,7 @@ productsRouter.get("/stats", async (req, res) => {
 });
 
 productsRouter.post("/bulk", async (req, res) => {
-  const { ids, action } = z.object({ ids: z.array(z.string()).min(1).max(200), action: z.enum(["activate", "draft", "archive", "delete"]) }).parse(req.body);
+  const { ids, action } = z.object({ ids: z.array(z.string()).min(1).max(5000), action: z.enum(["activate", "draft", "archive", "delete"]) }).parse(req.body);
   if (action === "delete") requirePerm(req, "products.delete");
   if (action !== "delete") {
     const r = await prisma.product.updateMany({ where: { id: { in: ids } }, data: { status: action === "activate" ? "active" : action === "draft" ? "draft" : "archived" } });
@@ -466,6 +473,33 @@ productsRouter.post("/bulk", async (req, res) => {
     if (r.count) { deleted++; await removeFiles(imgs.flatMap((i) => imageFiles(i.id))); }
   }
   res.json({ updated: 0, deleted, archived });
+});
+
+// Start selling many existing products in another market: prices are copied from a market you already sell in, times a rate, rounded.
+// Existing prices in the target market are never changed. A product is skipped when any of its variants has no price in the source market.
+productsRouter.post("/bulk-market", async (req, res) => {
+  const d = z.object({ ids: z.array(z.string()).min(1).max(5000), marketId: z.string(), fromMarketId: z.string(), rate: z.number().min(0.0001).max(10000) }).parse(req.body);
+  if (d.marketId === d.fromMarketId) throw Object.assign(new Error("Pick a different market to copy prices from"), { status: 400 });
+  const [to, from] = await Promise.all([prisma.market.findUnique({ where: { id: d.marketId } }), prisma.market.findUnique({ where: { id: d.fromMarketId } })]);
+  if (!to || !from) throw Object.assign(new Error("market not found"), { status: 404 });
+  const scope = scopeCodes(req);
+  if (scope && !scope.includes(to.code)) throw Object.assign(new Error("You cannot work in that market"), { status: 403 });
+  let added = 0, already = 0, skipped = 0;
+  for (let i = 0; i < d.ids.length; i += 50) {
+    const products = await prisma.product.findMany({ where: { id: { in: d.ids.slice(i, i + 50) } }, include: { markets: true, variants: { include: { prices: true } } } });
+    for (const p of products) {
+      if (p.markets.some((m) => m.marketId === d.marketId)) { already++; continue; }
+      const rows = p.variants.map((v) => ({ v, src: v.prices.find((x) => x.marketId === d.fromMarketId) }));
+      if (!rows.length || rows.some((r) => !r.src)) { skipped++; continue; }
+      await prisma.$transaction([
+        prisma.productMarket.create({ data: { productId: p.id, marketId: d.marketId } }),
+        prisma.variantPrice.createMany({ data: rows.map(({ v, src }) => ({ variantId: v.id, marketId: d.marketId, amount: Math.round(src!.amount * d.rate), compareAt: src!.compareAt ? Math.round(src!.compareAt * d.rate) : null })), skipDuplicates: true }),
+      ]);
+      added++;
+    }
+  }
+  await audit(req, "products_added_to_market", `${added} products to ${to.code} from ${from.code} x${d.rate}`);
+  res.json({ added, already, skipped });
 });
 
 // One row per variant, with a price column for every market.
@@ -519,23 +553,36 @@ productsRouter.post("/import/preview", csvBody, async (req, res) => {
 
 const parseJsonArr = (s: string) => parseJson<string[]>(s, []);
 
+productsRouter.get("/import/log", (_req, res) => { res.json({ log: readImportLog() }); });
+
 productsRouter.post("/import", async (req, res) => {
   const d = z.object({
     token: z.string().min(10).max(80),
     handles: z.array(z.string()).min(1).max(15),
     markets: z.array(z.object({ marketId: z.string(), source: z.string().max(200) })).min(1, "Choose at least one market to sell in"),
     images: z.boolean().default(true),
+    publish: z.boolean().default(false),
   }).parse(req.body);
   const parsed = takeParsed(d.token, uid(req));
+  const t0 = Date.now();
+  importLog("INFO", `batch start: ${d.handles.length} products, markets=${JSON.stringify(d.markets)}, images=${d.images}, publish=${d.publish}`);
   const real = new Set((await prisma.market.findMany({ where: { id: { in: d.markets.map((m) => m.marketId) } }, select: { id: true } })).map((m) => m.id));
   if (d.markets.some((m) => !real.has(m.marketId))) throw Object.assign(new Error("unknown market"), { status: 400 });
   for (const m of d.markets) if (m.source !== "base" && !parsed.priceColumns.includes(m.source)) throw Object.assign(new Error("unknown price column"), { status: 400 });
   const wanted = new Set(d.handles);
   const out = [];
   for (const p of parsed.products.filter((x) => wanted.has(x.handle))) {
-    try { out.push(await importProduct(p, { markets: d.markets, images: d.images })); }
-    catch (e) { out.push({ handle: p.handle, status: "failed" as const, message: (e as Error).message.slice(0, 200), warnings: [] }); }
+    const t1 = Date.now();
+    try {
+      const r = await importProduct(p, { markets: d.markets, images: d.images, publish: d.publish });
+      importLog(r.status === "failed" ? "ERROR" : "INFO", `${p.handle}: ${r.status}${r.message ? ` - ${r.message}` : ""}${r.warnings.length ? ` [warnings: ${r.warnings.join("; ")}]` : ""} (${Date.now() - t1}ms)`);
+      out.push(r);
+    } catch (e) {
+      importLog("ERROR", `${p.handle}: threw after ${Date.now() - t1}ms`, e);
+      out.push({ handle: p.handle, status: "failed" as const, message: (e as Error).message.slice(0, 300), warnings: [] });
+    }
   }
+  importLog("INFO", `batch done in ${Date.now() - t0}ms: ${out.filter((x) => x.status === "created").length} created, ${out.filter((x) => x.status === "failed").length} failed`);
   res.json({ results: out });
 });
 

@@ -87,7 +87,7 @@ export async function uploadImage(productId: string, file: File, alt = ""): Prom
 
 export const api = <T>(path: string, init?: RequestInit & { json?: unknown; toast?: string | false }) => request<T>(`/api/admin${path}`, init);
 export const auth = <T>(path: string, init?: RequestInit & { json?: unknown }) => request<T>(`/api/auth${path}`, init);
-export type AdminUser = { ownOrdersOnly?: boolean; id: string; email: string; name: string; role: string | null; owner: boolean; permissions: string[]; preferredMarket?: string | null; allowedMarkets?: string[] | null; allowedLocations?: string[] | null; twoFactor?: boolean };
+export type AdminUser = { ownOrdersOnly?: boolean; id: string; email: string; name: string; role: string | null; owner: boolean; permissions: string[]; denied?: string[]; preferredMarket?: string | null; allowedMarkets?: string[] | null; allowedLocations?: string[] | null; twoFactor?: boolean };
 
 // minor units <-> display
 export const money = (minor: number, currency: string) =>

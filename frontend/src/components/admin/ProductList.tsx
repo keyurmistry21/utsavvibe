@@ -9,6 +9,7 @@ import { Badge, TagList } from "./hooks";
 import { Select } from "../Select";
 import { useAdminMarket } from "@/lib/adminMarket";
 import { SearchField } from "./SearchField";
+import { Modal } from "./Modal";
 import { CompactListSort, ListSortHeading, type ListSort } from "./ListSort";
 
 const PAGE = 50;
@@ -88,6 +89,53 @@ export function ProductList({ onAdd, onEdit }: { onAdd: () => void; onEdit: (han
   const toggleOne = (id: string) => setSel((cur) => { const n = new Set(cur); n.has(id) ? n.delete(id) : n.add(id); return n; });
   const refresh = () => { load(); loadStats(); };
 
+  // "Select all N": every product matching the current filters, across pages
+  const [allIds, setAllIds] = useState(false);
+  useEffect(() => { setAllIds(false); }, [q, status, filter, market, page]);
+  const selectEvery = async () => {
+    try {
+      const qs = new URLSearchParams({ q, status, filter: filter === "any" ? "all" : filter, ...(market ? { market } : {}) });
+      const r = await api<{ ids: string[]; capped: boolean }>(`/products/ids?${qs}`);
+      setSel(new Set(r.ids)); setAllIds(true);
+      if (r.capped) setMsg("Selected the first 5,000 matching products.");
+    } catch (e) { setError((e as Error).message); }
+  };
+
+  // start selling the selection in another market (prices copied from one market x a rate)
+  const [mk, setMk] = useState(false);
+  const [mks, setMks] = useState<{ id: string; code: string; name: string; currency: string }[]>([]);
+  const [toM, setToM] = useState(""); const [fromM, setFromM] = useState(""); const [rate, setRate] = useState("1");
+  const [mkBusy, setMkBusy] = useState(false);
+  const openMk = async () => { setMk(true); try { setMks(await api<typeof mks>("/markets")); } catch (e) { setError((e as Error).message); } };
+  const doMk = async () => {
+    setMkBusy(true); setError(""); setMsg("");
+    try {
+      const r = await api<{ added: number; already: number; skipped: number }>("/products/bulk-market", { method: "POST", json: { ids: [...sel], marketId: toM, fromMarketId: fromM, rate: parseFloat(rate) } });
+      setMsg(`${r.added} product${r.added === 1 ? "" : "s"} now sold in ${mks.find((m) => m.id === toM)?.code}${r.already ? `, ${r.already} already were` : ""}${r.skipped ? `, ${r.skipped} skipped (no price in the source market)` : ""}. Check prices in Products → Prices by market.`);
+      setMk(false); setSel(new Set()); setAllIds(false); refresh();
+    } catch (e) { setError((e as Error).message); } finally { setMkBusy(false); }
+  };
+  const rateOk = parseFloat(rate) > 0;
+
+  // add the selection to a manual collection
+  const [addTo, setAddTo] = useState(false);
+  const [cols2, setCols2] = useState<{ id: string; title: string; kind: string }[]>([]);
+  const [colId, setColId] = useState("");
+  const [adding, setAdding] = useState(false);
+  const openAdd = async () => {
+    setAddTo(true); setColId("");
+    try { setCols2((await api<{ id: string; title: string; kind: string }[]>("/collections")).filter((c) => c.kind === "manual")); } catch (e) { setError((e as Error).message); }
+  };
+  const doAdd = async () => {
+    setAdding(true); setError(""); setMsg("");
+    try {
+      const r = await api<{ added: number; already: number }>(`/collections/${colId}/add-products`, { method: "POST", json: { ids: [...sel] } });
+      const t = cols2.find((c) => c.id === colId)?.title ?? "the collection";
+      setMsg(`${r.added} product${r.added === 1 ? "" : "s"} added to ${t}${r.already ? ` (${r.already} already in it)` : ""}.`);
+      setAddTo(false); setSel(new Set()); setAllIds(false);
+    } catch (e) { setError((e as Error).message); } finally { setAdding(false); }
+  };
+
   const bulk = async (action: "activate" | "draft" | "archive" | "delete") => {
     const n = sel.size;
     if (action === "delete" && !confirm(`Delete ${n} product${n === 1 ? "" : "s"}? Products that have been ordered are archived instead.`)) return;
@@ -165,6 +213,10 @@ export function ProductList({ onAdd, onEdit }: { onAdd: () => void; onEdit: (han
       {sel.size > 0 && (
         <div className="pl-bulk" role="toolbar" aria-label="Bulk actions">
           <label><input type="checkbox" checked={allSel} onChange={toggleAll} aria-label="Select all" /> {sel.size} selected</label>
+          {data && data.total > items.length && allSel && !allIds && <button className="link" onClick={selectEvery}>Select all {data.total} products</button>}
+          {allIds && <span className="muted">All {sel.size} matching products selected</span>}
+          {can("products.manage") && <button onClick={openAdd}>Add to collection</button>}
+          {can("products.manage") && <button onClick={openMk}>Sell in another market</button>}
           {can("products.manage") && <button onClick={() => bulk("activate")}>Set as active</button>}
           {can("products.manage") && <button onClick={() => bulk("draft")}>Set as draft</button>}
           {can("products.manage") && <button onClick={() => bulk("archive")}>Archive</button>}
@@ -235,6 +287,23 @@ export function ProductList({ onAdd, onEdit }: { onAdd: () => void; onEdit: (han
           <button aria-label="Next page" disabled={to >= data.total} onClick={() => setPage((p) => p + 1)}>›</button>
           <span className="muted">of {data.total}</span>
         </div>
+      )}
+      {mk && (
+        <Modal title="Sell in another market" onClose={() => !mkBusy && setMk(false)} footer={<span style={{ display: "flex", gap: 8, marginLeft: "auto" }}><button disabled={mkBusy} onClick={() => setMk(false)}>Cancel</button><button className="primary" disabled={!toM || !fromM || !rateOk || mkBusy} onClick={doMk}>{mkBusy ? "Working…" : `Add ${sel.size} product${sel.size === 1 ? "" : "s"}`}</button></span>}>
+          <p className="muted" style={{ marginTop: 0 }}>Creates a price in the new market for every variant: the price in the source market × the rate, rounded. Markets a product is already sold in are not changed. Stock for the new market starts at 0 until you count it.</p>
+          <div className="field"><label>Start selling in</label><Select value={toM} onChange={(e) => setToM(e.target.value)}><option value="">Choose a market</option>{mks.map((m) => <option key={m.id} value={m.id}>{m.name} ({m.currency})</option>)}</Select></div>
+          <div className="field"><label>Copy prices from</label><Select value={fromM} onChange={(e) => setFromM(e.target.value)}><option value="">Choose a market</option>{mks.filter((m) => m.id !== toM).map((m) => <option key={m.id} value={m.id}>{m.name} ({m.currency})</option>)}</Select></div>
+          <div className="field"><label htmlFor="mk-rate">Multiply by</label><input id="mk-rate" inputMode="decimal" value={rate} onChange={(e) => setRate(e.target.value)} /><span className="muted">e.g. 0.55 to turn CAD into GBP, 1 to copy the same number.</span></div>
+        </Modal>
+      )}
+      {addTo && (
+        <Modal title="Add to collection" onClose={() => !adding && setAddTo(false)} footer={<span style={{ display: "flex", gap: 8, marginLeft: "auto" }}><button disabled={adding} onClick={() => setAddTo(false)}>Cancel</button><button className="primary" disabled={!colId || adding} onClick={doAdd}>{adding ? "Adding…" : `Add ${sel.size} product${sel.size === 1 ? "" : "s"}`}</button></span>}>
+          <p className="muted" style={{ marginTop: 0 }}>Products already in the collection are left as they are. Only manual collections are listed; automated ones fill themselves from their rules.</p>
+          <Select value={colId} onChange={(e) => setColId(e.target.value)}>
+            <option value="">{cols2.length ? "Choose a collection" : "No manual collections yet"}</option>
+            {cols2.map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}
+          </Select>
+        </Modal>
       )}
     </>
   );

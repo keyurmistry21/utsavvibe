@@ -7,6 +7,7 @@ import { money } from "@/lib/api";
 import { ProductArt } from "./ProductArt";
 import { WishButton } from "./wishlistContext";
 import { QuickView } from "./QuickView";
+import { SoldBadge } from "./SoldBadge";
 
 export function ProductGrid({ market, products }: { market: string; products: StoreProduct[] }) {
   const [quick, setQuick] = useState<StoreProduct | null>(null);
@@ -21,7 +22,7 @@ export function ProductGrid({ market, products }: { market: string; products: St
               <Link href={`/${market}/products/${p.handle}`} className="pcard">
                 <div className="pimg">
                   {p.images[0] ? <img src={p.images[0].thumbUrl} alt={p.images[0].alt || p.title} width={600} height={600} loading="lazy" /> : <ProductArt title={p.title} />}
-                  {sold && <span className="tag-sold">Sold out</span>}
+                  {sold && <SoldBadge />}
                 </div>
                 <div className="pinfo">
                   <span className="ptitle">{p.title}</span>

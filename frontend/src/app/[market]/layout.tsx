@@ -9,6 +9,7 @@ import { CartProvider } from "@/components/store/cart";
 import { Header } from "@/components/store/Header";
 import { WishlistProvider } from "@/components/store/wishlistContext";
 import { SitePopup } from "@/components/store/SitePopup";
+import { SoldBadgeProvider } from "@/components/store/SoldBadge";
 import { Tracker } from "@/components/store/Tracker";
 import { ConsentBanner, CookieSettingsLink } from "@/components/store/ConsentBanner";
 
@@ -25,6 +26,7 @@ export default async function MarketLayout({ children, params }: { children: Rea
   return (
     <CartProvider market={code}>
       <WishlistProvider>
+      <SoldBadgeProvider badge={site.soldBadge}>
       <Tracker />
       <ConsentBanner />
       <div className={`store sf theme ${body.variable} ${display.variable}`}>
@@ -67,6 +69,7 @@ export default async function MarketLayout({ children, params }: { children: Rea
         </footer>
       </div>
       {site.popup?.enabled && site.popup.text && <SitePopup title={site.popup.title} text={site.popup.text} />}
+      </SoldBadgeProvider>
       </WishlistProvider>
     </CartProvider>
   );

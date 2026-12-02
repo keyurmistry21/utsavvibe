@@ -1,4 +1,6 @@
 import { randomUUID } from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
 import dns from "node:dns/promises";
 import { privateIp } from "./ssrf.js";
 import net from "node:net";
@@ -98,7 +100,13 @@ export const toMinor = (s: string): number | null => {
 
 /** Which column of the CSV supplies a market's price: "base" = Variant Price, or the exact "Price / Country" header. */
 export type PriceSource = "base" | string;
-export function variantPrice(v: ParsedVariant, source: PriceSource): { amount: number | null; compareAt: number | null } {
+export function variantPrice(v: ParsedVariant, source: PriceSource): { amount: number | null; compareAt: number | null; fallback?: boolean } {
+  const r = variantPriceRaw(v, source);
+  // Shopify fills "Price / <market>" only for markets with a manual override; blank means "use the normal Variant Price".
+  if (r.amount == null && source !== "base") { const b = variantPriceRaw(v, "base"); if (b.amount != null) return { ...b, fallback: true }; }
+  return r;
+}
+function variantPriceRaw(v: ParsedVariant, source: PriceSource): { amount: number | null; compareAt: number | null } {
   const price = source === "base" ? v.price : v.cols[source] ?? "";
   // Shopify names the matching compare-at column "Compare At Price / <market>"; without one, the plain compare-at price still applies
   const cmpKey = Object.keys(v.cols).find((k) => source !== "base" && k.toLowerCase() === source.replace(/^price /i, "compare at price ").toLowerCase());
@@ -140,26 +148,71 @@ export async function fetchImage(src: string): Promise<Buffer> {
   return buf;
 }
 
+// ---- import log ----
+// Every import step is printed to the API console and appended to backend/logs/import.log (gitignored), so a failure shows where it broke.
+const LOG_FILE = path.resolve(process.cwd(), "logs", "import.log");
+export function importLog(level: "INFO" | "WARN" | "ERROR", msg: string, err?: unknown) {
+  const detail = err ? ` | ${(err as Error)?.stack ?? String(err)}` : "";
+  const line = `${new Date().toISOString()} [shopify-import] ${level} ${msg}${detail}`;
+  (level === "ERROR" ? console.error : console.log)(line);
+  try { fs.mkdirSync(path.dirname(LOG_FILE), { recursive: true }); fs.appendFileSync(LOG_FILE, line + "\n"); } catch { /* logging must never break an import */ }
+}
+export function readImportLog(lines = 300): string {
+  try { return fs.readFileSync(LOG_FILE, "utf8").split("\n").slice(-lines).join("\n"); } catch { return ""; }
+}
+
 // ---- import one product ----
-export type ImportOptions = { markets: { marketId: string; source: PriceSource }[]; images: boolean };
+export type ImportOptions = { markets: { marketId: string; source: PriceSource }[]; images: boolean; publish?: boolean };
 export type ImportResult = { handle: string; status: "created" | "skipped" | "failed"; message: string; warnings: string[] };
+
+async function attachImages(productId: string, p: ParsedProduct, warnings: string[]) {
+  const imgs = [...p.images].sort((a, b) => a.position - b.position).filter((x, i, arr) => arr.findIndex((y) => y.src === x.src) === i).slice(0, 10);
+  let position = 0;
+  for (const im of imgs) {
+    try {
+      const out = await processImage(await fetchImage(im.src));
+      const row = await prisma.productImage.create({ data: { productId, alt: im.alt.slice(0, 190), position, width: out.width, height: out.height } });
+      try { await saveFile(`${row.id}.webp`, out.full); await saveFile(`${row.id}-thumb.webp`, out.thumb); } catch (e) { await prisma.productImage.delete({ where: { id: row.id } }); throw e; }
+      position++;
+    } catch (e) {
+      const cause = (e as any)?.cause?.code ?? (e as any)?.cause?.message;
+      warnings.push(`image ${im.position}: ${(e as Error).message}${cause ? ` (${cause})` : ""}`);
+      importLog("WARN", `${p.handle}: image ${im.position} failed (${im.src})`, e);
+    }
+  }
+}
 
 export async function importProduct(p: ParsedProduct, o: ImportOptions): Promise<ImportResult> {
   const warnings: string[] = [];
   const done = (status: ImportResult["status"], message = "") => ({ handle: p.handle, status, message, warnings });
   if (!p.title) return done("failed", "no title");
-  if (await prisma.product.findUnique({ where: { handle: p.handle }, select: { id: true } })) return done("skipped", "a product with this URL handle already exists");
+  const existing = await prisma.product.findUnique({ where: { handle: p.handle }, select: { id: true, _count: { select: { images: true } } } });
+  if (existing) {
+    // A product left without photos by an earlier run (timeout, blocked download) gets them now instead of being skipped.
+    if (o.images && existing._count.images === 0 && p.images.length) {
+      await attachImages(existing.id, p, warnings);
+      importLog("INFO", `${p.handle}: existing product had no images, tried to add ${p.images.length}`);
+      return done("skipped", "already exists; photos added because it had none");
+    }
+    return done("skipped", "a product with this URL handle already exists");
+  }
   if (!p.variants.length) return done("failed", "no variants");
 
   const usedSkus = new Set<string>();
   const taken = new Set((await prisma.variant.findMany({ where: { sku: { in: p.variants.map((v) => v.sku).filter((x): x is string => !!x) } }, select: { sku: true } })).map((v) => (v.sku ?? "").toLowerCase()));
+  // A market is used only when every variant has a price in its chosen column; others are skipped with a warning
+  // (Shopify leaves "Price / <market>" blank when the market has no override, so blanks are normal).
+  const usable = o.markets.filter((m) => p.variants.every((v) => variantPrice(v, m.source).amount != null));
+  if (!usable.length) return done("failed", "no price found in the column chosen for any market. Pick a column that has prices (e.g. Variant Price) for at least one market");
+  if (usable.length < o.markets.length) warnings.push(`not listed in ${o.markets.length - usable.length} market(s): no price in the chosen column or in Variant Price`);
+  const fb = usable.filter((m) => p.variants.some((v) => variantPrice(v, m.source).fallback));
+  if (fb.length) warnings.push(`${fb.length} market(s) used Variant Price because "${fb.map((m) => m.source).join(", ")}" was blank: check those prices`);
   const variants: any[] = [];
   for (const v of p.variants) {
     const prices = [];
-    for (const m of o.markets) {
+    for (const m of usable) {
       const x = variantPrice(v, m.source);
-      if (x.amount == null) return done("failed", `variant "${v.title}" has no price in the column chosen for one of your markets`);
-      prices.push({ marketId: m.marketId, amount: x.amount, compareAt: x.compareAt });
+      prices.push({ marketId: m.marketId, amount: x.amount!, compareAt: x.compareAt });
     }
     let sku = v.sku;
     if (sku && (taken.has(sku.toLowerCase()) || usedSkus.has(sku.toLowerCase()))) { warnings.push(`SKU ${sku} is already used, left blank`); sku = null; }
@@ -170,26 +223,13 @@ export async function importProduct(p: ParsedProduct, o: ImportOptions): Promise
   const gift = p.giftCard;
   const created = await prisma.product.create({
     data: {
-      title: p.title.slice(0, 255), handle: p.handle, description: sanitizeDescription(p.descriptionHtml), status: p.status, vendor: p.vendor.slice(0, 120), productType: p.productType.slice(0, 120),
+      title: p.title.slice(0, 255), handle: p.handle, description: sanitizeDescription(p.descriptionHtml), status: o.publish ? "active" : p.status, vendor: p.vendor.slice(0, 120), productType: p.productType.slice(0, 120),
       trackInventory: gift ? false : p.trackInventory, continueSelling: p.continueSelling, physical: gift ? false : p.physical, chargeTax: gift ? false : p.chargeTax, isGiftCard: gift,
       seoTitle: p.seoTitle.slice(0, 70), seoDescription: p.seoDescription.slice(0, 320) || null, tags: JSON.stringify(p.tags), notes: "Imported from Shopify",
-      markets: { create: o.markets.map((m) => ({ marketId: m.marketId })) },
+      markets: { create: usable.map((m) => ({ marketId: m.marketId })) },
       variants: { create: variants },
     },
   });
-  if (o.images) {
-    const imgs = [...p.images].sort((a, b) => a.position - b.position).filter((x, i, arr) => arr.findIndex((y) => y.src === x.src) === i).slice(0, 10);
-    let position = 0;
-    for (const im of imgs) {
-      try {
-        const out = await processImage(await fetchImage(im.src));
-        const row = await prisma.productImage.create({ data: { productId: created.id, alt: im.alt.slice(0, 190), position, width: out.width, height: out.height } });
-        try { await saveFile(`${row.id}.webp`, out.full); await saveFile(`${row.id}-thumb.webp`, out.thumb); } catch (e) { await prisma.productImage.delete({ where: { id: row.id } }); throw e; }
-        position++;
-      } catch (e) {
-        warnings.push(`image ${im.position}: ${(e as Error).message}`);
-      }
-    }
-  }
+  if (o.images) await attachImages(created.id, p, warnings);
   return done("created");
 }

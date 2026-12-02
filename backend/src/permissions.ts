@@ -33,18 +33,21 @@ const DEFAULT_ROLES: { name: string; description: string; permissions: string[];
   { name: "Support", description: "Look up orders and look after customers.", permissions: ["orders.view", "customers.view", "customers.create", "customers.manage", "products.view"] },
 ];
 
-type RoleLike = { name: string; isSystem: boolean; permissions: string; ownOrdersOnly?: boolean } | null | undefined;
-export type Perms = { owner: boolean; set: Set<string> };
+type RoleLike = { name: string; isSystem: boolean; permissions: string; ownOrdersOnly?: boolean; denied?: string } | null | undefined;
+/** `denied` = permissions switched to Deny for this person: they beat anything a role or a bigger permission (manage) would imply. */
+export type Perms = { owner: boolean; set: Set<string>; denied: Set<string> };
 
 export function permsOf(role: RoleLike): Perms {
-  if (!role) return { owner: false, set: new Set() };
-  if (role.isSystem && role.name === OWNER) return { owner: true, set: new Set(ALL_PERMISSIONS) };
-  return { owner: false, set: new Set(parseJson<string[]>(role.permissions, []).filter((p) => VALID.has(p))) };
+  if (!role) return { owner: false, set: new Set(), denied: new Set() };
+  if (role.isSystem && role.name === OWNER) return { owner: true, set: new Set(ALL_PERMISSIONS), denied: new Set() };
+  return { owner: false, set: new Set(parseJson<string[]>(role.permissions, []).filter((p) => VALID.has(p))), denied: new Set(parseJson<string[]>(role.denied ?? "[]", [])) };
 }
 
 /** `manage` implies `view`. */
 export function has(p: Perms, perm: string) {
-  if (p.owner || p.set.has(perm)) return true;
+  if (p.owner) return true;
+  if (p.denied.has(perm)) return false; // an explicit Deny wins over "manage implies view/create"
+  if (p.set.has(perm)) return true;
   if (perm.endsWith(".view") && p.set.has(perm.replace(/\.view$/, ".manage"))) return true;
   if (perm === "orders.create") return p.set.has("orders.manage");
   if (perm === "customers.create") return p.set.has("customers.manage");
@@ -58,7 +61,7 @@ export function withOverrides<R extends NonNullable<RoleLike>>(role: R, grants: 
   const set = new Set(parseJson<string[]>(role.permissions, []));
   for (const g of parseJson<string[]>(grants ?? "[]", [])) if (VALID.has(g)) set.add(g);
   for (const r of parseJson<string[]>(revokes ?? "[]", [])) set.delete(r);
-  return { ...role, permissions: JSON.stringify([...set]) };
+  return { ...role, permissions: JSON.stringify([...set]), denied: JSON.stringify(parseJson<string[]>(revokes ?? "[]", []).filter((x) => VALID.has(x))) };
 }
 /** Sellers (roles marked "own orders only") only see orders they created. */
 export const ownOrdersOnly = (role: RoleLike) => !!role && !permsOf(role).owner && !!role.ownOrdersOnly;
