@@ -103,21 +103,17 @@ export function OrderDetail({ id }: { id: string }) {
             <div className="card">
               <h3>Collect payment</h3>
               <p className="muted">Send the customer a Stripe payment link, or record a payment you took yourself. The draft becomes a real order once paid.</p>
-              <div className="row">
-                <div>
-                  <button className="primary" onClick={() => run(() => api(`/drafts/${id}/payment-link`, { method: "POST" }), "Payment link created. It expires in 24 hours.")}>
-                    {o.paymentLinkUrl ? "Create a new payment link" : "Create payment link"}
-                  </button>
-                </div>
-                <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+              <div className="actions" style={{ marginTop: 18 }}>
+                <button className="primary" onClick={() => run(() => api(`/drafts/${id}/payment-link`, { method: "POST" }), "Payment link created. It expires in 24 hours.")}>
+                  {o.paymentLinkUrl ? "Create a new payment link" : "Create payment link"}
+                </button>
+                <div className="actions">
                   <Select value={payMethod} onChange={(e) => setPayMethod(e.target.value)} style={{ width: 150 }}>
                     <option value="bank_transfer">Bank transfer</option><option value="cash">Cash</option><option value="other">Other</option>
                   </Select>
                   <button onClick={() => confirm("Mark as paid? This takes stock and creates the order.") && run(() => api(`/drafts/${id}/mark-paid`, { method: "POST", json: { method: payMethod, notify: notify && !!o.customer?.email } }), notify && o.customer?.email ? "Order created. Confirmation emailed." : "Order created.")}>Mark as paid</button>
                 </div>
-                <div>
-                  <button onClick={() => confirm("Create the order with payment pending? This takes stock. You can take payment later.") && run(() => api(`/drafts/${id}/create-order`, { method: "POST", json: { notify: notify && !!o.customer?.email } }), "Order created. Payment is pending.")}>Create order, payment pending</button>
-                </div>
+                <button onClick={() => confirm("Create the order with payment pending? This takes stock. You can take payment later.") && run(() => api(`/drafts/${id}/create-order`, { method: "POST", json: { notify: notify && !!o.customer?.email } }), "Order created. Payment is pending.")}>Create order, payment pending</button>
               </div>
               {!!o.customer?.email && (
                 <label className="check"><input type="checkbox" checked={notify} onChange={(e) => setNotify(e.target.checked)} />Email an order confirmation to {o.customer.email} when marked as paid</label>

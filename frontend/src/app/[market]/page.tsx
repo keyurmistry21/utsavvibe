@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
-import { getCollections, getMarkets, getProducts, getSite } from "@/lib/store";
+import { getCollections, getHomeFaq, getMarkets, getProducts, getSite } from "@/lib/store";
 import { marketAlternates, siteOrigin } from "@/lib/seo";
 import { JsonLd } from "@/components/store/JsonLd";
 import { money } from "@/lib/api";
@@ -26,7 +26,7 @@ export async function generateMetadata({ params }: { params: Promise<{ market: s
 
 export default async function MarketHome({ params }: { params: Promise<{ market: string }> }) {
   const { market } = await params;
-  const [products, markets, collections, site] = await Promise.all([getProducts(market.toUpperCase()), getMarkets(), getCollections(), getSite()]);
+  const [products, markets, collections, site, faq] = await Promise.all([getProducts(market.toUpperCase()), getMarkets(), getCollections(), getSite(), getHomeFaq()]);
   const current = markets.find((m) => m.code.toLowerCase() === market.toLowerCase());
   if (!products || !current) notFound();
   const free = current.shippingRates[0]?.freeOverAmount;
@@ -62,7 +62,7 @@ export default async function MarketHome({ params }: { params: Promise<{ market:
       <CelebrationStrip market={market} />
       <Celebrate market={market} />
       <Testimonials />
-      <Faq />
+      {faq && <Faq group={faq} />}
     </>
   );
 }

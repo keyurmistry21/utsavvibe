@@ -5,6 +5,7 @@ import { prisma, parseJson } from "../db.js";
 import { processImage } from "../images.js";
 import { imageUrls, saveFile } from "../storage.js";
 import { htmlToText, normalizeHandle, sanitizeDescription } from "../html.js";
+import { deleteFaqGroup, duplicateFaqGroup, faqId, faqInput, faqSummary, getFaqGroup, HOME_FAQ_ID, listFaqGroups, saveHomeFaq } from "../faq.js";
 
 // Admin side of the "Online store" section: content pages, navigation menus, store preferences.
 export const onlineStoreRouter = Router();
@@ -74,6 +75,41 @@ onlineStoreRouter.post("/pages/bulk", async (req, res) => {
   const d = z.object({ ids: z.array(z.string()).min(1).max(200), action: z.enum(["show", "hide", "delete"]) }).parse(req.body);
   if (d.action === "delete") await prisma.page.deleteMany({ where: { id: { in: d.ids } } });
   else await prisma.page.updateMany({ where: { id: { in: d.ids } }, data: { visible: d.action === "show" } });
+  res.json({ ok: true });
+});
+
+// FAQ groups share the Online Store permissions used for content pages.
+onlineStoreRouter.get("/sections/faq", async (_req, res) => res.json(await listFaqGroups()));
+
+onlineStoreRouter.get("/sections/faq/:id", async (req, res) => {
+  const group = await getFaqGroup(faqId.parse(req.params.id));
+  if (!group) return void res.status(404).json({ error: "FAQ group not found" });
+  res.json({ ...faqSummary(group), items: group.items });
+});
+
+onlineStoreRouter.post("/sections/faq", async (req, res) => {
+  const group = await prisma.faqGroup.create({ data: faqInput.parse(req.body) });
+  res.status(201).json({ ...faqSummary(group), items: group.items });
+});
+
+onlineStoreRouter.put("/sections/faq/:id", async (req, res) => {
+  const id = faqId.parse(req.params.id);
+  const data = faqInput.parse(req.body);
+  const saved = id === HOME_FAQ_ID
+    ? await saveHomeFaq(data)
+    : (await prisma.faqGroup.updateMany({ where: { id }, data })).count > 0;
+  if (!saved) return void res.status(404).json({ error: "FAQ group not found" });
+  res.json({ ...faqSummary({ id, name: data.name }), items: data.items });
+});
+
+onlineStoreRouter.post("/sections/faq/:id/duplicate", async (req, res) => {
+  const group = await duplicateFaqGroup(faqId.parse(req.params.id));
+  if (!group) return void res.status(404).json({ error: "FAQ group not found" });
+  res.status(201).json({ ...faqSummary(group), items: group.items });
+});
+
+onlineStoreRouter.delete("/sections/faq/:id", async (req, res) => {
+  await deleteFaqGroup(faqId.parse(req.params.id));
   res.json({ ok: true });
 });
 

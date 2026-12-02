@@ -6,6 +6,7 @@ import Stripe from "stripe";
 import { prisma, parseJson, nextOrderNumber } from "../db.js";
 import { pickShipping, priceTotals, taxRateFor } from "../money.js";
 import { htmlToText } from "../html.js";
+import { expandFaqShortcodes, getFaqGroup, HOME_FAQ_ID } from "../faq.js";
 import { taxBreakdownFor } from "../money.js";
 import { latestPosts } from "../instagram.js";
 import { sendMetaPurchase } from "../metaCapi.js";
@@ -100,11 +101,16 @@ storeRouter.get("/redirects", async (_req, res) => {
   res.json((await prisma.redirect.findMany({ select: { fromPath: true, toPath: true }, take: 5000 })).map((r) => [r.fromPath, r.toPath]));
 });
 
+storeRouter.get("/faq/home", async (_req, res) => {
+  const group = await getFaqGroup(HOME_FAQ_ID);
+  res.json(group && { name: group.name, items: group.items });
+});
+
 storeRouter.get("/policies", async (_req, res) => res.json(await publishedPolicies()));
 storeRouter.get("/policies/:key", async (req, res) => {
   const p = await publicPolicy(req.params.key);
   if (!p) return void res.status(404).json({ error: "not found" });
-  res.json(p);
+  res.json({ ...p, content: await expandFaqShortcodes(p.content) });
 });
 
 storeRouter.get("/pages", async (_req, res) => {
@@ -114,7 +120,7 @@ storeRouter.get("/pages", async (_req, res) => {
 storeRouter.get("/pages/:handle", async (req, res) => {
   const p = await prisma.page.findFirst({ where: { handle: req.params.handle, visible: true }, select: { handle: true, title: true, content: true, seoTitle: true, seoDescription: true, updatedAt: true } });
   if (!p) return void res.status(404).json({ error: "not found" });
-  res.json(p);
+  res.json({ ...p, content: await expandFaqShortcodes(p.content, p.handle === "faq" ? "section" : "inline") });
 });
 
 storeRouter.get("/collections", async (_req, res) => res.json(await publicCollections()));
@@ -123,7 +129,7 @@ storeRouter.get("/blog", async (_req, res) => res.json(await publicPosts()));
 storeRouter.get("/blog/:handle", async (req, res) => {
   const p = await publicPost(req.params.handle);
   if (!p) return void res.status(404).json({ error: "not found" });
-  res.json(p);
+  res.json({ ...p, contentHtml: await expandFaqShortcodes(p.contentHtml) });
 });
 
 const publicProduct = (
@@ -184,7 +190,8 @@ storeRouter.get("/markets/:code/collections/:handle", async (req, res) => {
   });
   const order = new Map(c.productIds.map((id, i) => [id, i]));
   products.sort((a, b) => order.get(a.id)! - order.get(b.id)!);
-  res.json({ ...c.collection, products: products.map((p) => publicProduct(p, market.currency)) });
+  const descriptionHtml = await expandFaqShortcodes(c.collection.descriptionHtml);
+  res.json({ ...c.collection, descriptionHtml, products: products.map((p) => publicProduct(p, market.currency)) });
 });
 
 storeRouter.get("/markets/:code/products/:handle", async (req, res) => {
@@ -196,7 +203,8 @@ storeRouter.get("/markets/:code/products/:handle", async (req, res) => {
       include: { images: { orderBy: { position: "asc" } }, markets: { where: { marketId: market.id } }, variants: { include: { prices: { where: { marketId: market.id } } } } },
     }));
   if (!market || !product) return void res.status(404).json({ error: "not found" });
-  res.json(publicProduct(product, market.currency));
+  const descriptionHtml = await expandFaqShortcodes(product.description);
+  res.json({ ...publicProduct(product, market.currency), descriptionHtml });
 });
 
 const cartInput = z.object({

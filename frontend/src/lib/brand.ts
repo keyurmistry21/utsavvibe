@@ -62,17 +62,3 @@ export const testimonials = {
     { quote: "The decorations transformed our home completely. The torans and diya holders made our festival celebration feel just like back home in India. Great quality and fast service.", author: "Nitin Patel" },
   ],
 };
-
-export const faq = {
-  title: ["Frequently", "Asked Questions"],
-  text: "Everything you need to know about ordering from Utsav Vibe",
-  items: [
-    { q: "Where is your pickup location?", a: "Pickup is available at 1985 Kipling Ave Etobicoke, Ontario M9W 4J4 (appointment only). You can book a time to view and pick up your order during the season." },
-    { q: "Do you deliver to other cities in Ontario (or outside Ontario)?", a: "We primarily offer pickup in Etobicoke. For 50+ item bulk orders we can arrange delivery across Canada. Contact us to confirm." },
-    { q: "What sizes do you offer for Ganesh idols (murtis)?", a: "We offer 10”, 12”, 15”, 18” & 24” sizes. Designs and availability vary by size." },
-    { q: "Do you provide shipping?", a: "Shipping depends on your market and order size. Rates and free-shipping thresholds are shown in your cart before you pay." },
-    { q: "When should I place my pre-booking?", a: "As early as possible. Most designs are single pieces and sell out before Ganesh Chaturthi." },
-    { q: "What materials are your Ganesh idols made from?", a: "Eco-friendly clay with biodegradable finishing, made for a respectful visarjan at home." },
-    { q: "Can I see the idols before purchasing?", a: "Yes. Visit us at a pickup location by appointment to view the idols in person." },
-  ],
-};

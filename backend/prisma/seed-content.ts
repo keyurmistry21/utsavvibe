@@ -1,7 +1,9 @@
 import { PrismaClient } from "@prisma/client";
+import { DomUtils, ElementType, parseDocument } from "htmlparser2";
+import { faqInput, faqSummary } from "../src/faq.js";
 
 // Pages, collections, menus and the pop-up that match the live utsavvibe.com site. Safe to run again: it only adds what is missing,
-// and only sets the menus when they are still the defaults.
+// and only sets the menus when they are still the defaults. It converts the original FAQ page to a shortcode once.
 // usage: npm -w backend run seed:content
 const prisma = new PrismaClient();
 
@@ -133,8 +135,46 @@ const footerMenu = [
 ];
 const popup = { enabled: true, title: "🙏 Happy Ganesh Chaturthi! 🙏", text: "May Lord Ganesha bless you and your family with happiness, peace, prosperity, and success.\n\nThank you for celebrating this beautiful festival with Utsav Vibe and for your incredible love and support. ❤️\n\nWishing you a joyful and blessed Ganesh Chaturthi!\n\nTeam Utsav Vibe" };
 
+async function seedFaqPage() {
+  const source = pages.find((page) => page.handle === "faq");
+  if (!source) throw new Error("Missing FAQ page seed content");
+
+  const nodes = parseDocument(source.content, { withStartIndices: true, withEndIndices: true }).children;
+  const questions = nodes.flatMap((node) =>
+    node.type === ElementType.Tag && node.name === "h3" && node.startIndex !== null && node.endIndex !== null
+      ? [{ q: DomUtils.innerText(node).trim(), start: node.startIndex, end: node.endIndex + 1 }]
+      : [],
+  );
+  const items = questions.map(({ q, end }, index) => ({
+    q,
+    a: source.content.slice(end, questions[index + 1]?.start).trim(),
+    format: "html" as const,
+  }));
+  const input = faqInput.parse({ name: "Frequently Asked Questions faq page section", items });
+
+  const result = await prisma.$transaction(async (tx) => {
+    const page = await tx.page.findUnique({ where: { handle: source.handle } });
+    // Only convert our original FAQ content. Leave pages already edited or linked to a group alone.
+    const normalize = (content: string) => content.replace(/\r\n/g, "\n").trim();
+    if (page && normalize(page.content) !== normalize(source.content)) return null;
+
+    const group = await tx.faqGroup.findFirst({ where: { name: input.name }, orderBy: { id: "asc" } })
+      ?? await tx.faqGroup.create({ data: input });
+    const { shortcode } = faqSummary(group);
+    const content = "<p>" + shortcode + "</p>";
+    if (page) await tx.page.update({ where: { id: page.id }, data: { content } });
+    else await tx.page.create({ data: { ...source, content } });
+    return { shortcode, count: input.items.length };
+  }, { isolationLevel: "Serializable" });
+
+  if (result) console.log("FAQ page group", result.shortcode, "(" + result.count + " questions)");
+}
+
 async function main() {
+  await seedFaqPage();
+  if (process.argv.includes("--faq-only")) return;
   for (const p of pages) {
+    if (p.handle === "faq") continue;
     if (!(await prisma.page.findUnique({ where: { handle: p.handle } }))) { await prisma.page.create({ data: p }); console.log("page", p.handle); }
   }
   for (const c of collections) {

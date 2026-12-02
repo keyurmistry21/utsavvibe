@@ -190,6 +190,10 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
                 <Sub open={!inSettings && path.startsWith("/admin/online-store")}>
                   <Link href="/admin/online-store/pages" className={path.startsWith("/admin/online-store/pages") ? "active" : ""}>Pages</Link>
                   <Link href="/admin/online-store/blog" className={path.startsWith("/admin/online-store/blog") ? "active" : ""}>Blog posts</Link>
+                  <details className="sections-menu" open={path.startsWith("/admin/online-store/sections")}>
+                    <summary>Sections</summary>
+                    <Link href="/admin/online-store/sections/faq" className={path.startsWith("/admin/online-store/sections/faq") ? "active" : ""}>FAQ</Link>
+                  </details>
                   <Link href="/admin/online-store/gallery" className={path.startsWith("/admin/online-store/gallery") ? "active" : ""}>Celebration gallery</Link>
                   <Link href="/admin/online-store/files" className={path.startsWith("/admin/online-store/files") ? "active" : ""}>Files</Link>
                   <Link href="/admin/online-store/redirects" className={path.startsWith("/admin/online-store/redirects") ? "active" : ""}>Redirects</Link>
