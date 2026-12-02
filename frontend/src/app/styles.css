@@ -444,6 +444,9 @@ body:has(.sf) { background: #fff9f1; }
 .admin .side .sub a { padding: 5px 10px; border-radius: 8px; color: #b5b5b5; text-decoration: none; font-size: 13px; }
 .admin .side .sub a:hover { background: #222; color: #fff; }
 .admin .side .sub a.active { color: #fff; background: #2a2a2a; }
+.admin .side .sections-menu summary { cursor: pointer; padding: 5px 10px; border-radius: 8px; color: var(--sb-mute, #b5b5b5); font-size: 13px; font-weight: 500; }
+.admin .side .sections-menu summary:hover { background: rgba(255,255,255,.07); color: #fff; }
+.admin .side .sections-menu a { display: block; margin-left: 16px; }
 
 /* create order: shopify-style layout */
 .admin .crumbbar { margin: -8px 0 8px; }
@@ -725,6 +728,11 @@ body:has(.sf) { background: #fff9f1; }
 .admin .filterchips button { height: 30px; padding: 0 12px; border-radius: 999px; box-shadow: inset 0 0 0 1px var(--border); background: #fff; color: var(--muted); font-size: 13px; }
 .admin .filterchips button.on { background: #303030; color: #fff; box-shadow: none; }
 .admin .tablescroll { overflow-x: auto; margin-top: 8px; }
+.admin table.faq-groups-table:has(thead) { min-width: 0; overflow-wrap: anywhere; }
+@media (max-width: 700px) {
+  .admin .faq-groups-table :is(th, td) { padding-inline: 6px; }
+  .admin .faq-groups-table .actions { gap: 8px; }
+}
 .admin table.custtable { min-width: 640px; }
 .admin table.custtable th, .admin table.custtable td { white-space: nowrap; padding: 11px 14px; }
 .admin table.custtable th.r, .admin table.custtable td.r { text-align: right; }
@@ -841,7 +849,7 @@ body:has(.sf) { background: #fff9f1; }
 /* storefront rich description */
 .sf .desc { color: #5b4636; line-height: 1.65; margin: 18px 0; }
 .sf .desc p { margin: 0 0 12px; } .sf .desc ul, .sf .desc ol { padding-left: 22px; margin: 0 0 12px; }
-.sf .desc h2 { font-family: Georgia, serif; font-size: 20px; color: var(--ink); margin: 18px 0 8px; } .sf .desc h3 { font-size: 16px; color: var(--ink); margin: 14px 0 6px; }
+.sf .desc h2:where(:not(.th-title)) { font-family: Georgia, serif; font-size: 20px; color: var(--ink); margin: 18px 0 8px; } .sf .desc h3 { font-size: 16px; color: var(--ink); margin: 14px 0 6px; }
 .sf .desc a { color: var(--accent); text-decoration: underline; }
 
 

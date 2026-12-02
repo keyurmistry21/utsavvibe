@@ -312,6 +312,13 @@ model Page {
   updatedAt      DateTime @updatedAt
 }
 
+// Named FAQ groups are referenced by their permanent IDs in storefront content.
+model FaqGroup {
+  id    String @id @default(cuid())
+  name  String
+  items Json
+}
+
 model Setting {
   key   String @id
   value String @db.Text

@@ -45,6 +45,9 @@ const defaultSite: Site = { headerLogo: "", footerLogo: "", storeName: "UtsavVib
 export const getSite = async (): Promise<Site> => {
   try { return { ...defaultSite, ...((await get<Site>("/site")) ?? {}) }; } catch { return defaultSite; }
 };
+export type FaqItem = { q: string; a: string; format?: "html" };
+export type HomeFaq = { items: FaqItem[] };
+export const getHomeFaq = () => get<HomeFaq>("/faq/home", true);
 export type CmsPage = { handle: string; title: string; content: string; seoTitle: string; seoDescription: string };
 export const getPage = (handle: string) => get<CmsPage>(`/pages/${encodeURIComponent(handle)}`, true) // not cached: Next keeps a stale 200 forever when the page later becomes a 404 (hidden/deleted);
 /** "/pages/about" is relative to the market being browsed; full links are left alone. */

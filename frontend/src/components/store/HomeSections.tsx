@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { brand, celebrate, faq, family, heroSlides, prebook, showcases, testimonials, why } from "@/lib/brand";
+import { brand, celebrate, family, heroSlides, prebook, showcases, testimonials, why } from "@/lib/brand";
+import type { HomeFaq } from "@/lib/store";
 import { HeroSlider } from "./HeroSlider";
 
 const Heading = ({ parts, accent = 0, tag: Tag = "h2" }: { parts: string[]; accent?: number; tag?: "h1" | "h2" }) => (
@@ -131,17 +132,19 @@ export function Testimonials() {
   );
 }
 
-export function Faq() {
+export function Faq({ group }: { group: HomeFaq }) {
   return (
     <section className="th-faq">
       <div className="th-faq-in">
-        <h2 className="th-title"><span className="acc">{faq.title[0]} </span><span>{faq.title[1]}</span></h2>
-        <p className="th-lead left">{faq.text}</p>
+        <h2 className="th-title"><span className="acc">Frequently </span><span>Asked Questions</span></h2>
+        <p className="th-lead left">Everything you need to know about ordering from Utsav Vibe</p>
         <div className="th-faq-list">
-          {faq.items.map((f, i) => (
-            <details key={f.q} className="th-bevel" open={i === 0}>
+          {group.items.map((f, i) => (
+            <details key={i} className="th-bevel" name="homepage-faq" open={i === 0}>
               <summary>{f.q}</summary>
-              <p>{f.a}</p>
+              {f.format === "html"
+                ? <div className="faq-answer" dangerouslySetInnerHTML={{ __html: f.a }} />
+                : <p style={{ whiteSpace: "pre-line" }}>{f.a}</p>}
             </details>
           ))}
         </div>

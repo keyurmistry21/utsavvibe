@@ -61,6 +61,7 @@ export const actions = [
   { label: "Blog posts", href: "/admin/online-store/blog" },
   { label: "Add blog post", href: "/admin/online-store/blog?new=1" },
   { label: "Add page", href: "/admin/online-store/pages?new=1" },
+  { label: "FAQ groups and shortcodes", href: "/admin/online-store/sections/faq" },
   { label: "Online store preferences (menus, home page SEO)", href: "/admin/online-store/preferences" },
   { label: "Add market", href: "/admin/markets?new=1" },
   { label: "Open orders to fulfil", href: "/admin/orders?status=open" },

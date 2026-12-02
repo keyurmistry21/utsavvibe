@@ -139,11 +139,27 @@ body:has(.sf.theme) { background: #fff; }
 .th-faq-list { display: grid; gap: 14px; margin-top: 18px; }
 .th-faq-list details { background: #fff; padding: 18px 22px; border: 1.5px solid transparent; }
 .th-faq-list details[open] { background: #fff2e6; border-color: var(--accent); }
+@media (prefers-reduced-motion: no-preference) {
+  .th-faq .th-faq-list > details { transition: background-color 250ms ease, border-color 250ms ease; }
+  @supports (interpolate-size: allow-keywords) and selector(details::details-content) {
+    .th-faq .th-faq-list > details::details-content {
+      interpolate-size: allow-keywords;
+      contain: layout;
+      overflow: clip;
+      transition: block-size 250ms ease, content-visibility 250ms ease allow-discrete;
+    }
+    .th-faq .th-faq-list > details:not([open])::details-content { block-size: 0; }
+  }
+}
 .th-faq-list summary { cursor: pointer; font-weight: 600; font-size: 17px; list-style: none; display: flex; justify-content: space-between; gap: 16px; }
 .th-faq-list summary::-webkit-details-marker { display: none; }
 .th-faq-list summary::after { content: "+"; color: var(--accent); font-size: 22px; line-height: 1; }
 .th-faq-list details[open] summary::after { content: "–"; }
 .th-faq-list p { margin: 12px 0 0; color: #333; line-height: 1.65; }
+.faq-embed { margin: 24px 0; overflow-wrap: anywhere; }
+.th-faq-list .faq-answer { margin-top: 12px; color: #333; line-height: 1.65; overflow-wrap: anywhere; }
+.th-faq-list .faq-answer :where(ul, ol) { padding-inline-start: 24px; }
+.th-faq-list .faq-answer img { max-width: 100%; height: auto; }
 
 /* footer */
 .sf.theme .sf-foot { background: var(--accent); color: #fff; max-width: none; border: 0; padding: 56px 28px 28px; display: block; position: relative; }
