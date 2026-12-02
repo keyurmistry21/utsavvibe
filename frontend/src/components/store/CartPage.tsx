@@ -88,6 +88,13 @@ export function CartPage({ market, country, regions }: { market: string; country
       .catch((e) => { if (discCode && /discount|code/i.test(e.message)) { setDiscCode(""); setDiscErr(e.message); return; } setErr(e.message); if (giftCode) { setGiftCode(""); setGiftErr(e.message); } });
   }, [lines, market, region, giftCode, discCode, recheck]);
 
+  // someone else may buy the last one while this cart is open: re-check every 30 s and when the tab is shown again
+  useEffect(() => {
+    const t = setInterval(() => { if (document.visibilityState === "visible") setRecheck((n) => n + 1); }, 30_000);
+    const vis = () => { if (document.visibilityState === "visible") setRecheck((n) => n + 1); };
+    document.addEventListener("visibilitychange", vis);
+    return () => { clearInterval(t); document.removeEventListener("visibilitychange", vis); };
+  }, []);
   // Stock is re-read from the server every time the cart opens or changes; checkout stays off while any line can't be fulfilled.
   const issues = (quote?.stock ?? []).filter((x) => !x.ok);
   const fixCart = () => { for (const x of issues) setQty(x.variantId, x.available ?? 0); };
@@ -185,7 +192,7 @@ export function CartPage({ market, country, regions }: { market: string; country
                   <div className="cp-info">
                     <b>{l.title}</b>
                     {q && quote && <span className="cp-unit">{money(q.unitPrice, quote.currency)} each</span>}
-                    {st && !st.ok && <div className="cp-warn" role="alert">{st.available ? `Only ${st.available} available` : "Out of stock"}</div>}
+                    {st && !st.ok && <div className="cp-warn" role="alert">{st.available ? `Only ${st.available} available` : "Sold out. Remove it to continue."}</div>}
                     <button type="button" className="cp-remove" onClick={() => setQty(l.variantId, 0)}>Remove</button>
                   </div>
                   <div className="cp-stepper" role="group" aria-label={`Quantity of ${l.title}`}>
@@ -219,7 +226,7 @@ export function CartPage({ market, country, regions }: { market: string; country
           </div>
         )}
         <label className="consent"><input type="checkbox" checked={marketing} onChange={(e) => setMarketing(e.target.checked)} /> Email me a reminder if I don't finish checking out. Unsubscribe any time.</label>
-        {issues.length > 0 && <div className="error" role="alert">Some items in your cart aren't available in the quantity you chose. <button className="link" type="button" onClick={fixCart}>Update my cart</button></div>}
+        {issues.length > 0 && <div className="error" role="alert">{issues.some((x) => !x.available) ? `Sold out: ${issues.filter((x) => !x.available).map((x) => x.title).join(", ")}. ` : ""}{issues.some((x) => x.available) ? "Some items are not available in the quantity you chose. " : ""}<button className="link" type="button" onClick={fixCart}>{issues.some((x) => !x.available) ? "Remove sold-out items" : "Update my cart"}</button></div>}
         {err && <div className="error">{err}</div>}
       </div>
         </div>
@@ -276,7 +283,7 @@ export function CartPage({ market, country, regions }: { market: string; country
             </>
           )}
         </div>
-        {issues.length > 0 && <div className="error" role="alert">Some items in your cart aren't available in the quantity you chose. <button className="link" type="button" onClick={fixCart}>Update my cart</button></div>}
+        {issues.length > 0 && <div className="error" role="alert">{issues.some((x) => !x.available) ? `Sold out: ${issues.filter((x) => !x.available).map((x) => x.title).join(", ")}. ` : ""}{issues.some((x) => x.available) ? "Some items are not available in the quantity you chose. " : ""}<button className="link" type="button" onClick={fixCart}>{issues.some((x) => !x.available) ? "Remove sold-out items" : "Update my cart"}</button></div>}
         {err && <div className="error">{err}</div>}
         {quote && quote.amountDue > 0 && (
           <div className="cp-methods" role="radiogroup" aria-label="Payment method">

@@ -214,7 +214,7 @@ const cartInput = z.object({
 // 409 with a customer-friendly message for the first cart line that can't be fulfilled.
 function stockProblem(stock: { title: string; available: number | null; ok: boolean }[]) {
   const s = stock.find((x) => !x.ok);
-  if (s) throw bad(s.available ? `Only ${s.available} of ${s.title} available. Update your cart.` : `${s.title} is out of stock. Remove it from your cart.`, 409);
+  if (s) throw bad(s.available ? `Only ${s.available} of ${s.title} available. Update your cart.` : `${s.title} is sold out. Remove it from your cart.`, 409);
 }
 
 // Server-side pricing: never trust client prices.
@@ -333,7 +333,7 @@ storeRouter.post("/checkout", async (req, res) => {
       const v = await tx.variant.findUnique({ where: { id: l.variantId }, include: { product: { select: { trackInventory: true, continueSelling: true, title: true } } } });
       if (!v) throw bad("item no longer available", 409);
       const free = (await onHand(tx, v.id, q.market.id)) - (await reservedUnits(tx, v.id, q.market.id));
-      if (!canSell(v.product, free, l.quantity)) throw bad(free > 0 ? `Only ${free} of ${l.title} available right now. Update your cart.` : `${l.title} is out of stock. Remove it from your cart.`, 409);
+      if (!canSell(v.product, free, l.quantity)) throw bad(free > 0 ? `Only ${free} of ${l.title} available right now. Update your cart.` : `${l.title} is sold out. Remove it from your cart.`, 409);
     }
     const customer = await tx.customer.upsert({
       where: { email: d.email },

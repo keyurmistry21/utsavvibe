@@ -18,6 +18,7 @@ export function AddToCart({ product, market, highlight }: { product: StoreProduc
   const [sel, setSel] = useState(start?.id);
   const [qty, setQty] = useState(1);
   const [done, setDone] = useState(false);
+  const [gone, setGone] = useState<Record<string, number | null>>({}); // live check: variants found sold out (or short) since the page loaded
   const btn = useRef<HTMLButtonElement>(null);
   const v = product.variants.find((x) => x.id === sel) ?? start;
 
@@ -30,10 +31,30 @@ export function AddToCart({ product, market, highlight }: { product: StoreProduc
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [shownUrl]);
   useEffect(() => { if (!done) return; const t = setTimeout(() => setDone(false), 2600); return () => clearTimeout(t); }, [done]);
+  // the page can be a few seconds old: ask the server for the live stock now, then every 30 s while the tab is open
+  const vid = v?.id;
+  useEffect(() => {
+    if (!vid) return;
+    let live = true;
+    const check = async () => {
+      if (document.visibilityState !== "visible") return;
+      try {
+        const r = await fetch("/api/store/quote", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ marketCode: market.toUpperCase(), items: [{ variantId: vid, quantity: 1 }] }) });
+        if (!r.ok || !live) return;
+        const d = (await r.json()) as { stock?: { variantId: string; ok: boolean; available: number | null }[] };
+        const st = d.stock?.[0];
+        if (st && live) setGone((g) => ({ ...g, [vid]: st.ok ? -1 : st.available ?? 0 }));
+      } catch { /* offline: keep what the page says */ }
+    };
+    void check();
+    const t = setInterval(check, 30_000);
+    return () => { live = false; clearInterval(t); };
+  }, [vid, market]);
   if (!v) return null;
+  const liveOut = gone[v.id] === 0; // bought by someone else since this page was loaded
 
   const max = v.stockLeft != null ? Math.max(1, v.stockLeft) : 99;
-  const can = v.inStock && v.price != null;
+  const can = v.inStock && !liveOut && v.price != null;
   const pick = (id: string) => { const n = product.variants.find((x) => x.id === id); if (!n) return; setSel(id); setQty(1); setDone(false); if (n.imageUrl) showImage(n.imageUrl); };
 
   // a small orange dot flies from the button to the cart icon in the header
@@ -51,20 +72,28 @@ export function AddToCart({ product, market, highlight }: { product: StoreProduc
     };
   };
 
-  const addIt = () => {
+  const addIt = async () => {
     if (!can) return;
+    // last look at the live stock before it goes in the cart
+    try {
+      const r = await fetch("/api/store/quote", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ marketCode: market.toUpperCase(), items: [{ variantId: v.id, quantity: qty }] }) });
+      if (r.ok) {
+        const st = ((await r.json()) as { stock?: { ok: boolean; available: number | null }[] }).stock?.[0];
+        if (st && !st.ok) { setGone((g) => ({ ...g, [v.id]: st.available ?? 0 })); if (st.available) setQty(st.available); return; }
+      }
+    } catch { /* offline: add anyway, the cart and checkout check again */ }
     add({ variantId: v.id, title: v.title === "Default" ? product.title : `${product.title} — ${v.title}`, image: v.imageUrl ?? product.images[0]?.thumbUrl }, qty);
     track("add_to_cart", { data: { currency: product.currency, value: ((v.price ?? 0) * qty) / 100, items: [{ item_id: v.id, item_name: product.title, price: (v.price ?? 0) / 100, quantity: qty }] } });
     setDone(true);
     fly();
   };
-  const label = !v.inStock ? "Sold out" : done ? "Added to cart ✓" : v.price != null ? `Add to cart · ${money(v.price * qty, product.currency)}` : "Unavailable";
+  const label = !v.inStock || liveOut ? "Sold out" : done ? "Added to cart ✓" : v.price != null ? `Add to cart · ${money(v.price * qty, product.currency)}` : "Unavailable";
 
   return (
     <div className="pdx-buy">
       <div className="pdx-pricebar">
         <b key={v.id + qty} className="pdx-price">{v.price != null ? money(v.price, product.currency) : "—"}</b>
-        {v.inStock
+        {v.inStock && !liveOut
           ? <span className={`pdx-stock ${v.stockLeft != null && v.stockLeft <= 5 ? "low" : ""}`}><i />{v.stockLeft != null && v.stockLeft <= 5 ? `Only ${v.stockLeft} left` : "In stock"}</span>
           : <span className="pdx-stock out"><i />Sold out</span>}
       </div>
@@ -94,7 +123,7 @@ export function AddToCart({ product, market, highlight }: { product: StoreProduc
       {/* phones: the button follows you down the page */}
       <div className="pdx-sticky" aria-hidden={!can}>
         <div><small>{multi ? v.title : product.title}</small><b>{v.price != null ? money(v.price * qty, product.currency) : ""}</b></div>
-        <button className={`pdx-add ${done ? "done" : ""}`} disabled={!can} onClick={addIt}><span>{!v.inStock ? "Sold out" : done ? "Added ✓" : "Add to cart"}</span></button>
+        <button className={`pdx-add ${done ? "done" : ""}`} disabled={!can} onClick={addIt}><span>{!v.inStock || liveOut ? "Sold out" : done ? "Added ✓" : "Add to cart"}</span></button>
       </div>
     </div>
   );
