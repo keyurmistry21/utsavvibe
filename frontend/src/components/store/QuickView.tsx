@@ -7,15 +7,22 @@ import type { StoreProduct } from "@/lib/store";
 import { useCart } from "./cart";
 import { WishButton } from "./wishlistContext";
 import { track } from "@/lib/track";
+import { liveStock } from "@/lib/liveStock";
 
 // Pick a variant and add to cart without leaving the list.
 export function QuickView({ product: p, market, onClose }: { product: StoreProduct; market: string; onClose: () => void }) {
-  const { add } = useCart();
+  const { add, lines } = useCart();
+  const [live, setLive] = useState<Record<string, number | null>>({}); // live stock per variant (null = unlimited)
+  const [note, setNote] = useState("");
   const first = p.variants.find((v) => v.inStock) ?? p.variants[0];
   const [vid, setVid] = useState(first?.id ?? "");
   const [added, setAdded] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const v = p.variants.find((x) => x.id === vid) ?? first;
+  const inCart = lines.find((l) => l.variantId === v?.id)?.quantity ?? 0;
+  const cap = v ? (v.id in live ? live[v.id] : v.stockLeft ?? null) : null;
+  const full = cap != null && cap > 0 && inCart >= cap; // everything left is already in the cart
+  const gone = !v?.inStock || cap === 0;
   const img = v?.imageUrl ?? p.images[0]?.url;
 
   useEffect(() => {
@@ -42,12 +49,16 @@ export function QuickView({ product: p, market, onClose }: { product: StoreProdu
             </div>
           )}
           <div className="qv-actions">
-            <button type="button" className="primary" disabled={!v?.inStock || v.price == null} onClick={() => {
+            <button type="button" className="primary" disabled={gone || full || v?.price == null} onClick={async () => {
               if (!v) return;
+              setNote("");
+              const st = await liveStock(market, v.id, inCart + 1); // last look at the live stock
+              if (st) { setLive((m) => ({ ...m, [v.id]: st.available })); if (!st.ok) { setNote(st.available ? `Only ${st.available} left, and ${inCart} already in your cart.` : "Sorry, this was just sold out."); return; } }
               add({ variantId: v.id, title: v.title === "Default" ? p.title : `${p.title} — ${v.title}`, image: v.imageUrl ?? p.images[0]?.thumbUrl });
               setAdded(true);
               track("add_to_cart", { data: { currency: p.currency, value: (v.price ?? 0) / 100, items: [{ item_id: v.id, item_name: p.title, price: (v.price ?? 0) / 100, quantity: 1 }] } });
-            }}>{v?.inStock ? (added ? "Added ✓" : "Add to cart") : "Sold out"}</button>
+            }}>{gone ? "Sold out" : full ? "All in your cart" : added ? "Added ✓" : "Add to cart"}</button>
+            {note && <span className="error" role="alert">{note}</span>}
             <WishButton id={p.id} title={p.title} />
             {added && <Link href={`/${market}/cart`} className="qv-link">View cart</Link>}
           </div>

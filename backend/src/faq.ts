@@ -88,11 +88,11 @@ export async function duplicateFaqGroup(id: string) {
 }
 
 export async function listFaqGroups() {
-  const rows = await prisma.faqGroup.findMany({ select: { id: true, name: true }, orderBy: [{ name: "asc" }, { id: "asc" }] });
+  const rows = await prisma.faqGroup.findMany({ select: { id: true, name: true, items: true }, orderBy: [{ name: "asc" }, { id: "asc" }] });
   return [
     rows.find((row) => row.id === HOME_FAQ_ID) ?? homeFaq,
     ...rows.filter((row) => row.id !== HOME_FAQ_ID),
-  ].filter((row) => row.name !== deletedHomeFaq.name).map(faqSummary);
+  ].filter((row) => row.name !== deletedHomeFaq.name).map((row) => ({ ...faqSummary(row), count: Array.isArray(row.items) ? row.items.length : 0 }));
 }
 
 const shortcode = /^\[faq:(home|c[a-z0-9]{24})\]$/;

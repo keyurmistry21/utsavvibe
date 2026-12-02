@@ -11,14 +11,14 @@ import { usePdpImage } from "./PdpImage";
 
 /** Variant chips, big animated price, quantity and one Add to cart button that flies the product to the cart icon. */
 export function AddToCart({ product, market, highlight }: { product: StoreProduct; market: string; highlight?: string }) {
-  const { add } = useCart();
+  const { add, lines } = useCart();
   const { url: shownUrl, set: showImage } = usePdpImage();
   const multi = product.variants.length > 1;
   const start = product.variants.find((v) => v.id === highlight) ?? product.variants.find((v) => v.inStock && v.price != null) ?? product.variants[0];
   const [sel, setSel] = useState(start?.id);
   const [qty, setQty] = useState(1);
   const [done, setDone] = useState(false);
-  const [gone, setGone] = useState<Record<string, number | null>>({}); // live check: variants found sold out (or short) since the page loaded
+  const [gone, setGone] = useState<Record<string, number | null>>({}); // live stock per variant from the server (null = unlimited)
   const btn = useRef<HTMLButtonElement>(null);
   const v = product.variants.find((x) => x.id === sel) ?? start;
 
@@ -64,7 +64,7 @@ export function AddToCart({ product, market, highlight }: { product: StoreProduc
         if (!r.ok || !live) return;
         const d = (await r.json()) as { stock?: { variantId: string; ok: boolean; available: number | null }[] };
         const st = d.stock?.[0];
-        if (st && live) setGone((g) => ({ ...g, [vid]: st.ok ? -1 : st.available ?? 0 }));
+        if (st && live) setGone((g) => ({ ...g, [vid]: st.available }));
       } catch { /* offline: keep what the page says */ }
     };
     void check();
@@ -74,8 +74,12 @@ export function AddToCart({ product, market, highlight }: { product: StoreProduc
   if (!v) return null;
   const liveOut = gone[v.id] === 0; // bought by someone else since this page was loaded
 
-  const max = v.stockLeft != null ? Math.max(1, v.stockLeft) : 99;
-  const can = v.inStock && !liveOut && v.price != null;
+  const inCart = lines.find((l) => l.variantId === v.id)?.quantity ?? 0;
+  const cap = v.id in gone ? gone[v.id] : v.stockLeft ?? null; // units that exist (null = unlimited)
+  const room = cap == null ? 99 : Math.max(0, cap - inCart); // units still addable on top of what is already in the cart
+  const full = cap != null && room <= 0 && cap > 0; // everything left is already in this cart
+  const max = Math.max(1, Math.min(99, room));
+  const can = v.inStock && !liveOut && !full && v.price != null;
   const pick = (id: string) => { const n = product.variants.find((x) => x.id === id); if (!n) return; setSel(id); setQty(1); setDone(false); const im = imageForVariant(id); if (im) showImage(im); };
 
   // a small orange dot flies from the button to the cart icon in the header
@@ -97,18 +101,20 @@ export function AddToCart({ product, market, highlight }: { product: StoreProduc
     if (!can) return;
     // last look at the live stock before it goes in the cart
     try {
-      const r = await fetch("/api/store/quote", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ marketCode: market.toUpperCase(), items: [{ variantId: v.id, quantity: qty }] }) });
+      const r = await fetch("/api/store/quote", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ marketCode: market.toUpperCase(), items: [{ variantId: v.id, quantity: inCart + qty }] }) });
       if (r.ok) {
         const st = ((await r.json()) as { stock?: { ok: boolean; available: number | null }[] }).stock?.[0];
-        if (st && !st.ok) { setGone((g) => ({ ...g, [v.id]: st.available ?? 0 })); if (st.available) setQty(st.available); return; }
+        if (st) setGone((g) => ({ ...g, [v.id]: st.available }));
+        if (st && !st.ok) { setQty(Math.max(1, (st.available ?? 0) - inCart)); return; }
       }
     } catch { /* offline: add anyway, the cart and checkout check again */ }
     add({ variantId: v.id, title: v.title === "Default" ? product.title : `${product.title} — ${v.title}`, image: v.imageUrl ?? product.images[0]?.thumbUrl }, qty);
     track("add_to_cart", { data: { currency: product.currency, value: ((v.price ?? 0) * qty) / 100, items: [{ item_id: v.id, item_name: product.title, price: (v.price ?? 0) / 100, quantity: qty }] } });
     setDone(true);
+    setQty((q) => Math.max(1, Math.min(q, room - q))); // what is left to add now
     fly();
   };
-  const label = !v.inStock || liveOut ? "Sold out" : done ? "Added to cart ✓" : v.price != null ? `Add to cart · ${money(v.price * qty, product.currency)}` : "Unavailable";
+  const label = !v.inStock || liveOut ? "Sold out" : full ? `All ${cap} already in your cart` : done ? "Added to cart ✓" : v.price != null ? `Add to cart · ${money(v.price * qty, product.currency)}` : "Unavailable";
 
   return (
     <div className="pdx-buy">
@@ -135,7 +141,7 @@ export function AddToCart({ product, market, highlight }: { product: StoreProduc
         <div className="pdx-qty" aria-label="Quantity">
           <button onClick={() => setQty((q) => Math.max(1, q - 1))} disabled={qty <= 1} aria-label="One less">−</button>
           <output key={qty}>{qty}</output>
-          <button onClick={() => setQty((q) => Math.min(max, q + 1))} disabled={qty >= max} aria-label="One more">+</button>
+          <button onClick={() => setQty((q) => Math.min(max, q + 1))} disabled={qty >= max || full} aria-label="One more">+</button>
         </div>
         <button ref={btn} className={`pdx-add ${done ? "done" : ""}`} disabled={!can} onClick={addIt}><span>{label}</span></button>
       </div>
@@ -144,7 +150,7 @@ export function AddToCart({ product, market, highlight }: { product: StoreProduc
       {/* phones: the button follows you down the page */}
       <div className="pdx-sticky" aria-hidden={!can}>
         <div><small>{multi ? v.title : product.title}</small><b>{v.price != null ? money(v.price * qty, product.currency) : ""}</b></div>
-        <button className={`pdx-add ${done ? "done" : ""}`} disabled={!can} onClick={addIt}><span>{!v.inStock || liveOut ? "Sold out" : done ? "Added ✓" : "Add to cart"}</span></button>
+        <button className={`pdx-add ${done ? "done" : ""}`} disabled={!can} onClick={addIt}><span>{!v.inStock || liveOut ? "Sold out" : full ? "In your cart" : done ? "Added ✓" : "Add to cart"}</span></button>
       </div>
     </div>
   );

@@ -186,6 +186,8 @@ export function CartPage({ market, country, regions }: { market: string; country
             {lines.map((l) => {
               const q = quote?.lines.find((x) => x.variantId === l.variantId);
               const st = quote?.stock?.find((x) => x.variantId === l.variantId);
+              const cap = st?.available ?? null; // units that exist (null = unlimited or not known yet)
+              const stepTo = (n: number) => setQty(l.variantId, cap != null && cap > 0 ? Math.min(n, cap) : n); // never above what exists
               return (
                 <div key={l.variantId} className="cp-line">
                   <div className="cp-img">{(quote?.images?.[l.variantId] ?? l.image) ? <img src={quote?.images?.[l.variantId] ?? l.image} alt="" /> : <span aria-hidden>🛍️</span>}</div>
@@ -197,8 +199,8 @@ export function CartPage({ market, country, regions }: { market: string; country
                   </div>
                   <div className="cp-stepper" role="group" aria-label={`Quantity of ${l.title}`}>
                     <button type="button" aria-label="Decrease" onClick={() => setQty(l.variantId, l.quantity - 1)}>−</button>
-                    <input type="number" min={1} max={99} value={l.quantity} onChange={(e) => setQty(l.variantId, +e.target.value)} aria-label="Quantity" />
-                    <button type="button" aria-label="Increase" onClick={() => setQty(l.variantId, l.quantity + 1)}>+</button>
+                    <input type="number" min={1} max={cap != null && cap > 0 ? cap : 99} value={l.quantity} onChange={(e) => stepTo(+e.target.value)} aria-label="Quantity" />
+                    <button type="button" aria-label="Increase" disabled={cap != null && l.quantity >= cap} onClick={() => stepTo(l.quantity + 1)}>+</button>
                   </div>
                   <div className="cp-total">{q && quote ? money(q.unitPrice * l.quantity, quote.currency) : "…"}</div>
                 </div>

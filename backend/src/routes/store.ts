@@ -133,7 +133,7 @@ storeRouter.get("/blog/:handle", async (req, res) => {
 });
 
 const publicProduct = (
-  p: { trackInventory?: boolean; continueSelling?: boolean; seoTitle?: string; seoDescription?: string | null; images?: { id: string; alt: string }[]; markets?: { regions: string | null }[]; id: string; handle: string; title: string; description: string; tags: string; variants: { id: string; title: string; options: string; sku?: string | null; barcode?: string | null; inventory: number; imageId?: string | null; prices: { amount: number; compareAt: number | null }[] }[] },
+  p: { trackInventory?: boolean; continueSelling?: boolean; seoTitle?: string; seoDescription?: string | null; images?: { id: string; alt: string }[]; markets?: { regions: string | null }[]; id: string; handle: string; title: string; description: string; tags: string; variants: { id: string; title: string; options: string; sku?: string | null; barcode?: string | null; inventory: number; levels?: { quantity: number }[]; imageId?: string | null; prices: { amount: number; compareAt: number | null }[] }[] },
   currency: string,
 ) => ({
   id: p.id,
@@ -156,8 +156,9 @@ const publicProduct = (
     sku: (v as { sku?: string | null }).sku ?? null,
     barcode: (v as { barcode?: string | null }).barcode ?? null,
     // scarcity note only when it's true and small
-    stockLeft: (p.trackInventory ?? true) && !p.continueSelling && v.inventory > 0 && v.inventory <= 5 ? v.inventory : null,
-    inStock: canSell({ trackInventory: p.trackInventory ?? true, continueSelling: p.continueSelling ?? false }, v.inventory),
+    // the market's own count (what the cart and checkout use), else the variant total
+    stockLeft: (p.trackInventory ?? true) && !p.continueSelling && (v.levels?.[0]?.quantity ?? v.inventory) > 0 && (v.levels?.[0]?.quantity ?? v.inventory) <= 5 ? (v.levels?.[0]?.quantity ?? v.inventory) : null,
+    inStock: canSell({ trackInventory: p.trackInventory ?? true, continueSelling: p.continueSelling ?? false }, v.levels?.[0]?.quantity ?? v.inventory),
     price: v.prices[0]?.amount ?? null,
     compareAt: v.prices[0]?.compareAt ?? null,
   })),
@@ -173,7 +174,7 @@ storeRouter.get("/markets/:code/products", async (req, res) => {
   if (!market) return void res.status(404).json({ error: "market not found" });
   const products = await prisma.product.findMany({
     where: catalogQuery(market.id),
-    include: { images: { orderBy: { position: "asc" } }, markets: { where: { marketId: market.id } }, variants: { include: { prices: { where: { marketId: market.id } } } } },
+    include: { images: { orderBy: { position: "asc" } }, markets: { where: { marketId: market.id } }, variants: { include: { prices: { where: { marketId: market.id } }, levels: { where: { marketId: market.id } } } } },
     orderBy: { createdAt: "desc" },
   });
   res.json(products.map((p) => publicProduct(p, market.currency)));
@@ -186,7 +187,7 @@ storeRouter.get("/markets/:code/collections/:handle", async (req, res) => {
   if (!market || !c) return void res.status(404).json({ error: "not found" });
   const products = await prisma.product.findMany({
     where: { ...catalogQuery(market.id), id: { in: c.productIds } },
-    include: { images: { orderBy: { position: "asc" } }, markets: { where: { marketId: market.id } }, variants: { include: { prices: { where: { marketId: market.id } } } } },
+    include: { images: { orderBy: { position: "asc" } }, markets: { where: { marketId: market.id } }, variants: { include: { prices: { where: { marketId: market.id } }, levels: { where: { marketId: market.id } } } } },
   });
   const order = new Map(c.productIds.map((id, i) => [id, i]));
   products.sort((a, b) => order.get(a.id)! - order.get(b.id)!);
@@ -200,7 +201,7 @@ storeRouter.get("/markets/:code/products/:handle", async (req, res) => {
     market &&
     (await prisma.product.findFirst({
       where: { ...catalogQuery(market.id), handle: req.params.handle },
-      include: { images: { orderBy: { position: "asc" } }, markets: { where: { marketId: market.id } }, variants: { include: { prices: { where: { marketId: market.id } } } } },
+      include: { images: { orderBy: { position: "asc" } }, markets: { where: { marketId: market.id } }, variants: { include: { prices: { where: { marketId: market.id } }, levels: { where: { marketId: market.id } } } } },
     }));
   if (!market || !product) return void res.status(404).json({ error: "not found" });
   const descriptionHtml = await expandFaqShortcodes(product.description);

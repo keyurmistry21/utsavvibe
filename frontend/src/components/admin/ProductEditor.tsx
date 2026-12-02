@@ -171,8 +171,8 @@ export function ProductEditor({ markets, initial, onDone }: { markets: Market[];
         const ls = x.stock[l.id];
         const ml = locsOf(l.id);
         E[`qty:${i}:${l.id}`] = !f.trackInventory ? "" : ml.length
-          ? (ml.some((q) => (x.locQty[q.id] ?? "").trim() && int(x.locQty[q.id], 0, 1_000_000, "quantity")) ? "Quantities must be whole numbers" : !marketFilled(x, l.id) ? `Enter the stock for ${ml.length === 1 ? ml[0].name : "at least one location"}` : "")
-          : int(ls?.qty ?? "", 0, 1_000_000, "quantity");
+          ? (ml.some((q) => (x.locQty[q.id] ?? "").trim() && int(x.locQty[q.id], 0, 1_000_000, "quantity")) ? "Quantities must be whole numbers" : "")
+          : (ls?.qty ?? "").trim() ? int(ls?.qty ?? "", 0, 1_000_000, "quantity") : ""; // empty = 0, so reference products can be saved without stock
         const s2 = (ls?.sku ?? "").trim().toLowerCase();
         E[`lsku:${i}:${l.id}`] = (ls?.sku ?? "").trim().length > 64 ? "The SKU is too long (max 64 characters)" : s2 && (skuCount.get(s2) ?? 0) > 1 ? "Another variant or location already uses this SKU" : srv[`sku:${ls?.sku?.trim()}`] ?? "";
         const b2 = (ls?.barcode ?? "").trim();
@@ -374,7 +374,9 @@ export function ProductEditor({ markets, initial, onDone }: { markets: Market[];
         return `${vname}${mk ? `${mk} ` : ""}${what}`;
       };
       const lines = Object.keys(E).filter((k) => E[k]).slice(0, 6).map((k) => (/^[a-z]+:\d+/.test(k) ? `${where(k)} – ${E[k]}` : E[k]));
-      return setErr(`Can't save yet. ${lines.join(" · ")}`);
+      const why = `Can't save yet. ${lines.join(" · ")}`;
+      toast.error(why); // the message at the top of the page can be out of view
+      return setErr(why);
     }
     setErr(""); setSrv({}); setSaving(true);
     const body = {
