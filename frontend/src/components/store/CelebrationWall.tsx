@@ -8,7 +8,14 @@ const who = (p: CelebrationPhoto) => [p.name, [p.place, p.year].filter(Boolean).
 const STEP = 3; // strings (rows) added each time
 
 /** Clothesline gallery: prints hang from strings with pegs and sway. More strings load as you scroll. Click a print to open it full screen (arrows, swipe, Esc). */
-export function CelebrationWall({ photos, market }: { photos: CelebrationPhoto[]; market: string }) {
+export function CelebrationWall({ photos: all, market }: { photos: CelebrationPhoto[]; market: string }) {
+  // year tabs: the latest 3 years that have photos (newest = default); older or undated photos sit under "Earlier"
+  const years = useMemo(() => [...new Set(all.map((p) => p.year).filter((y): y is number => !!y))].sort((a, b) => b - a), [all]);
+  const tabs = years.slice(0, 3);
+  const hasEarlier = all.some((p) => !p.year || !tabs.includes(p.year));
+  const [tab, setTab] = useState<number | "earlier">(tabs[0] ?? "earlier");
+  const photos = useMemo(() => (tabs.length ? all.filter((p) => (tab === "earlier" ? !p.year || !tabs.includes(p.year) : p.year === tab)) : all), [all, tab, tabs]);
+  useEffect(() => { setRows(STEP); setAt(null); }, [tab]);
   const [per, setPer] = useState(3);
   const [rows, setRows] = useState(STEP);
   const [at, setAt] = useState<number | null>(null);
@@ -47,6 +54,12 @@ export function CelebrationWall({ photos, market }: { photos: CelebrationPhoto[]
 
   return (
     <>
+      {tabs.length > 0 && (tabs.length > 1 || hasEarlier) && (
+        <div className="cw-tabs" role="tablist" aria-label="Year">
+          {tabs.map((y) => <button key={y} role="tab" aria-selected={tab === y} className={tab === y ? "on" : ""} onClick={() => setTab(y)}>{y}</button>)}
+          {hasEarlier && <button role="tab" aria-selected={tab === "earlier"} className={tab === "earlier" ? "on" : ""} onClick={() => setTab("earlier")}>Earlier</button>}
+        </div>
+      )}
       <div className="cw-rows">
         {lines.slice(0, rows).map((line, r) => (
           <div className="cw-row" key={r}>

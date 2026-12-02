@@ -1,13 +1,21 @@
 import Link from "next/link";
 import { brand, celebrate, faq, family, heroSlides, prebook, showcases, testimonials, why } from "@/lib/brand";
 import { HeroSlider } from "./HeroSlider";
+import type { HomeContent } from "@/lib/store";
+
+// store paths get the market in front; full addresses stay as they are
+const to = (market: string, href: string) => (href.startsWith("/") ? `/${market}${href}` : href || `/${market}`);
 
 const Heading = ({ parts, accent = 0, tag: Tag = "h2" }: { parts: string[]; accent?: number; tag?: "h1" | "h2" }) => (
   <Tag className="th-title">{parts.map((p, i) => <span key={i} className={i === accent ? "acc" : ""}>{p} </span>)}</Tag>
 );
 
-export function Hero({ market }: { market: string }) {
-  return <HeroSlider slides={heroSlides.map((x) => ({ ...x, href: `/${market}${x.href}` }))} phone={brand.phone} phoneHref={brand.phoneHref} />;
+export function Hero({ market, home }: { market: string; home?: HomeContent }) {
+  // slides edited in Online Store → Preferences → Home page win; none saved = the built-in ones
+  const slides = home?.slides.length
+    ? home.slides.map((x) => ({ image: x.image, alt: x.alt, sub: x.sub, title: [x.title1, x.title2] as [string, string], text: x.text, button: x.button, href: to(market, x.href) }))
+    : heroSlides.map((x) => ({ ...x, href: `/${market}${x.href}` }));
+  return <HeroSlider slides={slides} phone={brand.phone} phoneHref={brand.phoneHref} />;
 }
 
 export function PreBook({ market }: { market: string }) {
@@ -57,28 +65,37 @@ export function Why() {
   );
 }
 
-export function Showcases({ market }: { market: string }) {
+export function Showcases({ market, home }: { market: string; home?: HomeContent }) {
+  const list = home?.showcases.length
+    ? home.showcases.map((x) => ({ reverse: x.reverse, tint: x.tint, small: x.small, title: [x.title1, x.title2] as [string, string], text: x.text, button: x.button, href: x.href, images: x.images }))
+    : showcases.map((x) => ({ ...x, images: x.images.map((image) => ({ image, href: "" })) }));
   return (
     <>
-      {showcases.map((s) => (
-        <section key={s.title.join()} className={`th-show ${s.tint ? "tint" : ""} ${s.reverse ? "rev" : ""}`}>
-          <div className="th-show-in">
-            <div className="th-show-imgs">
-              <img className="big th-bevel" src={s.images[0]} alt="" width={500} height={500} loading="lazy" />
-              <div className="small">
-                <img className="th-bevel" src={s.images[1]} alt="" width={250} height={250} loading="lazy" />
-                <img className="th-bevel" src={s.images[2]} alt="" width={250} height={250} loading="lazy" />
+      {list.map((s, k) => {
+        // each picture can link to its own product; without a link it is a plain picture
+        const pic = (n: number, cls: string, size: number) => {
+          const im = s.images[n];
+          if (!im?.image) return null;
+          const img = <img className={cls} src={im.image} alt="" width={size} height={size} loading="lazy" />;
+          return im.href ? <Link href={to(market, im.href)} className="th-pic">{img}</Link> : img;
+        };
+        return (
+          <section key={k} className={`th-show ${s.tint ? "tint" : ""} ${s.reverse ? "rev" : ""}`}>
+            <div className="th-show-in">
+              <div className="th-show-imgs">
+                {pic(0, "big th-bevel", 500)}
+                <div className="small">{pic(1, "th-bevel", 250)}{pic(2, "th-bevel", 250)}</div>
+              </div>
+              <div className="th-show-copy">
+                <p className="th-sub">{s.small}</p>
+                <h2 className="th-title"><span className="acc">{s.title[0]} </span><span>{s.title[1]}</span></h2>
+                <p className="th-text">{s.text}</p>
+                {s.button && <Link className="tbtn" href={to(market, s.href)}>{s.button}</Link>}
               </div>
             </div>
-            <div className="th-show-copy">
-              <p className="th-sub">{s.small}</p>
-              <h2 className="th-title"><span className="acc">{s.title[0]} </span><span>{s.title[1]}</span></h2>
-              <p className="th-text">{s.text}</p>
-              <Link className="tbtn" href={`/${market}${s.href}`}>{s.button}</Link>
-            </div>
-          </div>
-        </section>
-      ))}
+          </section>
+        );
+      })}
     </>
   );
 }

@@ -2851,3 +2851,12 @@ a.hm-chip:hover { transform: translateY(-1px); box-shadow: 0 4px 12px rgba(0,0,0
 .admin .sbp-colors button.auto { width: auto; padding: 0 10px; border-radius: 999px; background: transparent; font-size: 12.5px; border: 1px solid var(--line, rgba(0,0,0,.25)); box-shadow: none; }
 .admin .sbp-colors button.auto.on { background: var(--brand, #1f5f3f); color: #fff; border-color: var(--brand, #1f5f3f); }
 .admin .sbp-colors input[type="color"] { width: 30px; height: 30px; padding: 0; border: 0; background: none; cursor: pointer; }
+
+/* Online Store → Preferences → Home page editor */
+.admin .he h4 { margin: 0 0 4px; }
+.admin .he-card { border: 1px solid var(--line, #e5e5e5); border-radius: 12px; padding: 14px 16px; margin: 12px 0; display: grid; gap: 4px; }
+.admin .he-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 4px; }
+.admin .he-head span { display: inline-flex; gap: 6px; }
+.admin .he-pick { display: inline-flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.admin .he-pick img { width: 64px; height: 64px; object-fit: cover; border-radius: 8px; }
+.admin .he-img { display: grid; gap: 4px; padding-top: 10px; border-top: 1px dashed var(--line, #e5e5e5); margin-top: 8px; }

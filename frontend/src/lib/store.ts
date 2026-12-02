@@ -40,7 +40,10 @@ export const fromPrice = (p: StoreProduct) => {
 
 export type MenuItem = { label: string; url: string; children?: { label: string; url: string }[] };
 export type SoldBadgeCfg = { style: "tag" | "ribbon" | "stamp" | "circle" | "banner" | "fade" | "corner" | "diagonal" | "topbar" | "ticket" | "crossout" | "flag" | "frame" | "glass" | "sticker" | "starburst" | "dot" | "outline" | "custom"; label: string; imageUrl: string; position: "tl" | "tr" | "bl" | "br" | "c"; size: "small" | "medium" | "large"; color: string; photo: "none" | "fade" | "gray" | "blur" };
-export type Site = { soldBadge?: SoldBadgeCfg; headerLogo: string; footerLogo: string; publicUrl?: string; storeName: string; announcement: string; tagline: string; metaTitle: string; metaDescription: string; headerMenu: MenuItem[]; footerMenu: MenuItem[]; popup?: { enabled: boolean; title: string; text: string } };
+export type HomeSlide = { image: string; alt: string; sub: string; title1: string; title2: string; text: string; button: string; href: string };
+export type HomeShowcase = { small: string; title1: string; title2: string; text: string; button: string; href: string; reverse: boolean; tint: boolean; images: { image: string; href: string }[] };
+export type HomeContent = { slides: HomeSlide[]; showcases: HomeShowcase[] };
+export type Site = { home?: HomeContent; soldBadge?: SoldBadgeCfg; headerLogo: string; footerLogo: string; publicUrl?: string; storeName: string; announcement: string; tagline: string; metaTitle: string; metaDescription: string; headerMenu: MenuItem[]; footerMenu: MenuItem[]; popup?: { enabled: boolean; title: string; text: string } };
 const defaultSite: Site = { headerLogo: "", footerLogo: "", storeName: "UtsavVibe", announcement: "", tagline: "Festive & devotional gifts for every celebration.", metaTitle: "", metaDescription: "", headerMenu: [{ label: "Shop", url: "/" }], footerMenu: [] };
 // never let a CMS hiccup take the whole storefront down: fall back to the defaults
 export const getSite = async (): Promise<Site> => {

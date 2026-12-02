@@ -95,8 +95,24 @@ const soldBadge = z.object({
   color: z.string().refine((c) => !c || /^#[0-9a-fA-F]{6}$/.test(c), "Pick a colour").default(""), // "" = the design's own colour
   photo: z.enum(["none", "fade", "gray", "blur"]).default("none"), // what happens to the photo behind the badge
 }).default({ style: "tag", label: "Sold out", imageUrl: "", position: "tl", size: "medium", color: "", photo: "none" });
+// Home page content edited from the admin (empty list = the built-in default). Images are uploaded files or the theme's own; links are store paths like /collections/x (the market is added on the storefront) or https addresses.
+const homeImg = z.string().trim().max(300).refine((u) => !u || /^\/(uploads|theme)\/[\w.\-]+$/.test(u), "Upload an image").default("");
+const homeHref = z.string().trim().max(300).refine((u) => !u || /^\/[^\s]*$/.test(u) || /^https:\/\/[^\s]+$/.test(u), "Use a path like /collections/ganesha or an https address").default("");
+const homeSlide = z.object({
+  image: homeImg, alt: z.string().trim().max(160).default(""), sub: z.string().trim().max(120).default(""),
+  title1: z.string().trim().max(80).default(""), title2: z.string().trim().max(80).default(""),
+  text: z.string().trim().max(500).default(""), button: z.string().trim().max(40).default(""), href: homeHref,
+});
+const homeShowcase = z.object({
+  small: z.string().trim().max(40).default(""), title1: z.string().trim().max(60).default(""), title2: z.string().trim().max(60).default(""),
+  text: z.string().trim().max(600).default(""), button: z.string().trim().max(40).default(""), href: homeHref,
+  reverse: z.boolean().default(false), tint: z.boolean().default(false),
+  images: z.array(z.object({ image: homeImg, href: homeHref })).max(3).default([]), // each picture can link to its own product
+});
+const home = z.object({ slides: z.array(homeSlide).max(10).default([]), showcases: z.array(homeShowcase).max(8).default([]) }).default({ slides: [], showcases: [] });
 export const prefs = z.object({
   soldBadge,
+  home,
   headerLogo: logoUrl,
   footerLogo: logoUrl,
   storeName: z.string().trim().min(1, "Enter a store name").max(60).default("UtsavVibe"),

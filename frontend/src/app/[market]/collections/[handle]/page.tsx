@@ -5,7 +5,7 @@ import { getCollection, getMarkets, getSite } from "@/lib/store";
 import { marketAlternates, siteOrigin } from "@/lib/seo";
 import { JsonLd } from "@/components/store/JsonLd";
 import { htmlToText } from "@/lib/text";
-import { ProductGrid } from "@/components/store/ProductGrid";
+import { FilteredGrid } from "@/components/store/FilteredGrid";
 
 type Props = { params: Promise<{ market: string; handle: string }>; searchParams?: Promise<{ tag?: string; size?: string }> };
 
@@ -48,7 +48,7 @@ export default async function CollectionPage({ params, searchParams }: Props) {
       {/* sanitized by the API when the collection is saved */}
       {c.descriptionHtml && <div className="desc" style={{ marginBottom: 20 }} dangerouslySetInnerHTML={{ __html: c.descriptionHtml }} />}
       {filtered && <p className="muted" style={{ marginBottom: 16 }}>Showing: <b>{tag || size}</b> · <Link href={`/${market}/collections/${handle}`}>Show all</Link></p>}
-      {shown.length ? <ProductGrid market={market} products={shown} /> : <div className="sf-empty"><h3>Nothing here yet</h3><p>{filtered ? "Nothing matches that filter right now." : "No products in this collection are available right now."}</p></div>}
+      {shown.length ? <FilteredGrid market={market} products={shown} /> : <div className="sf-empty"><h3>Nothing here yet</h3><p>{filtered ? "Nothing matches that filter right now." : "No products in this collection are available right now."}</p></div>}
     </>
   );
 }

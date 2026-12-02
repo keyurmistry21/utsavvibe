@@ -48,6 +48,7 @@ export function CelebrationGallery() {
   const [dragId, setDragId] = useState<string | null>(null);
   const [over, setOver] = useState<string | null>(null);
   const [drag, setDrag] = useState(false);
+  const [upYear, setUpYear] = useState(String(new Date().getFullYear())); // year given to new uploads
   const [autoShow, setAutoShow] = useState(true); // new uploads go live straight away unless switched off
   useEffect(() => { try { if (localStorage.getItem("cg.autoShow") === "0") setAutoShow(false); } catch {} }, []);
   const setAuto = (v: boolean) => { setAutoShow(v); try { localStorage.setItem("cg.autoShow", v ? "1" : "0"); } catch {} };
@@ -67,7 +68,7 @@ export function CelebrationGallery() {
       try {
         const d = await sendImage(file, (pct) => patch(id, pct >= 100 ? { pct, stage: "work" } : { pct }));
         patch(id, { stage: "work", pct: 100 });
-        await api("/gallery/photos", { method: "POST", json: { image: d.url, width: d.width, height: d.height, published: autoShow }, toast: false });
+        await api("/gallery/photos", { method: "POST", json: { image: d.url, width: d.width, height: d.height, published: autoShow, year: upYear ? Number(upYear) : null }, toast: false });
         patch(id, { stage: "done" }); ok++;
         reload();
       } catch (e) { patch(id, { stage: "err", msg: `Failed: ${(e as Error).message}` }); }
@@ -136,7 +137,7 @@ export function CelebrationGallery() {
     <>
       <div className="pagehead">
         <h2>Celebration gallery</h2>
-        <span className="headtools"><a className="btn-link" href="/uk/celebrations" target="_blank" rel="noreferrer">View on website ↗</a>{edit && <label className="cg-auto" style={{ display: "inline-flex", alignItems: "center", gap: 8, marginRight: 10 }}><Switch checked={autoShow} onChange={setAuto} label="Show new uploads on the website" /><span>Show new uploads</span></label>}{edit && <button className="btn-link primary" onClick={() => input.current?.click()}>Upload photos</button>}</span>
+        <span className="headtools"><label style={{ display: "inline-flex", alignItems: "center", gap: 6, marginRight: 10 }}>Year for new uploads <input inputMode="numeric" style={{ width: 70 }} value={upYear} onChange={(e) => setUpYear(e.target.value.replace(/\D/g, "").slice(0, 4))} aria-label="Year for new uploads" /></label><a className="btn-link" href="/uk/celebrations" target="_blank" rel="noreferrer">View on website ↗</a>{edit && <label className="cg-auto" style={{ display: "inline-flex", alignItems: "center", gap: 8, marginRight: 10 }}><Switch checked={autoShow} onChange={setAuto} label="Show new uploads on the website" /><span>Show new uploads</span></label>}{edit && <button className="btn-link primary" onClick={() => input.current?.click()}>Upload photos</button>}</span>
       </div>
       <input ref={input} type="file" accept="image/jpeg,image/png,image/webp,image/gif,image/heic,image/heif,.heic,.heif" multiple hidden onChange={(e) => { if (e.target.files) upload(e.target.files); e.target.value = ""; }} />
       {error && <div className="error">{error}</div>}

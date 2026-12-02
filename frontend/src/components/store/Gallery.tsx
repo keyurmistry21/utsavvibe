@@ -33,7 +33,7 @@ export function Gallery({ images, title, soldOut = false }: { images: { url: str
     if (!el) return;
     ["--rx", "--ry"].forEach((k) => el.style.setProperty(k, "0deg"));
   };
-  const go = (d: number) => { set(null); setI((idx + d + images.length) % images.length); };
+  const go = (d: number) => { const n = (idx + d + images.length) % images.length; set(images[n].url); setI(n); };
 
   return (
     <div className="pdx-gallery gallery">
@@ -56,7 +56,7 @@ export function Gallery({ images, title, soldOut = false }: { images: { url: str
       {images.length > 1 && (
         <div className="pdx-thumbs thumbs">
           {images.map((img, n) => (
-            <button key={img.url} className={n === idx ? "on" : ""} onClick={() => { setI(n); set(null); }} aria-label={`Show image ${n + 1}`}>
+            <button key={img.url} className={n === idx ? "on" : ""} onClick={() => { setI(n); set(img.url); }} aria-label={`Show image ${n + 1}`}>
               <img src={img.thumbUrl} alt={img.alt || `${title}, image ${n + 1}`} width={72} height={72} loading="lazy" />
             </button>
           ))}

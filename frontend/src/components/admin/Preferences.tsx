@@ -1,5 +1,7 @@
 "use client";
 
+import { HomeEditor } from "./HomeEditor";
+import type { HomeContent } from "@/lib/store";
 import { toast } from "@/lib/toast";
 import { useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
@@ -16,10 +18,10 @@ import { Switch } from "./Switch";
 
 type LogoSlot = keyof typeof defaultStorefrontLogos;
 const logoFields = { headerLogo: "Header logo image", footerLogo: "Footer logo image" } as const;
-const SECTIONS = [["pf-store", "Storefront"], ["pf-logos", "Logos"], ["pf-sold", "Sold badge"], ["pf-seo", "Search results"], ["pf-popup", "Pop-up"], ["pf-header", "Header menu"], ["pf-footer", "Footer menu"]] as const;
+const SECTIONS = [["pf-store", "Storefront"], ["pf-logos", "Logos"], ["pf-home", "Home page"], ["pf-sold", "Sold badge"], ["pf-seo", "Search results"], ["pf-popup", "Pop-up"], ["pf-header", "Header menu"], ["pf-footer", "Footer menu"]] as const;
 const logoSlots = ["headerLogo", "footerLogo"] as const;
 
-type Prefs = { soldBadge: SoldBadgeCfg; headerLogo: string; footerLogo: string; storeName: string; announcement: string; tagline: string; metaTitle: string; metaDescription: string; publicUrl: string; headerMenu: Item[]; footerMenu: Item[]; popup: { enabled: boolean; title: string; text: string } };
+type Prefs = { home: HomeContent; soldBadge: SoldBadgeCfg; headerLogo: string; footerLogo: string; storeName: string; announcement: string; tagline: string; metaTitle: string; metaDescription: string; publicUrl: string; headerMenu: Item[]; footerMenu: Item[]; popup: { enabled: boolean; title: string; text: string } };
 
 export function Preferences() {
   const { data, error } = useApi<Prefs>("/online-store/preferences");
@@ -29,7 +31,7 @@ export function Preferences() {
   const [uploading, setUploading] = useState<LogoSlot | null>(null);
   const [uploadError, setUploadError] = useState("");
   const busy = saving || uploading !== null;
-  useEffect(() => { if (data) setP({ ...data, soldBadge: { ...DEFAULT_SOLD, ...(data.soldBadge ?? {}) } }); }, [data]);
+  useEffect(() => { if (data) setP({ ...data, home: data.home ?? { slides: [], showcases: [] }, soldBadge: { ...DEFAULT_SOLD, ...(data.soldBadge ?? {}) } }); }, [data]);
   const [badgeUp, setBadgeUp] = useState(false);
   const setBadge = (patch: Partial<SoldBadgeCfg>) => setP((c) => c && { ...c, soldBadge: { ...c.soldBadge, ...patch } });
   const uploadBadge = async (file: File) => {
@@ -141,7 +143,7 @@ export function Preferences() {
   const footLogo = p ? p.footerLogo || defaultStorefrontLogos.footerLogo : "";
   const host = p ? (p.publicUrl.trim() || "utsavvibe.com").replace(/^https?:\/\//, "").replace(/\/$/, "") : "";
   const title = p ? (p.metaTitle.trim() || p.storeName) : "";
-  const dirtyTag = (id: string) => (id === "pf-sold" && p && data && JSON.stringify(p.soldBadge) !== JSON.stringify(data.soldBadge)) || (id === "pf-store" && p && data && (p.storeName !== data.storeName || p.tagline !== data.tagline || p.publicUrl !== data.publicUrl || p.announcement !== data.announcement)) || (id === "pf-logos" && p && data && (p.headerLogo !== data.headerLogo || p.footerLogo !== data.footerLogo)) || (id === "pf-seo" && p && data && (p.metaTitle !== data.metaTitle || p.metaDescription !== data.metaDescription)) || (id === "pf-popup" && p && data && JSON.stringify(p.popup) !== JSON.stringify(data.popup)) || (id === "pf-header" && p && data && JSON.stringify(p.headerMenu) !== JSON.stringify(data.headerMenu)) || (id === "pf-footer" && p && data && JSON.stringify(p.footerMenu) !== JSON.stringify(data.footerMenu));
+  const dirtyTag = (id: string) => (id === "pf-home" && p && data && JSON.stringify(p.home) !== JSON.stringify(data.home ?? { slides: [], showcases: [] })) || (id === "pf-sold" && p && data && JSON.stringify(p.soldBadge) !== JSON.stringify(data.soldBadge)) || (id === "pf-store" && p && data && (p.storeName !== data.storeName || p.tagline !== data.tagline || p.publicUrl !== data.publicUrl || p.announcement !== data.announcement)) || (id === "pf-logos" && p && data && (p.headerLogo !== data.headerLogo || p.footerLogo !== data.footerLogo)) || (id === "pf-seo" && p && data && (p.metaTitle !== data.metaTitle || p.metaDescription !== data.metaDescription)) || (id === "pf-popup" && p && data && JSON.stringify(p.popup) !== JSON.stringify(data.popup)) || (id === "pf-header" && p && data && JSON.stringify(p.headerMenu) !== JSON.stringify(data.headerMenu)) || (id === "pf-footer" && p && data && JSON.stringify(p.footerMenu) !== JSON.stringify(data.footerMenu));
 
   return (
     <>
@@ -201,6 +203,11 @@ export function Preferences() {
                 ))}
               </div>
               {uploadError && <div role="alert" className="error">{uploadError}</div>}
+            </section>
+
+            <section id="pf-home" className="card pf-sec">
+              <header><h3>Home page</h3><p>Change the slider and the picture sections without touching code: text, buttons, pictures and where each one links. Press Save at the bottom to publish.</p></header>
+              <HomeEditor value={p.home} onChange={(home) => setP({ ...p, home })} suggest={suggest.map((x) => x.url)} />
             </section>
 
             <section id="pf-sold" className="card pf-sec">

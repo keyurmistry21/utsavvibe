@@ -39,10 +39,10 @@ export default async function MarketHome({ params }: { params: Promise<{ market:
         { "@context": "https://schema.org", "@type": "Organization", name: site.storeName, url: origin, description: site.tagline },
         { "@context": "https://schema.org", "@type": "WebSite", name: site.storeName, url: `${origin}/${market.toLowerCase()}`, inLanguage: "en" },
       ]} />
-      <Hero market={market} />
+      <Hero market={market} home={site.home} />
       <PreBook market={market} />
       <Why />
-      <Showcases market={market} />
+      <Showcases market={market} home={site.home} />
 
       <section id="shop" className="th-sec th-shop">
         <h2 className="th-title"><span className="acc">Shop </span><span>All</span></h2>

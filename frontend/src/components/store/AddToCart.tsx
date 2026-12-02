@@ -12,7 +12,7 @@ import { usePdpImage } from "./PdpImage";
 /** Variant chips, big animated price, quantity and one Add to cart button that flies the product to the cart icon. */
 export function AddToCart({ product, market, highlight }: { product: StoreProduct; market: string; highlight?: string }) {
   const { add } = useCart();
-  const { set: showImage } = usePdpImage();
+  const { url: shownUrl, set: showImage } = usePdpImage();
   const multi = product.variants.length > 1;
   const start = product.variants.find((v) => v.id === highlight) ?? product.variants.find((v) => v.inStock && v.price != null) ?? product.variants[0];
   const [sel, setSel] = useState(start?.id);
@@ -22,6 +22,13 @@ export function AddToCart({ product, market, highlight }: { product: StoreProduc
   const v = product.variants.find((x) => x.id === sel) ?? start;
 
   useEffect(() => { if (start?.imageUrl) showImage(start.imageUrl); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, []);
+  // picking a thumbnail that belongs to a variant selects that variant too
+  useEffect(() => {
+    if (!shownUrl) return;
+    const hit = product.variants.find((x) => x.imageUrl === shownUrl);
+    if (hit && hit.id !== sel) { setSel(hit.id); setQty(1); setDone(false); }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shownUrl]);
   useEffect(() => { if (!done) return; const t = setTimeout(() => setDone(false), 2600); return () => clearTimeout(t); }, [done]);
   if (!v) return null;
 

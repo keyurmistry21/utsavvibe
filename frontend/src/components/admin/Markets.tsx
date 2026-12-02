@@ -8,6 +8,7 @@ import { Banner } from "./Banner";
 import { useDirty, useUnsavedGuard } from "./unsaved";
 import { FieldError, useValidation } from "./validation";
 import { Plus } from "../Icons";
+import { useCan } from "@/lib/perms";
 import { required } from "@/lib/validators";
 
 type Draft = Omit<Market, "id" | "shippingRates"> & { id?: string; shippingRates: ShippingRate[] };
@@ -127,6 +128,8 @@ const parseParts = (t: string) => { const out = t.split(/[+,]/).map((x) => x.tri
 
 export function Markets() {
   const { data, error, reload } = useApi<Market[]>("/markets");
+  const { user } = useCan();
+  const limited = !!user?.allowedMarkets?.length; // an admin limited this person to some markets: they cannot add new ones
   const [editing, setEditing] = useState<Draft | null>(null);
   useEffect(() => {
     if (new URLSearchParams(location.search).get("new")) {
@@ -146,7 +149,7 @@ export function Markets() {
     <>
       <div className="pagehead">
         <h2>Markets</h2>
-        <button className="primary" onClick={() => setEditing(blankMarket())}>Add market</button>
+        {!limited && <button className="primary" onClick={() => setEditing(blankMarket())}>Add market</button>}
       </div>
       {error && <div className="error">{error}</div>}
       {editing && <MarketEditor key={editing.id ?? "new"} initial={editing} onDone={done} />}
