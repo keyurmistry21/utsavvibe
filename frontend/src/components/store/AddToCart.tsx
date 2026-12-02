@@ -22,11 +22,32 @@ export function AddToCart({ product, market, highlight }: { product: StoreProduc
   const btn = useRef<HTMLButtonElement>(null);
   const v = product.variants.find((x) => x.id === sel) ?? start;
 
-  useEffect(() => { if (start?.imageUrl) showImage(start.imageUrl); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, []);
+  useEffect(() => { const im = start ? imageForVariant(start.id) : null; if (im) showImage(im); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, []);
+  // which variant a picture belongs to: its own assigned image; else a variant name in the picture's description; else, when no variant has
+  // an image assigned and there is one picture per variant, the same position
+  const variantForImage = (url: string) => {
+    const direct = product.variants.find((x) => x.imageUrl === url);
+    if (direct) return direct;
+    const n = product.images.findIndex((im) => im.url === url);
+    if (n < 0) return undefined;
+    const alt = (product.images[n].alt || "").toLowerCase();
+    const byAlt = product.variants.filter((x) => x.title !== "Default" && alt && alt.includes(x.title.toLowerCase()));
+    if (byAlt.length === 1) return byAlt[0];
+    if (multi && !product.variants.some((x) => x.imageUrl) && product.images.length === product.variants.length) return product.variants[n];
+    return undefined;
+  };
+  const imageForVariant = (id: string) => {
+    const x = product.variants.find((y) => y.id === id);
+    if (!x) return null;
+    if (x.imageUrl) return x.imageUrl;
+    const n = product.variants.findIndex((y) => y.id === id);
+    const hit = product.images.find((im) => variantForImage(im.url)?.id === id);
+    return hit?.url ?? (multi && !product.variants.some((y) => y.imageUrl) && product.images.length === product.variants.length ? product.images[n].url : null);
+  };
   // picking a thumbnail that belongs to a variant selects that variant too
   useEffect(() => {
     if (!shownUrl) return;
-    const hit = product.variants.find((x) => x.imageUrl === shownUrl);
+    const hit = variantForImage(shownUrl);
     if (hit && hit.id !== sel) { setSel(hit.id); setQty(1); setDone(false); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [shownUrl]);
@@ -55,7 +76,7 @@ export function AddToCart({ product, market, highlight }: { product: StoreProduc
 
   const max = v.stockLeft != null ? Math.max(1, v.stockLeft) : 99;
   const can = v.inStock && !liveOut && v.price != null;
-  const pick = (id: string) => { const n = product.variants.find((x) => x.id === id); if (!n) return; setSel(id); setQty(1); setDone(false); if (n.imageUrl) showImage(n.imageUrl); };
+  const pick = (id: string) => { const n = product.variants.find((x) => x.id === id); if (!n) return; setSel(id); setQty(1); setDone(false); const im = imageForVariant(id); if (im) showImage(im); };
 
   // a small orange dot flies from the button to the cart icon in the header
   const fly = () => {
