@@ -1,13 +1,14 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
-import { getCollections, getHomeFaq, getMarkets, getProducts, getSite } from "@/lib/store";
+import { getCollections, getHomeFaq, getMarkets, getProducts, getSite, getHomeTestimonials } from "@/lib/store";
 import { marketAlternates, siteOrigin } from "@/lib/seo";
 import { JsonLd } from "@/components/store/JsonLd";
 import { money } from "@/lib/api";
 import { ProductGrid } from "@/components/store/ProductGrid";
 import { CelebrationStrip } from "@/components/store/CelebrationStrip";
-import { Celebrate, Faq, Family, Hero, PreBook, Showcases, Testimonials, Why } from "@/components/store/HomeSections";
+import { Celebrate, Faq, Family, Hero, PreBook, Showcases, Why } from "@/components/store/HomeSections";
+import { Testimonials } from "@/components/store/Testimonials";
 
 export async function generateMetadata({ params }: { params: Promise<{ market: string }> }): Promise<Metadata> {
   const { market } = await params;
@@ -26,13 +27,12 @@ export async function generateMetadata({ params }: { params: Promise<{ market: s
 
 export default async function MarketHome({ params }: { params: Promise<{ market: string }> }) {
   const { market } = await params;
-  const [products, markets, collections, site, faq] = await Promise.all([getProducts(market.toUpperCase()), getMarkets(), getCollections(), getSite(), getHomeFaq()]);
+  const [products, markets, collections, site, faq, testimonials] = await Promise.all([getProducts(market.toUpperCase()), getMarkets(), getCollections(), getSite(), getHomeFaq(), getHomeTestimonials()]);
   const current = markets.find((m) => m.code.toLowerCase() === market.toLowerCase());
   if (!products || !current) notFound();
   const free = current.shippingRates[0]?.freeOverAmount;
 
   const origin = siteOrigin(site.publicUrl);
-  const ig: { id: string; permalink: string; image: string; caption: string }[] = await fetch(`${process.env.BACKEND_URL ?? "http://localhost:4000"}/api/store/instagram`, { next: { revalidate: 300 } }).then((r) => (r.ok ? r.json() : { posts: [] })).then((d) => d.posts ?? []).catch(() => []);
   return (
     <>
       <JsonLd data={[
@@ -58,10 +58,10 @@ export default async function MarketHome({ params }: { params: Promise<{ market:
         {free != null && <p className="th-lead">Free shipping on orders over {money(free, current.currency)}</p>}
       </section>
 
-      <Family ig={ig} />
+      <Family />
       <CelebrationStrip market={market} />
       <Celebrate market={market} />
-      <Testimonials />
+      {testimonials && <Testimonials group={testimonials} />}
       {faq && <Faq group={faq} />}
     </>
   );

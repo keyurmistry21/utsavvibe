@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { brand, celebrate, family, heroSlides, prebook, showcases, testimonials, why } from "@/lib/brand";
+import { brand, celebrate, family, heroSlides, prebook, showcases, why } from "@/lib/brand";
 import type { HomeFaq } from "@/lib/store";
 import { HeroSlider } from "./HeroSlider";
 import type { HomeContent } from "@/lib/store";
@@ -35,12 +35,14 @@ export function PreBook({ market }: { market: string }) {
       </div>
       <div className="th-cards2">
         {prebook.cards.map((c) => (
-          <div key={c.title} className="th-card2">
-            <img src={c.image} alt={c.title} width={285} height={285} loading="lazy" />
-            <h3>{c.title}</h3>
-            <p>{c.text}</p>
-            <Link className="th-ribbon" href={`/${market}${c.href}`}>{c.button}</Link>
-          </div>
+          <Link key={c.title} className="th-card2" href={`/${market}${c.href}`}>
+            <img src={c.image} alt="" width={350} height={260} loading="lazy" />
+            <div className="th-card2-copy">
+              <h3>{c.title}</h3>
+              <p>{c.text}</p>
+            </div>
+            <span className="th-ribbon"><span>{c.button}</span></span>
+          </Link>
         ))}
       </div>
     </section>
@@ -101,23 +103,25 @@ export function Showcases({ market, home }: { market: string; home?: HomeContent
   );
 }
 
-export function Family({ ig }: { ig: { id: string; permalink: string; image: string; caption: string }[] }) {
+export function Family() {
   return (
-    <section className="th-sec th-family">
-      <h2 className="th-title"><span>{family.title[0]} </span><span className="acc">{family.title[1]}</span></h2>
-      <p className="th-lead">{family.text}</p>
-      {ig.length > 0 ? (
-        <div className="igrid">
-          {ig.slice(0, 6).map((p) => (
-            <a key={p.id} href={p.permalink} target="_blank" rel="noreferrer noopener" aria-label={p.caption || "Instagram post"}>
-              <img src={p.image} alt={p.caption || "Instagram post"} width={300} height={300} loading="lazy" referrerPolicy="no-referrer" />
-            </a>
-          ))}
+    <section className="th-sec th-family" aria-labelledby="home-family-title">
+      <div className="th-family-inner">
+        <img className="th-family-icon th-family-icon-left" src="/theme/instagram-icon.png" alt="" width={146} height={147} loading="lazy" />
+        <img className="th-family-icon th-family-icon-small" src="/theme/instagram-icon.png" alt="" width={146} height={147} loading="lazy" />
+        <img className="th-family-icon th-family-icon-right" src="/theme/instagram-icon.png" alt="" width={146} height={147} loading="lazy" />
+        <h2 className="th-title" id="home-family-title">{family.title[0]} <span className="acc">{family.title[1]}</span></h2>
+        <p className="th-lead">{family.text}</p>
+        <div className="th-family-gallery">
+          <img src="/theme/ganesha-family-image.webp" alt="Ganesha idol dressed in orange and white" width={2000} height={2000} loading="lazy" />
+          <img src="/theme/family-ganesha-collection.webp" alt="Three colorful Ganesha idols" width={900} height={793} loading="lazy" />
+          <img src="/theme/couple_rakhi-3.webp" alt="Coordinated rakhi pairs with green and red threads" width={500} height={500} loading="lazy" />
+          <img src="/theme/singalrakhi-5.webp" alt="Beaded rakhis displayed in rows" width={1000} height={1000} loading="lazy" />
+          <img src="/theme/family-blue-ganesha.webp" alt="Small Ganesha idol dressed in blue" width={500} height={500} loading="lazy" />
+          <img src="/theme/family-rakhi-collection.webp" alt="Rakhi Collection featuring couple, evil eye, and rudraksha rakhis" width={960} height={960} loading="lazy" />
         </div>
-      ) : (
-        <img className="th-family-img" src="/theme/ganesha-family-image.webp" alt="" width={640} height={360} loading="lazy" />
-      )}
-      <a className="tbtn" href={brand.instagram} target="_blank" rel="noreferrer noopener">{family.button}</a>
+        <a className="tbtn" href={brand.instagram} target="_blank" rel="noreferrer noopener">{family.button}</a>
+      </div>
     </section>
   );
 }
@@ -128,23 +132,6 @@ export function Celebrate({ market }: { market: string }) {
       <h2 className="th-title">{celebrate.title}</h2>
       <p className="th-lead">{celebrate.text}</p>
       <Link className="tbtn" href={`/${market}${celebrate.href}`}>{celebrate.button}</Link>
-    </section>
-  );
-}
-
-export function Testimonials() {
-  return (
-    <section className="th-sec th-testi">
-      <h2 className="th-title"><span>{testimonials.title[0]} </span><span className="acc">{testimonials.title[1]}</span></h2>
-      <p className="th-lead">{testimonials.text}</p>
-      <div className="th-testi-grid">
-        {testimonials.items.map((t) => (
-          <figure key={t.author} className="th-bevel th-testi-card">
-            <blockquote>{t.quote}</blockquote>
-            <figcaption>- {t.author}</figcaption>
-          </figure>
-        ))}
-      </div>
     </section>
   );
 }

@@ -193,6 +193,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
                   <details className="sections-menu" open={path.startsWith("/admin/online-store/sections")}>
                     <summary>Sections</summary>
                     <Link href="/admin/online-store/sections/faq" className={path.startsWith("/admin/online-store/sections/faq") ? "active" : ""}>FAQ</Link>
+                    <Link href="/admin/online-store/sections/customer-testimonial" className={path.startsWith("/admin/online-store/sections/customer-testimonial") ? "active" : ""}>Customer Testimonial</Link>
                   </details>
                   <Link href="/admin/online-store/gallery" className={path.startsWith("/admin/online-store/gallery") ? "active" : ""}>Celebration gallery</Link>
                   <Link href="/admin/online-store/files" className={path.startsWith("/admin/online-store/files") ? "active" : ""}>Files</Link>

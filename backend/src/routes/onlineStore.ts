@@ -1,6 +1,7 @@
 import { Router, raw } from "express";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
+import { testimonialsRouter } from "./testimonials.js";
 import { prisma, parseJson } from "../db.js";
 import { processImage } from "../images.js";
 import { imageUrls, saveFile } from "../storage.js";
@@ -77,6 +78,8 @@ onlineStoreRouter.post("/pages/bulk", async (req, res) => {
   else await prisma.page.updateMany({ where: { id: { in: d.ids } }, data: { visible: d.action === "show" } });
   res.json({ ok: true });
 });
+
+onlineStoreRouter.use("/sections/customer-testimonial", testimonialsRouter);
 
 // FAQ groups share the Online Store permissions used for content pages.
 onlineStoreRouter.get("/sections/faq", async (_req, res) => res.json(await listFaqGroups()));

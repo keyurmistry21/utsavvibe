@@ -8,12 +8,23 @@ import { WishLink } from "./wishlistContext";
 
 export type NavItem = { label: string; href: string; children?: { label: string; href: string }[] };
 
+function SearchIcon() {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
+      <circle cx="11" cy="11" r="7" />
+      <path d="M20 20l-3.5-3.5" />
+    </svg>
+  );
+}
+
 // Header with a drop-down "mega" menu for items that have sub-links, and a slide-down menu on phones.
 export function Header({ code, name, logo, items, markets, current }: { code: string; name: string; logo: string; items: NavItem[]; markets: { id: string; code: string; name: string; currency: string; on: boolean }[]; current: { code: string; currency: string } }) {
   const [open, setOpen] = useState<number | null>(null);
   const [menu, setMenu] = useState(false);
   const [sub, setSub] = useState<number | null>(null);
   const nav = useRef<HTMLElement>(null);
+  const searchDialog = useRef<HTMLDialogElement>(null);
+  const searchInput = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     const away = (e: MouseEvent) => { if (nav.current && !nav.current.contains(e.target as Node)) setOpen(null); };
@@ -47,15 +58,51 @@ export function Header({ code, name, logo, items, markets, current }: { code: st
         ) : <Link key={i} href={m.href} onClick={close}>{m.label}</Link>)}
       </nav>
       <div className="sf-right">
-        <form action={`/${code}/search`} method="get" className="sf-search" role="search">
-          <input name="q" placeholder="Search" aria-label="Search products" />
-          <button type="submit" aria-label="Search"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg></button>
-        </form>
+        <button
+          type="button"
+          className="sf-search-trigger"
+          aria-label="Search products"
+          aria-haspopup="dialog"
+          onClick={(e) => {
+            close();
+            e.currentTarget.focus();
+            searchDialog.current?.showModal();
+            searchInput.current?.focus();
+          }}
+        >
+          <SearchIcon />
+        </button>
         <WishLink market={code} />
         <Link href={`/${code}/account`} className="sf-acct" aria-label="Account"><svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><circle cx="12" cy="8" r="4" /><path d="M4 21c1-4 4-6 8-6s7 2 8 6" /></svg></Link>
         <CartLink market={code} />
         <MarketSwitcher current={current} markets={markets} />
       </div>
+      <dialog
+        ref={searchDialog}
+        className="sf-search-drawer"
+        aria-labelledby="sf-search-title"
+        onClick={(e) => {
+          if (e.target !== e.currentTarget) return;
+          const { left, right, top, bottom } = e.currentTarget.getBoundingClientRect();
+          if (e.clientX < left || e.clientX > right || e.clientY < top || e.clientY > bottom) {
+            e.currentTarget.close();
+          }
+        }}
+      >
+        <div className="sf-search-heading">
+          <h2 id="sf-search-title">Search products</h2>
+          <button type="button" className="sf-search-close" aria-label="Close search" onClick={() => searchDialog.current?.close()}>
+            <svg aria-hidden="true" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><path d="M6 6l12 12M18 6L6 18" /></svg>
+          </button>
+        </div>
+        <form action={`/${code}/search`} method="get" role="search" onSubmit={() => searchDialog.current?.close()}>
+          <div className="searchbox sf-search-field">
+            <SearchIcon />
+            <input ref={searchInput} type="search" name="q" placeholder="Search products" aria-label="Search products" />
+          </div>
+          <button type="submit" className="primary">Search</button>
+        </form>
+      </dialog>
     </header>
   );
 }

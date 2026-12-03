@@ -52,13 +52,3 @@ export const showcases = [
 
 export const family = { title: ["Join the", "Utsav Vibe Family"], text: "Share your Ganesh Chaturthi moments and connect with our community across Canada & USA. Tag us to get featured.", button: "Follow on Instagram" };
 export const celebrate = { title: "Ready to Celebrate?", text: "Browse our complete collection of premium festival essentials", button: "Shop Now", href: "/collections/all-ganesha-2026" };
-
-export const testimonials = {
-  title: ["What Our Customers", "Say"],
-  text: "Real stories from our Utsav Vibes family",
-  items: [
-    { quote: "Finally found beautiful Ganesh murtis in Canada! The quality is amazing and the designs are so much better than what I've seen in other stores.", author: "Success Ambaliya" },
-    { quote: "I was worried about finding good rakhis for my brother here in Toronto. Utsav Vibes had exactly what I was looking for - traditional yet modern designs. The Bhaiya-Bhabhi set was perfect!", author: "Hemant Patel" },
-    { quote: "The decorations transformed our home completely. The torans and diya holders made our festival celebration feel just like back home in India. Great quality and fast service.", author: "Nitin Patel" },
-  ],
-};

@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { StoreContent } from "@/components/store/StoreContent";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getMarkets, getPage, getSite } from "@/lib/store";
@@ -26,7 +27,7 @@ export default async function CmsPage({ params }: Props) {
       <p className="crumbs"><Link href={`/${market}`}>Shop</Link> / {page.title}</p>
       <h1>{page.title}</h1>
       {/* sanitized by the API when the page is saved */}
-      <div className="desc" dangerouslySetInnerHTML={{ __html: page.content }} />
+      <StoreContent html={page.content} testimonialEmbeds={page.testimonialEmbeds} />
     </article>
   );
 }

@@ -9,6 +9,7 @@ import { htmlToText } from "../html.js";
 import { expandFaqShortcodes, getFaqGroup, HOME_FAQ_ID } from "../faq.js";
 import { taxBreakdownFor } from "../money.js";
 import { latestPosts } from "../instagram.js";
+import { expandTestimonialShortcodes, getHomeTestimonials } from "../testimonials.js";
 import { sendMetaPurchase } from "../metaCapi.js";
 import { alertLowStock } from "../lowStock.js";
 import { discountFor, takeUse, releaseDiscount } from "../discounts.js";
@@ -101,6 +102,8 @@ storeRouter.get("/redirects", async (_req, res) => {
   res.json((await prisma.redirect.findMany({ select: { fromPath: true, toPath: true }, take: 5000 })).map((r) => [r.fromPath, r.toPath]));
 });
 
+storeRouter.get("/testimonials/home", async (_req, res) => res.json(await getHomeTestimonials()));
+
 storeRouter.get("/faq/home", async (_req, res) => {
   const group = await getFaqGroup(HOME_FAQ_ID);
   res.json(group && { name: group.name, items: group.items });
@@ -110,7 +113,8 @@ storeRouter.get("/policies", async (_req, res) => res.json(await publishedPolici
 storeRouter.get("/policies/:key", async (req, res) => {
   const p = await publicPolicy(req.params.key);
   if (!p) return void res.status(404).json({ error: "not found" });
-  res.json({ ...p, content: await expandFaqShortcodes(p.content) });
+  const { html: content, testimonialEmbeds } = await expandTestimonialShortcodes(await expandFaqShortcodes(p.content));
+  res.json({ ...p, content, testimonialEmbeds });
 });
 
 storeRouter.get("/pages", async (_req, res) => {
@@ -120,7 +124,8 @@ storeRouter.get("/pages", async (_req, res) => {
 storeRouter.get("/pages/:handle", async (req, res) => {
   const p = await prisma.page.findFirst({ where: { handle: req.params.handle, visible: true }, select: { handle: true, title: true, content: true, seoTitle: true, seoDescription: true, updatedAt: true } });
   if (!p) return void res.status(404).json({ error: "not found" });
-  res.json({ ...p, content: await expandFaqShortcodes(p.content, p.handle === "faq" ? "section" : "inline") });
+  const { html: content, testimonialEmbeds } = await expandTestimonialShortcodes(await expandFaqShortcodes(p.content, p.handle === "faq" ? "section" : "inline"));
+  res.json({ ...p, content, testimonialEmbeds });
 });
 
 storeRouter.get("/collections", async (_req, res) => res.json(await publicCollections()));
@@ -129,7 +134,8 @@ storeRouter.get("/blog", async (_req, res) => res.json(await publicPosts()));
 storeRouter.get("/blog/:handle", async (req, res) => {
   const p = await publicPost(req.params.handle);
   if (!p) return void res.status(404).json({ error: "not found" });
-  res.json({ ...p, contentHtml: await expandFaqShortcodes(p.contentHtml) });
+  const { html: contentHtml, testimonialEmbeds } = await expandTestimonialShortcodes(await expandFaqShortcodes(p.contentHtml));
+  res.json({ ...p, contentHtml, testimonialEmbeds });
 });
 
 const publicProduct = (
@@ -191,8 +197,8 @@ storeRouter.get("/markets/:code/collections/:handle", async (req, res) => {
   });
   const order = new Map(c.productIds.map((id, i) => [id, i]));
   products.sort((a, b) => order.get(a.id)! - order.get(b.id)!);
-  const descriptionHtml = await expandFaqShortcodes(c.collection.descriptionHtml);
-  res.json({ ...c.collection, descriptionHtml, products: products.map((p) => publicProduct(p, market.currency)) });
+  const { html: descriptionHtml, testimonialEmbeds } = await expandTestimonialShortcodes(await expandFaqShortcodes(c.collection.descriptionHtml));
+  res.json({ ...c.collection, descriptionHtml, testimonialEmbeds, products: products.map((p) => publicProduct(p, market.currency)) });
 });
 
 storeRouter.get("/markets/:code/products/:handle", async (req, res) => {
@@ -204,8 +210,8 @@ storeRouter.get("/markets/:code/products/:handle", async (req, res) => {
       include: { images: { orderBy: { position: "asc" } }, markets: { where: { marketId: market.id } }, variants: { include: { prices: { where: { marketId: market.id } }, levels: { where: { marketId: market.id } } } } },
     }));
   if (!market || !product) return void res.status(404).json({ error: "not found" });
-  const descriptionHtml = await expandFaqShortcodes(product.description);
-  res.json({ ...publicProduct(product, market.currency), descriptionHtml });
+  const { html: descriptionHtml, testimonialEmbeds } = await expandTestimonialShortcodes(await expandFaqShortcodes(product.description));
+  res.json({ ...publicProduct(product, market.currency), descriptionHtml, testimonialEmbeds });
 });
 
 const cartInput = z.object({

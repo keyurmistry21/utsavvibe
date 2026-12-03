@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { StoreContent } from "@/components/store/StoreContent";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getMarkets, getPost, getSite } from "@/lib/store";
@@ -51,7 +52,7 @@ export default async function BlogPostPage({ params }: Props) {
       <p className="muted">{new Date(p.publishedAt).toLocaleDateString("en", { dateStyle: "long" })}{p.author ? ` · ${p.author}` : ""}</p>
       {p.coverImage && <img className="postcover" src={p.coverImage} alt={p.title} width={1200} height={630} fetchPriority="high" />}
       {/* sanitized by the API when the post is saved */}
-      <div className="desc" dangerouslySetInnerHTML={{ __html: p.contentHtml }} />
+      <StoreContent html={p.contentHtml} testimonialEmbeds={p.testimonialEmbeds} />
       {!!p.tags.length && <p className="muted">{p.tags.map((t) => `#${t}`).join("  ")}</p>}
     </article>
   );
