@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { StoreContent } from "@/components/store/StoreContent";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getCollection, getMarkets, getSite } from "@/lib/store";
@@ -46,7 +47,7 @@ export default async function CollectionPage({ params, searchParams }: Props) {
       <p className="crumbs"><Link href={`/${market}`}>Shop</Link> / {c.title}</p>
       <h1 className="sec">{c.title}</h1>
       {/* sanitized by the API when the collection is saved */}
-      {c.descriptionHtml && <div className="desc" style={{ marginBottom: 20 }} dangerouslySetInnerHTML={{ __html: c.descriptionHtml }} />}
+      {c.descriptionHtml && <StoreContent html={c.descriptionHtml} testimonialEmbeds={c.testimonialEmbeds} style={{ marginBottom: 20 }} />}
       {filtered && <p className="muted" style={{ marginBottom: 16 }}>Showing: <b>{tag || size}</b> · <Link href={`/${market}/collections/${handle}`}>Show all</Link></p>}
       {shown.length ? <FilteredGrid market={market} products={shown} /> : <div className="sf-empty"><h3>Nothing here yet</h3><p>{filtered ? "Nothing matches that filter right now." : "No products in this collection are available right now."}</p></div>}
     </>

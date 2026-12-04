@@ -1,4 +1,4 @@
-import { DomUtils, ElementType, parseDocument } from "htmlparser2";
+import { findShortcodePlacements } from "./contentShortcodes.js";
 import { z } from "zod";
 import { prisma } from "./db.js";
 import { escapeHtml, htmlToText, sanitizeRichText } from "./html.js";
@@ -95,50 +95,6 @@ export async function listFaqGroups() {
   ].filter((row) => row.name !== deletedHomeFaq.name).map((row) => ({ ...faqSummary(row), count: Array.isArray(row.items) ? row.items.length : 0 }));
 }
 
-const shortcode = /^\[faq:(home|c[a-z0-9]{24})\]$/;
-const shortcodeLine = /^[\t ]*\[faq:(home|c[a-z0-9]{24})\][\t ]*(?=\r?$)/gm;
-const containers = new Set(["div", "blockquote", "ul", "ol", "li", "table", "thead", "tbody", "tr", "td", "th"]);
-const textContainers = new Set(["div", "blockquote", "li", "td", "th"]);
-const formatting = new Set(["span", "strong", "em", "u", "s", "sub", "sup", "br"]);
-
-type ContentNode = ReturnType<typeof parseDocument>["children"][number];
-type Placement = { start: number; end: number; id: string };
-
-function textOnly(node: ContentNode): boolean {
-  return node.type === ElementType.Text || (node.type === ElementType.Tag && formatting.has(node.name) && node.children.every(textOnly));
-}
-
-// Find shortcode blocks in the sanitized HTML without touching attribute values or code samples.
-function findPlacements(html: string): Placement[] {
-  if (!html.includes("[faq:")) return [];
-  const placements: Placement[] = [];
-
-  function visit(nodes: ContentNode[], canEmbedText: boolean) {
-    for (const node of nodes) {
-      if (node.startIndex === null || node.endIndex === null) continue;
-      if (node.type === ElementType.Text && canEmbedText) {
-        const start = node.startIndex;
-        const text = html.slice(start, node.endIndex + 1);
-        for (const match of text.matchAll(shortcodeLine)) {
-          placements.push({ start: start + match.index, end: start + match.index + match[0].length, id: match[1] });
-        }
-      }
-      if (node.type !== ElementType.Tag) continue;
-      if (canEmbedText && (node.name === "p" || node.name === "div") && node.children.every(textOnly)) {
-        const match = DomUtils.innerText(node).trim().match(shortcode);
-        if (match) {
-          placements.push({ start: node.startIndex, end: node.endIndex + 1, id: match[1] });
-          continue;
-        }
-      }
-      if (containers.has(node.name)) visit(node.children, textContainers.has(node.name));
-    }
-  }
-
-  visit(parseDocument(html, { withStartIndices: true, withEndIndices: true }).children, true);
-  return placements;
-}
-
 function renderFaq({ name, items }: GroupContent, accordionName?: string): string {
   const nameAttribute = accordionName ? ' name="' + accordionName + '"' : "";
   const entries = items.map(({ q, a, format }, index) => {
@@ -157,7 +113,7 @@ function renderFaq({ name, items }: GroupContent, accordionName?: string): strin
 }
 
 export async function expandFaqShortcodes(html: string, layout: "inline" | "section" = "inline"): Promise<string> {
-  const placements = findPlacements(html);
+  const placements = findShortcodePlacements(html, "faq", "home|c[a-z0-9]{24}");
   if (!placements.length) return html;
 
   const ids = [...new Set(placements.map(({ id }) => id))];

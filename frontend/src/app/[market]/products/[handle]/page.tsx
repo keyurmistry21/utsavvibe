@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { StoreContent } from "@/components/store/StoreContent";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getMarkets, getProduct, getSite } from "@/lib/store";
@@ -93,7 +94,7 @@ export default async function ProductPage({ params, searchParams }: Props) {
             <li><svg viewBox="0 0 24 24" aria-hidden><path d="M12 3l8 3v6c0 4.5-3.2 7.8-8 9-4.8-1.2-8-4.5-8-9V6zM9 12l2 2 4-4" /></svg><b>Secure payment</b><span>Cards via Stripe</span></li>
             <li><svg viewBox="0 0 24 24" aria-hidden><path d="M20 12a8 8 0 11-3-6.2M20 4v5h-5" /></svg><b>{current.taxInclusive ? "Tax included" : "Tax at checkout"}</b><span>No surprises</span></li>
           </ul>
-          {p.descriptionHtml && <details className="pdx-acc" open><summary>Description</summary>{/* sanitized by the API when the product is saved */}<div className="desc" dangerouslySetInnerHTML={{ __html: p.descriptionHtml }} /></details>}
+          {p.descriptionHtml && <details className="pdx-acc" open><summary>Description</summary>{/* sanitized by the API when the product is saved */}<StoreContent html={p.descriptionHtml} testimonialEmbeds={p.testimonialEmbeds} /></details>}
           <details className="pdx-acc"><summary>Delivery and tax</summary>
             <ul className="notes">
               <li>{current.taxInclusive ? "Price includes tax" : "Tax calculated at checkout"}</li>

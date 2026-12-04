@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { StoreContent } from "@/components/store/StoreContent";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getMarkets, getPolicy, getSite } from "@/lib/store";
@@ -26,7 +27,7 @@ export default async function PolicyPage({ params }: Props) {
       <p className="crumbs"><Link href={`/${market}`}>Shop</Link> / {p.title}</p>
       <h1>{p.title}</h1>
       {/* sanitized by the API when the policy is saved */}
-      <div className="desc" dangerouslySetInnerHTML={{ __html: p.content }} />
+      <StoreContent html={p.content} testimonialEmbeds={p.testimonialEmbeds} />
     </article>
   );
 }

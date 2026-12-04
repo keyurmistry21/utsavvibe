@@ -1437,15 +1437,12 @@ a.hm-chip:hover { transform: translateY(-1px); box-shadow: 0 4px 12px rgba(0,0,0
 .store .discrow { color: #1b6b3a; font-weight: 600; }
 
 /* storefront search */
-.store .sf-search { flex: 1; max-width: 260px; margin: 0 14px; }
-.store .sf-search input { width: 100%; height: 38px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--line, #eadfd3); background: #fff; font: inherit; }
 .store .sf-searchform { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 14px 0; }
 .store .sf-searchform input[name=q] { flex: 1; min-width: 220px; }
 .store .sf-searchform input, .store .sf-searchform select { height: 42px; padding: 0 12px; border: 1px solid var(--line, #eadfd3); border-radius: 10px; background: #fff; font: inherit; }
 .store .sf-narrow { width: 110px; }
 .store .sf-check { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; }
 .store .sf-check input { width: 16px; height: 16px; }
-@media (max-width: 700px) { .store .sf-search { display: none; } }
 
 /* cookie consent */
 .consent-bar { position: fixed; left: 16px; right: 16px; bottom: 16px; z-index: 90; max-width: 760px; margin: 0 auto; background: #fff; color: #2b2118; border-radius: 16px; padding: 16px 18px; box-shadow: 0 18px 50px rgba(0,0,0,.22), 0 0 0 1px rgba(0,0,0,.08); display: flex; gap: 16px; align-items: center; flex-wrap: wrap; font-size: 14px; line-height: 1.45; }
