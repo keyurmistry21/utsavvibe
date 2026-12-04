@@ -6,6 +6,8 @@ import { brand, defaultStorefrontLogos } from "@/lib/brand";
 import { notFound } from "next/navigation";
 import { getMarkets, getPolicyLinks, getSite, menuHref } from "@/lib/store";
 import { CartProvider } from "@/components/store/cart";
+import { FooterAbout } from "@/components/store/FooterAbout";
+import { FooterContact } from "@/components/store/FooterContact";
 import { Header } from "@/components/store/Header";
 import { WishlistProvider } from "@/components/store/wishlistContext";
 import { SitePopup } from "@/components/store/SitePopup";
@@ -42,11 +44,7 @@ export default async function MarketLayout({ children, params }: { children: Rea
         <main className="sf-main">{children}</main>
         <footer className="sf-foot">
           <div className="foot-grid">
-            <div className="foot-about">
-              <img src={site.footerLogo || defaultStorefrontLogos.footerLogo} alt={site.storeName} width={160} />
-              <p>{site.tagline}</p>
-              <p><a href={brand.instagram} target="_blank" rel="noreferrer noopener">Instagram</a> · <a href={brand.whatsapp} target="_blank" rel="noreferrer noopener">WhatsApp</a></p>
-            </div>
+            <FooterAbout logo={site.footerLogo || defaultStorefrontLogos.footerLogo} storeName={site.storeName} content={site.footerContent} />
             <div>
               <h4>Quick Links</h4>
               <ul className="sf-footnav">
@@ -55,12 +53,7 @@ export default async function MarketLayout({ children, params }: { children: Rea
                 {policies.map((p) => <li key={p.key}><Link href={`/${code}/policies/${p.key}`}>{p.title}</Link></li>)}
               </ul>
             </div>
-            <div>
-              <h4>Address</h4>
-              {brand.addresses.map((a, i) => <p key={i} className="addr">{a.lines.join(" ")}</p>)}
-              <p className="addr"><a href={`mailto:${brand.email}`}>{brand.email}</a></p>
-              <p className="addr"><a href={brand.phoneHref}>{brand.phone}</a></p>
-            </div>
+            <FooterContact content={site.footerContent} />
           </div>
           <div className="foot-base">
             <div>{brand.copyright}</div>

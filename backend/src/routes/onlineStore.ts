@@ -149,6 +149,36 @@ const homeShowcase = z.object({
   images: z.array(z.object({ image: homeImg, href: homeHref })).max(3).default([]), // each picture can link to its own product
 });
 const home = z.object({ slides: z.array(homeSlide).max(10).default([]), showcases: z.array(homeShowcase).max(8).default([]) }).default({ slides: [], showcases: [] });
+const socialUrl = z.string().trim().max(500).refine(
+  (url) => !url || (/^https:\/\/\S+$/i.test(url) && URL.canParse(url)),
+  "Enter a full HTTPS address",
+);
+const richAddress = z.string().trim().max(12_000).transform(sanitizeDescription)
+  .refine((html) => htmlToText(html).length > 0, "Enter an address")
+  .refine((html) => htmlToText(html).length <= 400, "Keep the address under 400 characters");
+const footerContent = z.object({
+  html: z.string().max(12_000).transform((input) => {
+    const html = sanitizeDescription(input);
+    return htmlToText(html) || /<(?:img|iframe|hr)\b/i.test(html) ? html : "";
+  }).default(
+    "<p>Creating festive vibes reminiscent of India. Bringing authentic Indian festival celebrations to Canada &amp; USA.</p>" +
+    "<p>From premium eco-friendly Ganesh murtis to designer rakhis and beautiful decorations, we help you create those special festive moments that feel just like home.</p>",
+  ),
+  instagramUrl: socialUrl.default("https://www.instagram.com/theutsavvibe/"),
+  whatsappUrl: socialUrl.default("https://wa.me/c/14169046555"),
+  addressFormat: z.literal("html").default("html"),
+  addresses: z.array(richAddress).prefault([
+    "1985 Kipling Ave, Etobicoke, ON M9W 4J4, Canada",
+    "1939 Oak Tree Rd, Edison, NJ 08820, USA",
+    "298 Creekstone Hl SW, Calgary, AB T2X 5G4, Canada",
+  ]),
+  email: z.string().trim().max(254).pipe(z.union([z.literal(""), z.email()])).default("utsavvibe@gmail.com"),
+  phone: z.string().trim().max(45).refine((value) => {
+    const digits = value.replace(/\D/g, "");
+    return !value || (/^[\d\s()+.-]+$/.test(value) && digits.length >= 8 && digits.length <= 15);
+  }, "Enter a valid phone number (8 to 15 digits)").default("416-904-6555"),
+}).prefault({});
+
 export const prefs = z.object({
   soldBadge,
   home,
@@ -163,6 +193,7 @@ export const prefs = z.object({
   publicUrl: z.string().trim().max(200).refine((u) => !u || /^https?:\/\/[^\s/]+(:\d+)?$/.test(u.replace(/\/$/, "")), "Use a full address like https://utsavvibe.com").default(""),
   headerMenu: menu.default([{ label: "Shop", url: "/" }]),
   footerMenu: menu.default([]),
+  footerContent,
   // announcement pop-up shown once per visitor (until the text changes)
   popup: z.object({ enabled: z.boolean().default(false), title: z.string().trim().max(120).default(""), text: z.string().trim().max(1000).default("") }).default({ enabled: false, title: "", text: "" }),
 });

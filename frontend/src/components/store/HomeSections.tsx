@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { brand, celebrate, family, heroSlides, prebook, showcases, why } from "@/lib/brand";
-import type { HomeFaq } from "@/lib/store";
+import type { StoreFaq } from "@/lib/store";
 import { HeroSlider } from "./HeroSlider";
 import type { HomeContent } from "@/lib/store";
 
@@ -136,22 +136,34 @@ export function Celebrate({ market }: { market: string }) {
   );
 }
 
-export function Faq({ group }: { group: HomeFaq }) {
+type FaqImage = { src: string; alt: string; width: number; height: number };
+
+export const ganeshaFaqImage: FaqImage = {
+  src: "/theme/ganesha-faq.webp",
+  alt: "Ganesh murti framed by a floral mandap",
+  width: 700,
+  height: 619,
+};
+
+export function Faq({ group, image }: { group: StoreFaq; image?: FaqImage }) {
   return (
     <section className="th-faq">
-      <div className="th-faq-in">
-        <h2 className="th-title"><span className="acc">Frequently </span><span>Asked Questions</span></h2>
-        <p className="th-lead left">Everything you need to know about ordering from Utsav Vibe</p>
-        <div className="th-faq-list">
-          {group.items.map((f, i) => (
-            <details key={i} className="th-bevel" name="homepage-faq" open={i === 0}>
-              <summary>{f.q}</summary>
-              {f.format === "html"
-                ? <div className="faq-answer" dangerouslySetInnerHTML={{ __html: f.a }} />
-                : <p style={{ whiteSpace: "pre-line" }}>{f.a}</p>}
-            </details>
-          ))}
+      <div className={image ? "th-faq-in th-faq-with-image" : "th-faq-in"}>
+        <div className="th-faq-copy">
+          <h2 className="th-title"><span className="acc">Frequently </span><span>Asked Questions</span></h2>
+          <p className="th-lead left">Everything you need to know about ordering from Utsav Vibe</p>
+          <div className="th-faq-list">
+            {group.items.map((f, i) => (
+              <details key={i} className="th-bevel" name="storefront-faq" open={i === 0}>
+                <summary>{f.q}</summary>
+                {f.format === "html"
+                  ? <div className="faq-answer" dangerouslySetInnerHTML={{ __html: f.a }} />
+                  : <p style={{ whiteSpace: "pre-line" }}>{f.a}</p>}
+              </details>
+            ))}
+          </div>
         </div>
+        {image && <img className="th-faq-image" {...image} loading="lazy" />}
       </div>
     </section>
   );
