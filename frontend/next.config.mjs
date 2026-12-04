@@ -49,6 +49,7 @@ export default {
   async headers() {
     return [
       { source: "/:path*", headers: security },
+      { source: "/:market/pages/contact", headers: [{ key: "Content-Security-Policy", value: csp.replace("frame-src https://js.stripe.com", "frame-src https://js.stripe.com https://www.google.com") }] },
       // the admin and the API must never show up in search results
       { source: "/admin/:path*", headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow, noarchive" }, { key: "Cache-Control", value: "no-store" }] },
       { source: "/api/:path*", headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow" }] },

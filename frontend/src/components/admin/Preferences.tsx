@@ -1,12 +1,14 @@
 "use client";
 
 import { HomeEditor } from "./HomeEditor";
-import type { HomeContent } from "@/lib/store";
+import type { FooterContent, HomeContent } from "@/lib/store";
+import { htmlToText } from "@/lib/text";
+import { RichTextEditor } from "./RichTextEditor";
 import { toast } from "@/lib/toast";
 import { useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
 import { defaultStorefrontLogos } from "@/lib/brand";
-import { maxLen, required } from "@/lib/validators";
+import { email, maxLen, phone, required } from "@/lib/validators";
 import { FieldError, useValidation } from "./validation";
 import { useApi } from "./hooks";
 import { useDirty, useUnsavedGuard } from "./unsaved";
@@ -20,18 +22,29 @@ type LogoSlot = keyof typeof defaultStorefrontLogos;
 const logoFields = { headerLogo: "Header logo image", footerLogo: "Footer logo image" } as const;
 const SECTIONS = [["pf-store", "Storefront"], ["pf-logos", "Logos"], ["pf-home", "Home page"], ["pf-sold", "Sold badge"], ["pf-seo", "Search results"], ["pf-popup", "Pop-up"], ["pf-header", "Header menu"], ["pf-footer", "Footer menu"]] as const;
 const logoSlots = ["headerLogo", "footerLogo"] as const;
+const footerLinks = [["instagramUrl", "Instagram link"], ["whatsappUrl", "WhatsApp link"]] as const;
+const footerHtmlLimit = 12_000;
+const emptyFooter: FooterContent = { html: "", instagramUrl: "", whatsappUrl: "", addresses: [], email: "", phone: "" };
 
-type Prefs = { home: HomeContent; soldBadge: SoldBadgeCfg; headerLogo: string; footerLogo: string; storeName: string; announcement: string; tagline: string; metaTitle: string; metaDescription: string; publicUrl: string; headerMenu: Item[]; footerMenu: Item[]; popup: { enabled: boolean; title: string; text: string } };
+const socialLinkError = (value: string) => {
+  const url = value.trim();
+  return maxLen(url, 500, "The link") || (url && (!/^https:\/\/\S+$/i.test(url) || !URL.canParse(url))
+    ? "Enter a full HTTPS address"
+    : "");
+};
+
+type Prefs = { home: HomeContent; soldBadge: SoldBadgeCfg; headerLogo: string; footerLogo: string; storeName: string; announcement: string; tagline: string; metaTitle: string; metaDescription: string; publicUrl: string; headerMenu: Item[]; footerMenu: Item[]; footerContent: FooterContent; popup: { enabled: boolean; title: string; text: string } };
 
 export function Preferences() {
   const { data, error } = useApi<Prefs>("/online-store/preferences");
   const [p, setP] = useState<Prefs | null>(null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [saving, setSaving] = useState(false);
+  const [footerReset, setFooterReset] = useState(0);
   const [uploading, setUploading] = useState<LogoSlot | null>(null);
   const [uploadError, setUploadError] = useState("");
   const busy = saving || uploading !== null;
-  useEffect(() => { if (data) setP({ ...data, home: data.home ?? { slides: [], showcases: [] }, soldBadge: { ...DEFAULT_SOLD, ...(data.soldBadge ?? {}) } }); }, [data]);
+  useEffect(() => { if (data) setP({ ...data, home: data.home ?? { slides: [], showcases: [] }, soldBadge: { ...DEFAULT_SOLD, ...(data.soldBadge ?? {}) }, footerContent: { ...emptyFooter, ...data.footerContent } }); }, [data]);
   const [badgeUp, setBadgeUp] = useState(false);
   const setBadge = (patch: Partial<SoldBadgeCfg>) => setP((c) => c && { ...c, soldBadge: { ...c.soldBadge, ...patch } });
   const uploadBadge = async (file: File) => {
@@ -57,10 +70,20 @@ export function Preferences() {
     publicUrl: p && p.publicUrl.trim() && !/^https?:\/\/[^\s/]+(:\d+)?\/?$/.test(p.publicUrl.trim()) ? "Use a full address like https://utsavvibe.com" : "",
     announcement: p ? maxLen(p.announcement, 200, "The announcement") : "",
     tagline: p ? maxLen(p.tagline, 160, "The tagline") : "",
+    footerHtml: p ? maxLen(p.footerContent.html, footerHtmlLimit, "The footer text") : "",
+    instagramUrl: p ? socialLinkError(p.footerContent.instagramUrl) : "",
+    whatsappUrl: p ? socialLinkError(p.footerContent.whatsappUrl) : "",
+    footerEmail: p ? email(p.footerContent.email) || maxLen(p.footerContent.email, 254, "The email address") : "",
+    footerPhone: p ? phone(p.footerContent.phone) || maxLen(p.footerContent.phone, 45, "The phone number") : "",
+    ...Object.fromEntries((p?.footerContent.addresses ?? []).map((address, index) => [
+      `footerAddress-${index}`, required(htmlToText(address), "Enter an address") || maxLen(htmlToText(address), 400, "The address") || maxLen(address, footerHtmlLimit, "The formatted address"),
+    ])),
     metaTitle: p ? maxLen(p.metaTitle, 70, "The title") : "",
     metaDescription: p ? maxLen(p.metaDescription, 320, "The description") : "",
   });
   const { dirty, markSaved, saved } = useDirty(p, !!p);
+  const editFooter = (patch: Partial<FooterContent>) =>
+    setP((current) => current && { ...current, footerContent: { ...current.footerContent, ...patch } });
   const uploadLogo = async (slot: LogoSlot, file: File) => {
     setUploadError("");
     setMsg(null);
@@ -85,14 +108,30 @@ export function Preferences() {
       setUploading(null);
     }
   };
-  const discard = () => { if (!confirm("Discard your changes and go back to the saved version?")) return; const v = saved<Prefs>(); if (v) setP(v); setMsg(null); val.reset(); toast.info("Changes discarded"); };
+  const discard = () => { if (!confirm("Discard your changes and go back to the saved version?")) return; const v = saved<Prefs>(); if (v) { setP(v); setFooterReset((n) => n + 1); } setMsg(null); val.reset(); toast.info("Changes discarded"); };
   const save = async (): Promise<boolean> => {
     if (!p || busy || !val.submit()) return false;
     setSaving(true); setMsg(null);
     let ok = false;
     try {
       const clean = (m: Item[]) => m.map((x) => ({ label: x.label.trim(), url: x.url.trim(), ...(x.children?.length ? { children: x.children.map((c) => ({ label: c.label.trim(), url: c.url.trim() })) } : {}) }));
-      await api("/online-store/preferences", { method: "PUT", json: { ...p, headerMenu: clean(p.headerMenu), footerMenu: clean(p.footerMenu) } }); setMsg({ ok: true, text: "Preferences saved. Storefront changes may take a short time to appear." }); markSaved(); toast.success("Preferences saved"); ok = true; }
+      const result = await api<Prefs>("/online-store/preferences", {
+        method: "PUT", json: { ...p, headerMenu: clean(p.headerMenu), footerMenu: clean(p.footerMenu) },
+      });
+      if (result.footerContent) {
+        const footerContent = { ...emptyFooter, ...result.footerContent };
+        setP((current) => current && { ...current, footerContent });
+        if (footerContent.html !== p.footerContent.html || JSON.stringify(footerContent.addresses) !== JSON.stringify(p.footerContent.addresses)) {
+          setFooterReset((n) => n + 1);
+        }
+        markSaved({ ...p, footerContent });
+      } else {
+        markSaved();
+      }
+      setMsg({ ok: true, text: "Preferences saved. Storefront changes may take a short time to appear." });
+      toast.success("Preferences saved");
+      ok = true;
+    }
     catch (e) { setMsg({ ok: false, text: (e as Error).message }); }
     setSaving(false);
     return ok;
@@ -143,7 +182,8 @@ export function Preferences() {
   const footLogo = p ? p.footerLogo || defaultStorefrontLogos.footerLogo : "";
   const host = p ? (p.publicUrl.trim() || "utsavvibe.com").replace(/^https?:\/\//, "").replace(/\/$/, "") : "";
   const title = p ? (p.metaTitle.trim() || p.storeName) : "";
-  const dirtyTag = (id: string) => (id === "pf-home" && p && data && JSON.stringify(p.home) !== JSON.stringify(data.home ?? { slides: [], showcases: [] })) || (id === "pf-sold" && p && data && JSON.stringify(p.soldBadge) !== JSON.stringify(data.soldBadge)) || (id === "pf-store" && p && data && (p.storeName !== data.storeName || p.tagline !== data.tagline || p.publicUrl !== data.publicUrl || p.announcement !== data.announcement)) || (id === "pf-logos" && p && data && (p.headerLogo !== data.headerLogo || p.footerLogo !== data.footerLogo)) || (id === "pf-seo" && p && data && (p.metaTitle !== data.metaTitle || p.metaDescription !== data.metaDescription)) || (id === "pf-popup" && p && data && JSON.stringify(p.popup) !== JSON.stringify(data.popup)) || (id === "pf-header" && p && data && JSON.stringify(p.headerMenu) !== JSON.stringify(data.headerMenu)) || (id === "pf-footer" && p && data && JSON.stringify(p.footerMenu) !== JSON.stringify(data.footerMenu));
+  const savedPrefs = saved<Prefs>();
+  const dirtyTag = (id: string) => (id === "pf-home" && p && data && JSON.stringify(p.home) !== JSON.stringify(data.home ?? { slides: [], showcases: [] })) || (id === "pf-sold" && p && data && JSON.stringify(p.soldBadge) !== JSON.stringify(data.soldBadge)) || (id === "pf-store" && p && data && (p.storeName !== data.storeName || p.tagline !== data.tagline || p.publicUrl !== data.publicUrl || p.announcement !== data.announcement)) || (id === "pf-logos" && p && data && (p.headerLogo !== data.headerLogo || p.footerLogo !== data.footerLogo)) || (id === "pf-seo" && p && data && (p.metaTitle !== data.metaTitle || p.metaDescription !== data.metaDescription)) || (id === "pf-popup" && p && data && JSON.stringify(p.popup) !== JSON.stringify(data.popup)) || (id === "pf-header" && p && data && JSON.stringify(p.headerMenu) !== JSON.stringify(data.headerMenu)) || (id === "pf-footer" && p && savedPrefs && (JSON.stringify(p.footerMenu) !== JSON.stringify(savedPrefs.footerMenu) || JSON.stringify(p.footerContent) !== JSON.stringify(savedPrefs.footerContent)));
 
   return (
     <>
@@ -178,7 +218,7 @@ export function Preferences() {
               <header><h3>Storefront</h3><p>The basics customers see on every page.</p></header>
               <div className="pf-grid2">
                 {f("storeName", "Store name", "Shown in the header, footer and browser tab.", false, 60)}
-                {f("tagline", "Footer tagline", undefined, false, 160)}
+                {f("tagline", "Store tagline", "Used as the homepage search description when no description is set.", false, 160)}
               </div>
               {f("publicUrl", "Public store URL", "The address customers use, like https://utsavvibe.com. QR codes on labels open product pages here, so phones must be able to reach it. Leave empty to use the address you are browsing.")}
               {f("announcement", "Announcement bar", "Leave empty to show the free-shipping message for the customer's market.", false, 200)}
@@ -321,8 +361,79 @@ export function Preferences() {
 
             <section id="pf-header"><MenuCard id="header" title="Header menu" hint="Links across the top of every storefront page. A link of / is the shop home. Add drop-down links under an item to show a menu when visitors point at it." items={p.headerMenu} onChange={(headerMenu) => setP({ ...p, headerMenu })} val={val} quick={quick} suggest={suggest} subs /></section>
             <section id="pf-footer">
-              <div className="pf-pv foot" aria-label="Footer preview"><img src={footLogo} alt="" /><p>{p.tagline || "Your tagline"}</p><ul>{p.footerMenu.slice(0, 8).map((m, i) => <li key={i}>{m.label || "…"}</li>)}</ul></div>
+              <div className="pf-pv foot" aria-label="Footer preview"><img src={footLogo} alt="" />{p.footerContent.html && <p>{htmlToText(p.footerContent.html)}</p>}<ul>{p.footerMenu.slice(0, 8).map((m, i) => <li key={i}>{m.label || "…"}</li>)}</ul></div>
               <MenuCard id="footer" title="Footer menu" hint="Links at the bottom of every page. Good for policies and contact." items={p.footerMenu} onChange={(footerMenu) => setP({ ...p, footerMenu })} val={val} quick={quick} suggest={suggest} />
+              <section className="card pf-sec" aria-labelledby="pf-footer-content">
+                <header><h3 id="pf-footer-content">Footer text and social links</h3><p>Shown beneath the footer logo. Clear a link to hide that icon.</p></header>
+                <div className="field">
+                  <label>Footer text</label>
+                  <RichTextEditor
+                    label="Footer text"
+                    value={p.footerContent.html}
+                    onChange={(html) => editFooter({ html })}
+                    resetKey={`footer-${footerReset}`}
+                    invalid={!!val.err("footerHtml")}
+                    onBlur={() => val.touch("footerHtml")}
+                    readOnly={busy}
+                    placeholder="Write your footer text?"
+                  />
+                  <FieldError k="footerHtml" msg={val.err("footerHtml")} />
+                </div>
+                <div className="pf-grid2">
+                  {footerLinks.map(([key, label]) => (
+                    <div className="field" key={key}>
+                      <label htmlFor={`pf-${key}`}>{label}</label>
+                      <input id={`pf-${key}`} type="url" inputMode="url" value={p.footerContent[key]}
+                        onChange={(event) => editFooter({ [key]: event.target.value })} disabled={busy} {...val.props(key)} />
+                      <FieldError k={key} msg={val.err(key)} />
+                    </div>
+                  ))}
+                </div>
+                <section aria-labelledby="pf-footer-addresses">
+                  <header><h3 id="pf-footer-addresses">Addresses and contact</h3><p>Shown in the Address column of the storefront footer.</p></header>
+                  {p.footerContent.addresses.map((address, index) => {
+                    const key = `footerAddress-${index}`;
+                    return (
+                      <div className="field" key={key}>
+                        <label>Address {index + 1}</label>
+                        <RichTextEditor
+                          label={`Address ${index + 1}`}
+                          value={address}
+                          onChange={(html) => editFooter({ addresses: p.footerContent.addresses.map((line, i) => i === index ? html : line) })}
+                          resetKey={`${key}-${footerReset}`}
+                          invalid={!!val.err(key)}
+                          onBlur={() => val.touch(key)}
+                          readOnly={busy}
+                          placeholder="Write the address"
+                        />
+                        <FieldError k={key} msg={val.err(key)} />
+                        <button type="button" disabled={busy} aria-label={`Remove address ${index + 1}`} onClick={() => {
+                          editFooter({ addresses: p.footerContent.addresses.filter((_, i) => i !== index) });
+                          setFooterReset((n) => n + 1);
+                          val.reset();
+                        }}>Remove address</button>
+                      </div>
+                    );
+                  })}
+                  <div className="field">
+                    <button type="button" disabled={busy} onClick={() => editFooter({ addresses: [...p.footerContent.addresses, ""] })}>Add address</button>
+                  </div>
+                  <div className="pf-grid2">
+                    <div className="field">
+                      <label htmlFor="footerEmail">Email address</label>
+                      <input id="footerEmail" type="email" value={p.footerContent.email} disabled={busy} {...val.props("footerEmail")}
+                        onChange={(event) => editFooter({ email: event.target.value })} />
+                      <FieldError k="footerEmail" msg={val.err("footerEmail")} />
+                    </div>
+                    <div className="field">
+                      <label htmlFor="footerPhone">Phone number</label>
+                      <input id="footerPhone" type="tel" value={p.footerContent.phone} disabled={busy} {...val.props("footerPhone")}
+                        onChange={(event) => editFooter({ phone: event.target.value })} />
+                      <FieldError k="footerPhone" msg={val.err("footerPhone")} />
+                    </div>
+                  </div>
+                </section>
+              </section>
             </section>
           </div>
 

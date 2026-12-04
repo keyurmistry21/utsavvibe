@@ -43,15 +43,21 @@ export type SoldBadgeCfg = { style: "tag" | "ribbon" | "stamp" | "circle" | "ban
 export type HomeSlide = { image: string; alt: string; sub: string; title1: string; title2: string; text: string; button: string; href: string };
 export type HomeShowcase = { small: string; title1: string; title2: string; text: string; button: string; href: string; reverse: boolean; tint: boolean; images: { image: string; href: string }[] };
 export type HomeContent = { slides: HomeSlide[]; showcases: HomeShowcase[] };
-export type Site = { home?: HomeContent; soldBadge?: SoldBadgeCfg; headerLogo: string; footerLogo: string; publicUrl?: string; storeName: string; announcement: string; tagline: string; metaTitle: string; metaDescription: string; headerMenu: MenuItem[]; footerMenu: MenuItem[]; popup?: { enabled: boolean; title: string; text: string } };
+export type FooterContent = {
+  html: string; instagramUrl: string; whatsappUrl: string;
+  addresses: string[]; addressFormat?: "html"; email: string; phone: string;
+};
+export type Site = { home?: HomeContent; soldBadge?: SoldBadgeCfg; headerLogo: string; footerLogo: string; publicUrl?: string; storeName: string; announcement: string; tagline: string; metaTitle: string; metaDescription: string; headerMenu: MenuItem[]; footerMenu: MenuItem[]; footerContent?: FooterContent; popup?: { enabled: boolean; title: string; text: string } };
 const defaultSite: Site = { headerLogo: "", footerLogo: "", storeName: "UtsavVibe", announcement: "", tagline: "Festive & devotional gifts for every celebration.", metaTitle: "", metaDescription: "", headerMenu: [{ label: "Shop", url: "/" }], footerMenu: [] };
 // never let a CMS hiccup take the whole storefront down: fall back to the defaults
 export const getSite = async (): Promise<Site> => {
   try { return { ...defaultSite, ...((await get<Site>("/site")) ?? {}) }; } catch { return defaultSite; }
 };
 export type FaqItem = { q: string; a: string; format?: "html" };
-export type HomeFaq = { items: FaqItem[] };
-export const getHomeFaq = () => get<HomeFaq>("/faq/home", true);
+export type StoreFaq = { items: FaqItem[] };
+export const getFaq = (shortcode: `[faq:${string}]`) =>
+  get<StoreFaq>(`/faq/${encodeURIComponent(shortcode.slice("[faq:".length, -1))}`, true);
+export const getHomeFaq = () => getFaq("[faq:home]");
 export type HomeTestimonials = {
   heading: string; accent: string; description: string;
   slidesPerView: number; showArrows: boolean; showDots: boolean;

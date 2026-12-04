@@ -5,8 +5,10 @@ import { Prisma } from "@prisma/client";
 import Stripe from "stripe";
 import { prisma, parseJson, nextOrderNumber } from "../db.js";
 import { pickShipping, priceTotals, taxRateFor } from "../money.js";
-import { htmlToText } from "../html.js";
-import { expandFaqShortcodes, getFaqGroup, HOME_FAQ_ID } from "../faq.js";
+import { escapeHtml, htmlToText } from "../html.js";
+import { sendMail } from "../mail.js";
+import { rateLimit } from "../rateLimit.js";
+import { expandFaqShortcodes, faqId, getFaqGroup } from "../faq.js";
 import { taxBreakdownFor } from "../money.js";
 import { latestPosts } from "../instagram.js";
 import { expandTestimonialShortcodes, getHomeTestimonials } from "../testimonials.js";
@@ -96,6 +98,37 @@ storeRouter.get("/instagram", async (_req, res) => {
   res.json({ posts: await latestPosts(9) });
 });
 
+const contactInput = z.object({
+  name: z.string().trim().min(1).max(100),
+  email: z.string().trim().max(254).email(),
+  phone: z.string().trim().max(45).optional(),
+  message: z.string().trim().min(1).max(4000),
+  consent: z.literal(true),
+});
+
+storeRouter.post("/contact", rateLimit({ windowMs: 15 * 60_000, max: 5 }), async (req, res) => {
+  const contact = contactInput.safeParse(req.body);
+  if (!contact.success) {
+    return void res.status(400).json({ error: "Enter your name, a valid email address and a message, and agree to the Privacy Policy." });
+  }
+
+  const { name, email, phone, message } = contact.data;
+  const text = [`Name: ${name}`, `Email: ${email}`, ...(phone ? [`Phone: ${phone}`] : []), "", message].join("\n");
+  const result = await sendMail({
+    kind: "contact",
+    to: "utsavvibe@gmail.com",
+    replyTo: email,
+    subject: "New Utsav Vibe contact message",
+    text,
+    html: `<p>${escapeHtml(text).replace(/\r?\n/g, "<br>")}</p>`,
+  });
+
+  if (result.status !== "sent") {
+    return void res.status(503).json({ error: "We couldn't send your message. Please try again or email us directly." });
+  }
+  res.status(204).end();
+});
+
 // Redirect table for the storefront proxy (old URL -> new URL). Public: it only maps addresses that already exist on the old site.
 storeRouter.get("/redirects", async (_req, res) => {
   res.setHeader("Cache-Control", "public, max-age=30");
@@ -104,8 +137,9 @@ storeRouter.get("/redirects", async (_req, res) => {
 
 storeRouter.get("/testimonials/home", async (_req, res) => res.json(await getHomeTestimonials()));
 
-storeRouter.get("/faq/home", async (_req, res) => {
-  const group = await getFaqGroup(HOME_FAQ_ID);
+storeRouter.get("/faq/:id", async (req, res) => {
+  const id = faqId.safeParse(req.params.id);
+  const group = id.success ? await getFaqGroup(id.data) : null;
   res.json(group && { name: group.name, items: group.items });
 });
 
