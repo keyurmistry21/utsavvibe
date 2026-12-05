@@ -1,5 +1,6 @@
 import type { MetadataRoute } from "next";
-import { getCollections, getGallery, getMarkets, getPosts, getPolicyLinks, getProducts, getSite } from "@/lib/store";
+import { festivalPageNames } from "@/lib/festivalPages";
+import { getCollections, getGallery, getMarkets, getPage, getPosts, getPolicyLinks, getProducts, getSite } from "@/lib/store";
 import { absUrl, hreflang, siteOrigin } from "@/lib/seo";
 
 // Built from live data on request; a backend hiccup must not break the build.
@@ -36,6 +37,12 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     for (const p of posts) out.push({ url: url(def, `/blog/${p.handle}`), lastModified: p.publishedAt, changeFrequency: "monthly", priority: 0.6 });
     for (const p of policies) out.push({ url: url(def, `/policies/${p.key}`), changeFrequency: "yearly", priority: 0.3 });
     const pages = new Set([...site.headerMenu, ...site.footerMenu].map((l) => /^\/pages\/([^/?#]+)/.exec(l.url)?.[1]).filter((h): h is string => !!h));
+    const festivalHandles = Object.keys(festivalPageNames);
+    const published = await Promise.all(festivalHandles.map((handle) => getPage(handle).catch(() => null)));
+    festivalHandles.forEach((handle, index) => {
+      if (published[index]) pages.add(handle);
+      else pages.delete(handle);
+    });
     for (const h of pages) out.push({ url: url(def, `/pages/${h}`), changeFrequency: "yearly", priority: 0.4 });
   }
   return out;

@@ -1,19 +1,17 @@
-const badges = [
-  { file: "secure-payment", alt: "Secure payment gateway" },
-  { file: "quality-guaranteed", alt: "Quality guaranteed" },
-  { file: "authentic-products", alt: "Authentic products" },
-  { file: "safe-packaging", alt: "Safe packaging" },
-];
+import type { CSSProperties } from "react";
+import type { FestivalSection } from "@/lib/festivalPages";
 
-export function StoreAssurances() {
+export function StoreAssurances({ section, className, style }: {
+  section: Extract<FestivalSection, { kind: "assurances" }>;
+  className: string;
+  style: CSSProperties;
+}) {
+  const badges = section.items.filter(({ image }) => image.src);
+  if (!badges.length) return null;
   return (
-    <section className="store-assurances" aria-label="Shopping assurances">
-      <ul>
-        {badges.map(({ file, alt }) => (
-          <li key={file}>
-            <img src={`/theme/ganesha/${file}.webp`} alt={alt} width={316} height={368} loading="lazy" />
-          </li>
-        ))}
+    <section className="store-assurances" aria-label={section.title}>
+      <ul className={className} style={style}>
+        {badges.map(({ id, image }) => <li key={id}><img {...image} loading="lazy" /></li>)}
       </ul>
     </section>
   );

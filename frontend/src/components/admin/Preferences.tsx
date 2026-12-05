@@ -1,5 +1,7 @@
 "use client";
 
+import Link from "next/link";
+import { festivalPageNames } from "@/lib/festivalPages";
 import { HomeEditor } from "./HomeEditor";
 import type { FooterContent, HomeContent } from "@/lib/store";
 import { htmlToText } from "@/lib/text";
@@ -198,7 +200,15 @@ export function Preferences() {
       {p && (
         <div className="pf-wrap">
           <nav className="pf-nav" aria-label="Sections">
-            {SECTIONS.map(([id, label]) => <button key={id} className={active === id ? "on" : ""} onClick={() => go(id)}>{label}{dirtyTag(id) && <i title="Unsaved changes" />}</button>)}
+            {SECTIONS.map(([id, label]) => (
+              <div className="pf-nav-item" key={id}>
+                <button className={active === id ? "on" : ""} onClick={() => go(id)}>{label}{dirtyTag(id) && <i title="Unsaved changes" />}</button>
+                {id === "pf-home" && <Link className="pf-nav-link" href="/admin/online-store/preferences/product-filters">Product Filter Setting</Link>}
+                {id === "pf-home" && Object.entries(festivalPageNames).map(([handle, name]) => (
+                  <Link key={handle} className="pf-nav-link" href={`/admin/online-store/preferences/${handle}`}>{name}</Link>
+                ))}
+              </div>
+            ))}
           </nav>
 
           <div className="pf-main">

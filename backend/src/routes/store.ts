@@ -20,7 +20,9 @@ import { stripe } from "../stripe.js";
 import { createCheckoutSession } from "../checkout.js";
 import { imageUrls } from "../storage.js";
 import { sendOrderConfirmation } from "../orderEmails.js";
+import { festivalPageHandles, publicFestivalPage } from "../festivalPages.js";
 import { loadPrefs } from "./onlineStore.js";
+import { loadProductFilters } from "../productFilters.js";
 import { publicPolicy, publishedPolicies } from "./policies.js";
 import { publicCollection, publicCollections } from "./collections.js";
 import { publicPost, publicPosts } from "./blog.js";
@@ -43,6 +45,7 @@ storeRouter.get("/markets", async (_req, res) => {
 
 // Store name, announcement, menus: one call for the storefront layout.
 storeRouter.get("/site", async (_req, res) => res.json(await loadPrefs()));
+storeRouter.get("/product-filters", async (_req, res) => res.json(await loadProductFilters()));
 
 // QR / barcode landing: SKU or barcode -> the product page (variant highlighted) in the requested market, else the first market selling it.
 storeRouter.get("/lookup/:code", async (req, res) => {
@@ -150,6 +153,14 @@ storeRouter.get("/policies/:key", async (req, res) => {
   const { html: content, testimonialEmbeds } = await expandTestimonialShortcodes(await expandFaqShortcodes(p.content));
   res.json({ ...p, content, testimonialEmbeds });
 });
+
+for (const handle of festivalPageHandles) {
+  storeRouter.get("/" + handle + "-page", async (_req, res) => {
+    const page = await publicFestivalPage(handle);
+    if (!page) return void res.status(404).json({ error: "page not found" });
+    res.json(page);
+  });
+}
 
 storeRouter.get("/pages", async (_req, res) => {
   res.json(await prisma.page.findMany({ where: { visible: true }, orderBy: { title: "asc" }, select: { handle: true, title: true } }));
