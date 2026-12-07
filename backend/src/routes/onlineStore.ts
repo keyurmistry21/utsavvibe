@@ -1,6 +1,8 @@
 import { Router, raw } from "express";
+import { loadProductFilters, productFiltersInput, saveProductFilters } from "../productFilters.js";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
+import { festivalPageHandles, festivalPageInput, loadFestivalPage, saveFestivalPage } from "../festivalPages.js";
 import { testimonialsRouter } from "./testimonials.js";
 import { prisma, parseJson } from "../db.js";
 import { processImage } from "../images.js";
@@ -210,6 +212,22 @@ onlineStoreRouter.post("/preferences/logos", raw({ type: "application/octet-stre
   const id = `logo-${randomUUID()}`;
   await saveFile(`${id}.webp`, full);
   res.status(201).json({ url: imageUrls(id).url });
+});
+
+for (const handle of festivalPageHandles) {
+  const path = "/preferences/" + handle;
+  const input = festivalPageInput(handle);
+  onlineStoreRouter.get(path, async (_req, res) => res.json(await loadFestivalPage(handle)));
+  onlineStoreRouter.put(path, async (req, res) => {
+    const saved = await saveFestivalPage(handle, input.parse(req.body));
+    if (!saved) return void res.status(409).json({ error: "This page changed in another session. Reload the editor to see the latest version." });
+    res.json(saved);
+  });
+}
+
+onlineStoreRouter.get("/preferences/product-filters", async (_req, res) => res.json(await loadProductFilters()));
+onlineStoreRouter.put("/preferences/product-filters", async (req, res) => {
+  res.json(await saveProductFilters(productFiltersInput.parse(req.body)));
 });
 
 onlineStoreRouter.get("/preferences", async (_req, res) => res.json(await loadPrefs()));

@@ -1,3 +1,6 @@
+import type { FestivalPageHandle, PublicFestivalSection } from "./festivalPages";
+import { defaultProductFilters, type ProductFilterSetting } from "./productFilters";
+
 // Server-side data access for the storefront (runs in Next server components).
 const BACKEND = process.env.BACKEND_URL ?? "http://localhost:4000";
 
@@ -66,6 +69,10 @@ export type HomeTestimonials = {
 export type TestimonialEmbeds = Record<string, HomeTestimonials>;
 export const getHomeTestimonials = () => get<HomeTestimonials>("/testimonials/home", true).catch(() => null);
 export type CmsPage = { handle: string; title: string; content: string; testimonialEmbeds?: TestimonialEmbeds; seoTitle: string; seoDescription: string };
+export const getProductFilters = async () =>
+  (await get<ProductFilterSetting[]>("/product-filters", true).catch(() => null)) ?? defaultProductFilters;
+
+export const getFestivalPage = (handle: FestivalPageHandle) => get<{ sections: PublicFestivalSection[] }>(`/${handle}-page`, true);
 export const getPage = (handle: string) => get<CmsPage>(`/pages/${encodeURIComponent(handle)}`, true) // not cached: Next keeps a stale 200 forever when the page later becomes a 404 (hidden/deleted);
 /** "/pages/about" is relative to the market being browsed; full links are left alone. */
 export const menuHref = (code: string, url: string) => (url.startsWith("/") ? `/${code}${url === "/" ? "" : url}` : url);
