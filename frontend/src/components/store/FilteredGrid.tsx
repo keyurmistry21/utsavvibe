@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useId, useMemo, useRef, useState, type CSSProperties } from "react";
-import { fromPrice, type StoreProduct } from "@/lib/store";
+import type { ProductListingSettings } from "@/lib/productListingSettings";
+import { listingTitle, type ProductListing } from "@/lib/productListings";
 import { collectionVariantOptions } from "@/lib/collectionOptions";
 import { money } from "@/lib/api";
 import { productFilterNames, type ProductFilterId, type ProductFilterSetting } from "@/lib/productFilters";
@@ -106,17 +107,18 @@ function FilterFields({ filters, update, options, currency, groups }: {
   });
 }
 
-export function FilteredGrid({ market, products, filterSettings }: {
+export function FilteredGrid({ market, listings, filterSettings, listingSettings }: {
   market: string;
-  products: StoreProduct[];
+  listings: ProductListing[];
   filterSettings: ProductFilterSetting[];
+  listingSettings: ProductListingSettings;
 }) {
   const [filters, setFilters] = useState<Filters>(emptyFilters);
   const [draft, setDraft] = useState<Filters | null>(null);
   const [sort, setSort] = useState<Sort>("featured");
   const dialog = useRef<HTMLDialogElement>(null);
   const dialogId = useId();
-  const currency = products[0]?.currency ?? "";
+  const currency = listings[0]?.product.currency ?? "";
 
   useEffect(() => {
     const mobile = window.matchMedia(mobileFilterQuery);
@@ -131,39 +133,36 @@ export function FilteredGrid({ market, products, filterSettings }: {
     const tags = new Set<string>();
     let min = Infinity;
     let max = -Infinity;
-    const rows = products.map((product) => {
+    const rows = listings.map((listing) => {
+      const { product, variant } = listing;
       product.tags.forEach((tag) => tags.add(tag));
-      const dimensions = product.variants.map((variant) => {
-        const options = collectionVariantOptions(variant.options);
-        options.sizes.forEach((size) => sizes.add(size));
-        options.colors.forEach((color) => colors.add(color));
-        return options;
-      });
-      const price = fromPrice(product);
+      const dimensions = collectionVariantOptions(variant?.options ?? {});
+      dimensions.sizes.forEach((size) => sizes.add(size));
+      dimensions.colors.forEach((color) => colors.add(color));
+      const price = variant?.price ?? null;
       if (price !== null) {
         min = Math.min(min, price);
         max = Math.max(max, price);
       }
-      return { product, price, dimensions, inStock: product.variants.some((variant) => variant.inStock) };
+      return { listing, price, dimensions, inStock: variant?.inStock ?? false };
     });
     const byName = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true });
     const bounds: PriceRange | null = min < max ? [min, max] : null;
     return { rows, options: { sizes: [...sizes].sort(byName), colors: [...colors].sort(byName), tags: [...tags].sort(byName), bounds } };
-  }, [products]);
+  }, [listings]);
 
   const shown = useMemo(() => {
     const matchOptions = (selected: string[], options: string[]) => !selected.length || selected.some((value) => options.includes(value));
-    const result = rows.filter(({ product, price, dimensions, inStock }) => {
+    const result = rows.filter(({ listing: { product }, price, dimensions, inStock }) => {
       if (filters.price && (price === null || price < filters.price[0] || price > filters.price[1])) return false;
       if (filters.tags.length && !filters.tags.some((tag) => product.tags.includes(tag))) return false;
-      if ((filters.sizes.length || filters.colors.length) && !dimensions.some(({ sizes, colors }) =>
-        matchOptions(filters.sizes, sizes) && matchOptions(filters.colors, colors))) return false;
+      if (!matchOptions(filters.sizes, dimensions.sizes) || !matchOptions(filters.colors, dimensions.colors)) return false;
       return !filters.availability || inStock === (filters.availability === "in-stock");
     });
     if (sort === "low") result.sort((a, b) => (a.price ?? Infinity) - (b.price ?? Infinity));
     if (sort === "high") result.sort((a, b) => (b.price ?? -Infinity) - (a.price ?? -Infinity));
-    if (sort === "az") result.sort((a, b) => a.product.title.localeCompare(b.product.title));
-    return result.map(({ product }) => product);
+    if (sort === "az") result.sort((a, b) => listingTitle(a.listing).localeCompare(listingTitle(b.listing)));
+    return result.map(({ listing }) => listing);
   }, [rows, filters, sort]);
 
   const groups = filterSettings.filter(({ id, visible }) => {
@@ -196,7 +195,7 @@ export function FilteredGrid({ market, products, filterSettings }: {
             </select>
           </label>
         </div>
-        {shown.length ? <ProductGrid market={market} products={shown} /> : <div className="sf-empty"><h3>No products match</h3><p>Try widening the price range or clearing a filter.</p></div>}
+        {shown.length ? <ProductGrid key={JSON.stringify([filters, sort])} market={market} listings={shown} settings={listingSettings} /> : <div className="sf-empty"><h3>No products match</h3><p>Try widening the price range or clearing a filter.</p></div>}
       </div>
       {hasFilters && <dialog id={dialogId} ref={dialog} className="cf-drawer" aria-labelledby={dialogId + "-heading"} onClose={() => setDraft(null)}
         onClick={(event) => { if (event.target === event.currentTarget) event.currentTarget.close(); }}>

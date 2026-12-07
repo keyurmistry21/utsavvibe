@@ -1,56 +1,59 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { money } from "@/lib/api";
 import type { StoreProduct } from "@/lib/store";
+import { productVariantImage, variantForProductImage } from "@/lib/variantImages";
 import { useCart } from "./cart";
 import { ArrowRight } from "../Icons";
 import { track } from "@/lib/track";
 import { usePdpImage } from "./PdpImage";
 
 /** Variant chips, big animated price, quantity and one Add to cart button that flies the product to the cart icon. */
-export function AddToCart({ product, market, highlight }: { product: StoreProduct; market: string; highlight?: string }) {
+export function AddToCart({ product, market, initialVariantId, scanned }: { product: StoreProduct; market: string; initialVariantId?: string; scanned?: boolean }) {
   const { add, lines } = useCart();
-  const { url: shownUrl, set: showImage } = usePdpImage();
+  const { url: imageUrl, galleryUrl, set: showImage } = usePdpImage();
+  const searchParams = useSearchParams();
   const multi = product.variants.length > 1;
-  const start = product.variants.find((v) => v.id === highlight) ?? product.variants.find((v) => v.inStock && v.price != null) ?? product.variants[0];
-  const [sel, setSel] = useState(start?.id);
+  const start = product.variants.find((v) => v.id === initialVariantId) ?? product.variants[0];
+  const variantId = searchParams.get("variant");
+  const v = product.variants.find((option) => option.id === variantId) ?? start;
+  const shownVariantId = useRef(start?.id);
   const [qty, setQty] = useState(1);
   const [done, setDone] = useState(false);
   const [gone, setGone] = useState<Record<string, number | null>>({}); // live stock per variant from the server (null = unlimited)
   const btn = useRef<HTMLButtonElement>(null);
-  const v = product.variants.find((x) => x.id === sel) ?? start;
 
-  useEffect(() => { const im = start ? imageForVariant(start.id) : null; if (im) showImage(im); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, []);
-  // which variant a picture belongs to: its own assigned image; else a variant name in the picture's description; else, when no variant has
-  // an image assigned and there is one picture per variant, the same position
-  const variantForImage = (url: string) => {
-    const direct = product.variants.find((x) => x.imageUrl === url);
-    if (direct) return direct;
-    const n = product.images.findIndex((im) => im.url === url);
-    if (n < 0) return undefined;
-    const alt = (product.images[n].alt || "").toLowerCase();
-    const byAlt = product.variants.filter((x) => x.title !== "Default" && alt && alt.includes(x.title.toLowerCase()));
-    if (byAlt.length === 1) return byAlt[0];
-    if (multi && !product.variants.some((x) => x.imageUrl) && product.images.length === product.variants.length) return product.variants[n];
-    return undefined;
-  };
-  const imageForVariant = (id: string) => {
-    const x = product.variants.find((y) => y.id === id);
-    if (!x) return null;
-    if (x.imageUrl) return x.imageUrl;
-    const n = product.variants.findIndex((y) => y.id === id);
-    const hit = product.images.find((im) => variantForImage(im.url)?.id === id);
-    return hit?.url ?? (multi && !product.variants.some((y) => y.imageUrl) && product.images.length === product.variants.length ? product.images[n].url : null);
-  };
-  // picking a thumbnail that belongs to a variant selects that variant too
+  const selectVariant = useCallback((id: string) => {
+    setQty(1);
+    setDone(false);
+
+    const url = new URL(window.location.href);
+    const linked = url.searchParams.getAll("variant");
+    if (linked.length === 1 && linked[0] === id) return;
+    url.searchParams.set("variant", id);
+    url.searchParams.delete("scanned");
+    window.history.replaceState(null, "", url);
+  }, []);
+
+  // A gallery thumbnail can select its variant when the image identifies one uniquely.
   useEffect(() => {
-    if (!shownUrl) return;
-    const hit = variantForImage(shownUrl);
-    if (hit && hit.id !== sel) { setSel(hit.id); setQty(1); setDone(false); }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [shownUrl]);
+    if (!galleryUrl) return;
+    const hit = variantForProductImage(product, galleryUrl);
+    if (hit) selectVariant(hit.id);
+  }, [galleryUrl, product, selectVariant]);
+
+  useEffect(() => {
+    if (!v || v.id === shownVariantId.current) return;
+    shownVariantId.current = v.id;
+    setQty(1);
+    setDone(false);
+    if (galleryUrl && variantForProductImage(product, galleryUrl)?.id === v.id) return;
+    const nextImage = productVariantImage(product, v)?.url ?? product.images[0]?.url ?? null;
+    if (nextImage !== imageUrl) showImage(nextImage);
+  }, [v, product, galleryUrl, imageUrl, showImage]);
   useEffect(() => { if (!done) return; const t = setTimeout(() => setDone(false), 2600); return () => clearTimeout(t); }, [done]);
   // the page can be a few seconds old: ask the server for the live stock now, then every 30 s while the tab is open
   const vid = v?.id;
@@ -80,7 +83,10 @@ export function AddToCart({ product, market, highlight }: { product: StoreProduc
   const full = cap != null && room <= 0 && cap > 0; // everything left is already in this cart
   const max = Math.max(1, Math.min(99, room));
   const can = v.inStock && !liveOut && !full && v.price != null;
-  const pick = (id: string) => { const n = product.variants.find((x) => x.id === id); if (!n) return; setSel(id); setQty(1); setDone(false); const im = imageForVariant(id); if (im) showImage(im); };
+  const pick = (option: StoreProduct["variants"][number]) => {
+    selectVariant(option.id);
+    showImage(productVariantImage(product, option)?.url ?? product.images[0]?.url ?? null);
+  };
 
   // a small orange dot flies from the button to the cart icon in the header
   const fly = () => {
@@ -128,10 +134,10 @@ export function AddToCart({ product, market, highlight }: { product: StoreProduc
       {multi && (
         <div className="pdx-opts" role="radiogroup" aria-label="Choose an option">
           {product.variants.map((o) => (
-            <button key={o.id} role="radio" aria-checked={o.id === v.id} className={`pdx-chip ${o.id === v.id ? "on" : ""} ${!o.inStock ? "gone" : ""}`} onClick={() => pick(o.id)}>
+            <button key={o.id} role="radio" aria-checked={o.id === v.id} className={`pdx-chip ${o.id === v.id ? "on" : ""} ${!o.inStock ? "gone" : ""}`} onClick={() => pick(o)}>
               {o.imageUrl && <img src={o.imageUrl} alt="" width={28} height={28} />}
               <span>{o.title}</span>
-              {highlight === o.id && <em>Scanned</em>}
+              {scanned && searchParams.get("scanned") === "1" && initialVariantId === o.id && <em>Scanned</em>}
             </button>
           ))}
         </div>

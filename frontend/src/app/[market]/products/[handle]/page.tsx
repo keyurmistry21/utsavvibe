@@ -7,12 +7,15 @@ import { absUrl, marketAlternates, priceStr, siteOrigin } from "@/lib/seo";
 import { htmlToText } from "@/lib/text";
 import { JsonLd } from "@/components/store/JsonLd";
 import { AddToCart } from "@/components/store/AddToCart";
+import { listingImage } from "@/lib/productListings";
 import { Gallery } from "@/components/store/Gallery";
 import { PdpImageProvider } from "@/components/store/PdpImage";
 import { WishButton } from "@/components/store/wishlistContext";
+import { ProductShare } from "@/components/store/ProductShare";
+import { ProductBackLink } from "@/components/store/ProductBackLink";
 import { Reviews, type ReviewData } from "@/components/store/Reviews";
 
-type Props = { params: Promise<{ market: string; handle: string }>; searchParams?: Promise<{ variant?: string }> };
+type Props = { params: Promise<{ market: string; handle: string }>; searchParams?: Promise<{ variant?: string | string[]; scanned?: string }> };
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { market, handle } = await params;
@@ -34,10 +37,13 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
 export default async function ProductPage({ params, searchParams }: Props) {
   const { market, handle } = await params;
-  const { variant } = (await searchParams) ?? {};
+  const { variant, scanned } = (await searchParams) ?? {};
   const [p, markets, site] = await Promise.all([getProduct(market.toUpperCase(), handle), getMarkets(), getSite()]);
   const current = markets.find((m) => m.code.toLowerCase() === market.toLowerCase());
   if (!p || !current) notFound();
+  const linkedVariant = p.variants.find((v) => v.id === variant);
+  const selectedVariant = linkedVariant ?? p.variants.find((v) => v.inStock && v.price != null) ?? p.variants[0];
+  const image = listingImage({ product: p, variant: selectedVariant ?? null });
   const origin = siteOrigin(site.publicUrl);
   const pageUrl = `${origin}/${market.toLowerCase()}/products/${handle}`;
   const offers = p.variants.filter((v) => v.price != null).map((v) => ({
@@ -80,15 +86,22 @@ export default async function ProductPage({ params, searchParams }: Props) {
           ],
         },
       ]} />
-      <p className="crumbs"><Link href={`/${market}`}>Shop</Link> / {p.title}</p>
-      <PdpImageProvider initial={p.variants.find((v) => v.id === variant)?.imageUrl}>
+      <div className="pdx-navline">
+        <ProductBackLink market={market} />
+        <p className="crumbs"><Link href={`/${market}`}>Shop</Link> / {p.title}</p>
+      </div>
+      <PdpImageProvider key={`${p.id}:${selectedVariant?.id ?? ""}`} initial={image?.url}>
       <div className="pdp pdx">
         <Gallery images={p.images} title={p.title} soldOut={p.variants.length > 0 && p.variants.every((v) => !v.inStock)} />
         <div className="pdx-info">
           {p.tags.filter((t) => t !== "demo").length > 0 && <div className="pdx-tags">{p.tags.filter((t) => t !== "demo").slice(0, 4).map((t) => <span key={t}>{t}</span>)}</div>}
-          <h1>{p.title} <WishButton id={p.id} title={p.title} className="pdp-wish" /></h1>
+          <h1>{p.title}</h1>
+          <div className="pdx-product-actions">
+            <WishButton id={p.id} title={p.title} className="pdp-wish" />
+            <ProductShare title={p.title} variantIds={p.variants.map((option) => option.id)} initialVariantId={selectedVariant?.id} />
+          </div>
           {rv?.count ? <a href="#reviews" className="ratingline" aria-label={`${rv.average} out of 5 stars, ${rv.count} reviews`}><span className="stars" aria-hidden="true">{"★★★★★".slice(0, Math.round(rv.average ?? 0))}<i>{"★★★★★".slice(Math.round(rv.average ?? 0))}</i></span> {rv.average} ({rv.count})</a> : null}
-          <AddToCart product={p} market={market.toLowerCase()} highlight={variant} />
+          <AddToCart product={p} market={market.toLowerCase()} initialVariantId={selectedVariant?.id} scanned={scanned === "1" && !!linkedVariant} />
           <ul className="pdx-trust">
             <li><svg viewBox="0 0 24 24" aria-hidden><path d="M3 7h11v9H3zM14 10h4l3 3v3h-7M7 19a1.5 1.5 0 100-3 1.5 1.5 0 000 3zM17 19a1.5 1.5 0 100-3 1.5 1.5 0 000 3z" /></svg><b>{current.shippingRates[0]?.freeOverAmount != null ? "Free delivery" : "Fast delivery"}</b><span>{current.shippingRates[0]?.freeOverAmount != null ? "on qualifying orders" : current.shippingRates[0]?.name ?? "to your door"}</span></li>
             <li><svg viewBox="0 0 24 24" aria-hidden><path d="M12 3l8 3v6c0 4.5-3.2 7.8-8 9-4.8-1.2-8-4.5-8-9V6zM9 12l2 2 4-4" /></svg><b>Secure payment</b><span>Cards via Stripe</span></li>

@@ -1,4 +1,5 @@
 import { Router, raw } from "express";
+import { loadProductListingSettings, saveProductListingSettings } from "../productListingSettings.js";
 import { loadProductFilters, productFiltersInput, saveProductFilters } from "../productFilters.js";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
@@ -224,6 +225,9 @@ for (const handle of festivalPageHandles) {
     res.json(saved);
   });
 }
+
+onlineStoreRouter.get("/preferences/product-listing", async (_req, res) => res.json(await loadProductListingSettings()));
+onlineStoreRouter.put("/preferences/product-listing", async (req, res) => res.json(await saveProductListingSettings(req.body)));
 
 onlineStoreRouter.get("/preferences/product-filters", async (_req, res) => res.json(await loadProductFilters()));
 onlineStoreRouter.put("/preferences/product-filters", async (req, res) => {
