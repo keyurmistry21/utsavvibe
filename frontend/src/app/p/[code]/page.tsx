@@ -15,7 +15,7 @@ export default async function Scan({ params, searchParams }: { params: Promise<{
   const res = await fetch(`${BACKEND}/api/store/lookup/${encodeURIComponent(decodeURIComponent(code))}${market ? `?market=${encodeURIComponent(market)}` : ""}`, { cache: "no-store" }).catch(() => null);
   if (res?.ok) {
     const r = (await res.json()) as { market: string; handle: string; variantId: string };
-    redirect(`/${r.market.toLowerCase()}/products/${r.handle}?variant=${r.variantId}`);
+    redirect(`/${r.market.toLowerCase()}/products/${r.handle}?variant=${encodeURIComponent(r.variantId)}&scanned=1`);
   }
   return (
     <div style={{ maxWidth: 480, margin: "80px auto", padding: 24, textAlign: "center", fontFamily: "system-ui, sans-serif" }}>

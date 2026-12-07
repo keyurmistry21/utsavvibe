@@ -1,4 +1,5 @@
 import type { FestivalPageHandle, PublicFestivalSection } from "./festivalPages";
+import { defaultProductListingSettings, type ProductListingSettings } from "./productListingSettings";
 import { defaultProductFilters, type ProductFilterSetting } from "./productFilters";
 
 // Server-side data access for the storefront (runs in Next server components).
@@ -36,11 +37,6 @@ export const getProduct = async (code: string, handle: string) => {
   return p ? normProduct(p) : null;
 };
 
-export const fromPrice = (p: StoreProduct) => {
-  const prices = p.variants.map((v) => v.price).filter((x): x is number => x != null);
-  return prices.length ? Math.min(...prices) : null;
-};
-
 export type MenuItem = { label: string; url: string; children?: { label: string; url: string }[] };
 export type SoldBadgeCfg = { style: "tag" | "ribbon" | "stamp" | "circle" | "banner" | "fade" | "corner" | "diagonal" | "topbar" | "ticket" | "crossout" | "flag" | "frame" | "glass" | "sticker" | "starburst" | "dot" | "outline" | "custom"; label: string; imageUrl: string; position: "tl" | "tr" | "bl" | "br" | "c"; size: "small" | "medium" | "large"; color: string; photo: "none" | "fade" | "gray" | "blur" };
 export type HomeSlide = { image: string; alt: string; sub: string; title1: string; title2: string; text: string; button: string; href: string };
@@ -69,6 +65,9 @@ export type HomeTestimonials = {
 export type TestimonialEmbeds = Record<string, HomeTestimonials>;
 export const getHomeTestimonials = () => get<HomeTestimonials>("/testimonials/home", true).catch(() => null);
 export type CmsPage = { handle: string; title: string; content: string; testimonialEmbeds?: TestimonialEmbeds; seoTitle: string; seoDescription: string };
+export const getProductListingSettings = async () =>
+  (await get<ProductListingSettings>("/product-listing", true).catch(() => null)) ?? defaultProductListingSettings;
+
 export const getProductFilters = async () =>
   (await get<ProductFilterSetting[]>("/product-filters", true).catch(() => null)) ?? defaultProductFilters;
 

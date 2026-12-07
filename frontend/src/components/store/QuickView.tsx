@@ -4,17 +4,18 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { money } from "@/lib/api";
 import type { StoreProduct } from "@/lib/store";
+import { listingHref, listingImage } from "@/lib/productListings";
 import { useCart } from "./cart";
 import { WishButton } from "./wishlistContext";
 import { track } from "@/lib/track";
 import { liveStock } from "@/lib/liveStock";
 
 // Pick a variant and add to cart without leaving the list.
-export function QuickView({ product: p, market, onClose }: { product: StoreProduct; market: string; onClose: () => void }) {
+export function QuickView({ product: p, market, initialVariantId, onClose }: { product: StoreProduct; market: string; initialVariantId?: string; onClose: () => void }) {
   const { add, lines } = useCart();
   const [live, setLive] = useState<Record<string, number | null>>({}); // live stock per variant (null = unlimited)
   const [note, setNote] = useState("");
-  const first = p.variants.find((v) => v.inStock) ?? p.variants[0];
+  const first = p.variants.find((v) => v.id === initialVariantId) ?? p.variants.find((v) => v.inStock) ?? p.variants[0];
   const [vid, setVid] = useState(first?.id ?? "");
   const [added, setAdded] = useState(false);
   const box = useRef<HTMLDivElement>(null);
@@ -23,7 +24,7 @@ export function QuickView({ product: p, market, onClose }: { product: StoreProdu
   const cap = v ? (v.id in live ? live[v.id] : v.stockLeft ?? null) : null;
   const full = cap != null && cap > 0 && inCart >= cap; // everything left is already in the cart
   const gone = !v?.inStock || cap === 0;
-  const img = v?.imageUrl ?? p.images[0]?.url;
+  const img = listingImage({ product: p, variant: v ?? null })?.url;
 
   useEffect(() => {
     const prev = document.activeElement as HTMLElement | null;
@@ -45,7 +46,7 @@ export function QuickView({ product: p, market, onClose }: { product: StoreProdu
           <p className="qv-desc">{p.description.slice(0, 220)}{p.description.length > 220 ? "…" : ""}</p>
           {p.variants.length > 1 && (
             <div className="qv-opts" role="radiogroup" aria-label="Choose an option">
-              {p.variants.map((x) => <button type="button" key={x.id} role="radio" aria-checked={x.id === vid} disabled={!x.inStock} className={x.id === vid ? "on" : ""} onClick={() => { setVid(x.id); setAdded(false); }}>{x.title}</button>)}
+              {p.variants.map((x) => <button type="button" key={x.id} role="radio" aria-checked={x.id === vid} className={x.id === vid ? "on" : ""} onClick={() => { setVid(x.id); setAdded(false); }}>{x.title}</button>)}
             </div>
           )}
           <div className="qv-actions">
@@ -62,7 +63,7 @@ export function QuickView({ product: p, market, onClose }: { product: StoreProdu
             <WishButton id={p.id} title={p.title} />
             {added && <Link href={`/${market}/cart`} className="qv-link">View cart</Link>}
           </div>
-          <Link href={`/${market}/products/${p.handle}`} className="qv-link">View full details</Link>
+          <Link href={listingHref(market, p, v)} className="variant-details">View Details</Link>
         </div>
       </div>
     </div>

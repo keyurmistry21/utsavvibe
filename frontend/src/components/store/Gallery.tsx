@@ -10,11 +10,11 @@ export function Gallery({ images, title, soldOut = false }: { images: { url: str
   const [i, setI] = useState(0);
   const { url, set } = usePdpImage();
   const card = useRef<HTMLDivElement>(null);
-  if (!images.length) return <ProductArt title={title} size="lg" />;
+  if (!images.length && !url) return <ProductArt title={title} size="lg" />;
   // a picked variant's own image wins until a thumbnail is clicked
   const byVariant = url ? images.findIndex((x) => x.url === url) : -1;
   const idx = byVariant >= 0 ? byVariant : Math.min(i, images.length - 1);
-  const cur = images[idx];
+  const cur = url && byVariant < 0 ? { url, alt: title } : images[idx];
 
   const move = (e: React.PointerEvent) => {
     const el = card.current;
@@ -33,7 +33,7 @@ export function Gallery({ images, title, soldOut = false }: { images: { url: str
     if (!el) return;
     ["--rx", "--ry"].forEach((k) => el.style.setProperty(k, "0deg"));
   };
-  const go = (d: number) => { const n = (idx + d + images.length) % images.length; set(images[n].url); setI(n); };
+  const go = (d: number) => { const n = (idx + d + images.length) % images.length; set(images[n].url, true); setI(n); };
 
   return (
     <div className="pdx-gallery gallery">
@@ -56,7 +56,7 @@ export function Gallery({ images, title, soldOut = false }: { images: { url: str
       {images.length > 1 && (
         <div className="pdx-thumbs thumbs">
           {images.map((img, n) => (
-            <button key={img.url} className={n === idx ? "on" : ""} onClick={() => { setI(n); set(img.url); }} aria-label={`Show image ${n + 1}`}>
+            <button key={img.url} className={n === idx ? "on" : ""} onClick={() => { setI(n); set(img.url, true); }} aria-label={`Show image ${n + 1}`}>
               <img src={img.thumbUrl} alt={img.alt || `${title}, image ${n + 1}`} width={72} height={72} loading="lazy" />
             </button>
           ))}

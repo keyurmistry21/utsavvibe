@@ -204,6 +204,7 @@ export function Preferences() {
               <div className="pf-nav-item" key={id}>
                 <button className={active === id ? "on" : ""} onClick={() => go(id)}>{label}{dirtyTag(id) && <i title="Unsaved changes" />}</button>
                 {id === "pf-home" && <Link className="pf-nav-link" href="/admin/online-store/preferences/product-filters">Product Filter Setting</Link>}
+                {id === "pf-home" && <Link className="pf-nav-link" href="/admin/online-store/preferences/product-listing">Product Listing Card Setting</Link>}
                 {id === "pf-home" && Object.entries(festivalPageNames).map(([handle, name]) => (
                   <Link key={handle} className="pf-nav-link" href={`/admin/online-store/preferences/${handle}`}>{name}</Link>
                 ))}

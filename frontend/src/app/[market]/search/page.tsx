@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { fromPrice, getMarkets, getProducts, type StoreProduct } from "@/lib/store";
+import { getMarkets, getProductListingSettings, getProducts } from "@/lib/store";
+import { listingTitle, productListings, type ProductListing } from "@/lib/productListings";
 import { ProductGrid } from "@/components/store/ProductGrid";
 
 export const metadata: Metadata = { title: "Search", robots: { index: false, follow: true } };
@@ -9,13 +10,13 @@ export const metadata: Metadata = { title: "Search", robots: { index: false, fol
 type SP = { q?: string; sort?: string; min?: string; max?: string; stock?: string };
 const SORTS: [string, string][] = [["relevance", "Best match"], ["price_asc", "Price: low to high"], ["price_desc", "Price: high to low"], ["title", "Name A to Z"]];
 
-// How well a product matches every word typed: title hits count most, then tags, SKU, and description.
-function score(p: StoreProduct, words: string[]) {
+// Every word must match the product or the variant shown on the card.
+function score({ product: p, variant }: ProductListing, words: string[]) {
   let total = 0;
   const title = p.title.toLowerCase(), tags = p.tags.join(" ").toLowerCase(), desc = (p.description ?? "").toLowerCase();
-  const skus = p.variants.map((v) => `${v.sku ?? ""} ${v.barcode ?? ""} ${v.title}`).join(" ").toLowerCase();
+  const details = `${variant?.sku ?? ""} ${variant?.barcode ?? ""} ${variant?.title ?? ""} ${Object.values(variant?.options ?? {}).join(" ")}`.toLowerCase();
   for (const w of words) {
-    const s = (title.includes(w) ? 10 : 0) + (tags.includes(w) ? 4 : 0) + (skus.includes(w) ? 4 : 0) + (desc.includes(w) ? 1 : 0);
+    const s = (title.includes(w) ? 10 : 0) + (tags.includes(w) ? 4 : 0) + (details.includes(w) ? 4 : 0) + (desc.includes(w) ? 1 : 0);
     if (!s) return 0; // every word has to match something
     total += s;
   }
@@ -28,18 +29,25 @@ export default async function Search({ params, searchParams }: { params: Promise
   const markets = await getMarkets();
   const m = markets.find((x) => x.code.toLowerCase() === market.toLowerCase());
   if (!m) notFound();
-  const all = (await getProducts(m.code)) ?? [];
+  const [products, listingSettings] = await Promise.all([getProducts(m.code), getProductListingSettings()]);
+  const all = products ?? [];
   const q = (sp.q ?? "").trim().slice(0, 80);
   const words = q.toLowerCase().split(/\s+/).filter(Boolean);
   const min = sp.min ? Math.round(parseFloat(sp.min) * 100) : null, max = sp.max ? Math.round(parseFloat(sp.max) * 100) : null;
   const sort = SORTS.some(([k]) => k === sp.sort) ? sp.sort! : "relevance";
 
-  let rows = all.map((p) => ({ p, s: words.length ? score(p, words) : 1 })).filter((r) => r.s > 0);
-  if (sp.stock === "1") rows = rows.filter((r) => r.p.variants.some((v) => v.inStock));
-  if (min != null && !isNaN(min)) rows = rows.filter((r) => (fromPrice(r.p) ?? 0) >= min);
-  if (max != null && !isNaN(max)) rows = rows.filter((r) => (fromPrice(r.p) ?? 0) <= max);
-  rows.sort((a, b) => (sort === "price_asc" ? (fromPrice(a.p) ?? 0) - (fromPrice(b.p) ?? 0) : sort === "price_desc" ? (fromPrice(b.p) ?? 0) - (fromPrice(a.p) ?? 0) : sort === "title" ? a.p.title.localeCompare(b.p.title) : b.s - a.s));
-  const results = rows.map((r) => r.p);
+  const rows = productListings(all)
+    .map((listing) => ({ listing, price: listing.variant?.price ?? null, score: words.length ? score(listing, words) : 1 }))
+    .filter(({ listing, price, score }) => {
+      if (!score || (sp.stock === "1" && !listing.variant?.inStock)) return false;
+      if (min != null && !isNaN(min) && (price === null || price < min)) return false;
+      return max == null || isNaN(max) || (price !== null && price <= max);
+    });
+  if (sort === "price_asc") rows.sort((a, b) => (a.price ?? Infinity) - (b.price ?? Infinity));
+  else if (sort === "price_desc") rows.sort((a, b) => (b.price ?? -Infinity) - (a.price ?? -Infinity));
+  else if (sort === "title") rows.sort((a, b) => listingTitle(a.listing).localeCompare(listingTitle(b.listing)));
+  else rows.sort((a, b) => b.score - a.score);
+  const results = rows.map(({ listing }) => listing);
 
   return (
     <article className="sf-page">
@@ -54,7 +62,7 @@ export default async function Search({ params, searchParams }: { params: Promise
         <button type="submit" className="primary">Search</button>
       </form>
       <p className="muted">{results.length} product{results.length === 1 ? "" : "s"}</p>
-      {results.length ? <ProductGrid market={market} products={results} /> : <p>Nothing matched. Try fewer words, or <Link href={`/${market}/search`}>see everything</Link>.</p>}
+      {results.length ? <ProductGrid key={JSON.stringify([market, q, sort, sp.min, sp.max, sp.stock])} market={market} listings={results} settings={listingSettings} /> : <p>Nothing matched. Try fewer words, or <Link href={`/${market}/search`}>see everything</Link>.</p>}
     </article>
   );
 }
