@@ -154,7 +154,7 @@ export function Faq({ group, image }: { group: StoreFaq; image?: FaqImage }) {
           <p className="th-lead left">Everything you need to know about ordering from Utsav Vibe</p>
           <div className="th-faq-list">
             {group.items.map((f, i) => (
-              <details key={i} className="th-bevel" name="storefront-faq" open={i === 0}>
+              <details key={i} id={group.id ? "faq-" + group.id + "-" + (i + 1) : undefined} className="th-bevel" name="storefront-faq" open={i === 0}>
                 <summary>{f.q}</summary>
                 {f.format === "html"
                   ? <div className="faq-answer" dangerouslySetInnerHTML={{ __html: f.a }} />

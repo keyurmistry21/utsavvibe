@@ -7,7 +7,9 @@ export type Market = {
   taxRateBps: number; taxInclusive: boolean; active: boolean; shippingRates: ShippingRate[];
 };
 export type Price = { amount: number; compareAt?: number | null };
+export type PackageMeasurements = { lengthIn: number | null; widthIn: number | null; heightIn: number | null; weightG: number | null };
 export type Variant = {
+  packaging?: PackageMeasurements & { showOnStorefront: boolean };
   id?: string; title: string; options: Record<string, string>; sku?: string | null; qrActive?: boolean;
   inventory: number; stock?: Record<string, { quantity: number; sku?: string | null; barcode?: string | null }>; locationStock?: Record<string, number>; unassigned?: Record<string, number>; weightG: number; barcode?: string | null; costPerItem?: number | null; prices: Record<string, Price>;
 };

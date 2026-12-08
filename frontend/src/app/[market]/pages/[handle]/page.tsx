@@ -79,14 +79,14 @@ export default async function CmsPage({ params }: Props) {
     </article>
   );
   if (isFestivalPageHandle(handle)) {
-    const [festival, testimonials, faq, site, markets] = await Promise.all([
+    const [festival, testimonials, site, markets] = await Promise.all([
       getFestivalPage(handle),
       handle === "about" ? null : getHomeTestimonials(),
-      handle === "about" ? null : getFaq(handle === "rakhi" ? "[faq:cmx8yzpk1000rtet8h27srtni]" : "[faq:cmx8wgxqy000ptedkdgr7nml9]"),
       getSite(),
       getMarkets(),
     ]);
     if (!festival) return content;
+    const faq = festival.faqId ? await getFaq(`[faq:${festival.faqId}]`) : null;
     const origin = siteOrigin(site.publicUrl);
     const seo = festivalSeo(page, festival.sections, site.storeName);
     const FestivalPage = handle === "rakhi" ? RakhiPage : GaneshaPage;

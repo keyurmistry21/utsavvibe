@@ -22,8 +22,19 @@ const PAL = ["#f97203", "#2f80ed", "#27ae60", "#9b51e0", "#eb5757", "#f2c94c", "
 
 export type OptionDef = { name: string; values: string[] };
 type PriceForm = { amount: string };
+type PackagingForm = { length: string; width: string; height: string; weight: string; showOnStorefront: boolean };
+const packageDimensions = ["length", "width", "height"] as const;
+const blankPackaging = (): PackagingForm => ({ length: "", width: "", height: "", weight: "", showOnStorefront: false });
+
+function packageNumberError(value: string, max: number, label: string) {
+  const numberError = decimal(value, max, label);
+  if (numberError || !value.trim()) return numberError;
+  const number = Number(value);
+  if (number < 0.001) return "Enter at least 0.001";
+  return Math.round(number * 1000) / 1000 !== number ? "Use at most 3 decimal places" : "";
+}
 export type LocStock = { qty: string; sku: string; barcode: string }; // stock of one variant at one location, with that location's own SKU and barcode
-export type VForm = { id?: string; imageId?: string | null; qrActive?: boolean; options: Record<string, string>; title: string; sku: string; barcode: string; inventory: string; stock: Record<string, LocStock>; locQty: Record<string, string>; unassigned?: Record<string, number>; weight: string; prices: Record<string, PriceForm> };
+export type VForm = { id?: string; imageId?: string | null; qrActive?: boolean; options: Record<string, string>; title: string; sku: string; barcode: string; inventory: string; stock: Record<string, LocStock>; locQty: Record<string, string>; unassigned?: Record<string, number>; weight: string; packaging: PackagingForm; prices: Record<string, PriceForm> };
 export type Form = {
   id?: string; title: string; description: string; status: Product["status"]; vendor: string; productType: string; tagsText: string; notes: string;
   collectionIds: string[]; marketIds: string[]; regions: Record<string, string[]>; images: ProductImage[];
@@ -36,7 +47,7 @@ const UNIT_G = { kg: 1000, g: 1, lb: 453.592, oz: 28.3495 } as const;
 type Unit = keyof typeof UNIT_G;
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 100);
 const sigOf = (o: Record<string, string>) => JSON.stringify(Object.entries(o).sort(([a], [b]) => a.localeCompare(b)));
-const blankVariant = (): VForm => ({ options: {}, title: "Default", sku: "", barcode: "", inventory: "", stock: {}, locQty: {}, weight: "", prices: {} });
+const blankVariant = (): VForm => ({ options: {}, title: "Default", sku: "", barcode: "", inventory: "", stock: {}, locQty: {}, weight: "", packaging: blankPackaging(), prices: {} });
 
 export const blank = (): Form => ({
   title: "", description: "", status: "draft", vendor: "", productType: "", tagsText: "", notes: "", collectionIds: [], marketIds: [], regions: {}, images: [],
@@ -58,6 +69,13 @@ export function fromProduct(p: Product): Form {
     options,
     variants: p.variants.map((v) => ({
       id: v.id, imageId: (v as { imageId?: string | null }).imageId ?? null, qrActive: v.qrActive !== false, options: v.options, title: v.title, sku: v.sku ?? "", barcode: v.barcode ?? "", inventory: String(v.inventory), stock: Object.fromEntries(Object.entries(v.stock ?? {}).map(([k, l]) => [k, { qty: String(l.quantity), sku: l.sku ?? "", barcode: l.barcode ?? "" }])), locQty: Object.fromEntries(Object.entries(v.locationStock ?? {}).map(([k, q]) => [k, String(q)])), unassigned: v.unassigned ?? {}, weight: gramsToUnit(v.weightG, "kg"),
+      packaging: {
+        length: v.packaging?.lengthIn == null ? "" : String(v.packaging.lengthIn),
+        width: v.packaging?.widthIn == null ? "" : String(v.packaging.widthIn),
+        height: v.packaging?.heightIn == null ? "" : String(v.packaging.heightIn),
+        weight: gramsToUnit(v.packaging?.weightG ?? 0, "kg"),
+        showOnStorefront: v.packaging?.showOnStorefront ?? false,
+      },
       prices: Object.fromEntries(Object.entries(v.prices).map(([m, x]) => [m, { amount: toMajor(x.amount) }])),
     })),
   };
@@ -143,6 +161,7 @@ export function ProductEditor({ markets, initial, onDone }: { markets: Market[];
   const marketFilled = (v: VForm, mid: string) => { const ls = locsOf(mid); return ls.length ? ls.some((l) => (v.locQty[l.id] ?? "").trim() !== "") : (v.stock[mid]?.qty ?? "").trim() !== ""; };
   const hasOptions = f.options.length > 0;
   const single = f.variants[0];
+  const canSetPackaging = f.physical && !f.isGiftCard;
   const active = Math.min(openV, f.variants.length - 1);
   const handle = f.handleTouched ? f.handle : slug(f.title);
   const [srv, setSrv] = useState<Record<string, string>>({}); // errors only the server can know (duplicate handle / SKU)
@@ -182,6 +201,18 @@ export function ProductEditor({ markets, initial, onDone }: { markets: Market[];
       E[`sku:${i}`] = sku.length > 64 ? "The SKU is too long (max 64 characters)" : sku && (skuCount.get(sku.toLowerCase()) ?? 0) > 1 ? "Another variant already uses this SKU" : srv[`sku:${sku}`] ? srv[`sku:${sku}`] : "";
       E[`barcode:${i}`] = barcodeError(x.barcode) || (x.barcode.trim() && (bcCount.get(x.barcode.trim()) ?? 0) > 1 ? "Another variant already uses this barcode" : "");
       E[`weight:${i}`] = f.physical ? decimal(x.weight, 100_000, "weight") : "";
+      if (canSetPackaging) {
+        const packageData = x.packaging;
+        const hasDimensions = packageDimensions.some((field) => packageData[field].trim());
+        for (const field of packageDimensions) {
+          E[`packaging:${i}:${field}`] = hasDimensions && !packageData[field].trim()
+            ? "Enter all three package dimensions"
+            : packageNumberError(packageData[field], 10_000, field);
+        }
+        E[`packaging:${i}:weight`] = packageData.showOnStorefront && !hasDimensions && !packageData.weight.trim()
+          ? "Add a package weight or all three dimensions to show packaging"
+          : packageNumberError(packageData.weight, 100_000, "package weight");
+      }
     });
     E.handle = !handle ? "Enter a URL handle" : srv.handle ?? "";
   }
@@ -356,6 +387,38 @@ export function ProductEditor({ markets, initial, onDone }: { markets: Market[];
     setUnit(u);
   };
 
+  const packagingFields = (i: number, packaging: PackagingForm) => (
+    <>
+      <div className="row">
+        {packageDimensions.map((field) => {
+          const key = `packaging:${i}:${field}`;
+          return (
+            <div className="field" key={field}>
+              <label htmlFor={key}>{field[0].toUpperCase() + field.slice(1)} (in)</label>
+              <input id={key} type="number" min="0.001" step="0.001" value={packaging[field]}
+                onChange={(e) => setVariant(i, { packaging: { ...packaging, [field]: e.target.value } })} {...val.props(key)} />
+              <FieldError k={key} msg={val.err(key)} />
+            </div>
+          );
+        })}
+      </div>
+      <div className="row">
+        <div className="field">
+          <label htmlFor={`packaging:${i}:weight`}>Package weight (kg)</label>
+          <input id={`packaging:${i}:weight`} type="number" min="0.001" step="0.001" value={packaging.weight}
+            onChange={(e) => setVariant(i, { packaging: { ...packaging, weight: e.target.value } })} {...val.props(`packaging:${i}:weight`)} />
+          <FieldError k={`packaging:${i}:weight`} msg={val.err(`packaging:${i}:weight`)} />
+        </div>
+      </div>
+      <div className="toggleline">
+        <Switch checked={packaging.showOnStorefront}
+          onChange={(showOnStorefront) => setVariant(i, { packaging: { ...packaging, showOnStorefront } })}
+          label="Show packaging on the product page" />
+        <span>Show packaging on the product page</span>
+      </div>
+    </>
+  );
+
   const save = async () => {
     if (f.variants.length > 100) return setErr("A product can have at most 100 variants.");
     if (!val.submit()) {
@@ -391,6 +454,15 @@ export function ProductEditor({ markets, initial, onDone }: { markets: Market[];
         ...(locs.length ? { stock: Object.fromEntries(locs.map((l) => [l.id, { quantity: marketQty(v, l.id), sku: v.stock[l.id]?.sku.trim() || null, barcode: v.stock[l.id]?.barcode.trim() || null }])) } : {}),
         ...(locs.some((l) => locsOf(l.id).length) ? { locationStock: Object.fromEntries(locs.flatMap((l) => locsOf(l.id)).map((q) => [q.id, Math.max(0, parseInt(v.locQty[q.id] || "0") || 0)])) } : {}),
         weightG: f.physical && v.weight ? Math.round(parseFloat(v.weight) * UNIT_G[unit]) : 0,
+        ...(canSetPackaging && {
+          packaging: {
+            lengthIn: v.packaging.length.trim() ? Number(v.packaging.length) : null,
+            widthIn: v.packaging.width.trim() ? Number(v.packaging.width) : null,
+            heightIn: v.packaging.height.trim() ? Number(v.packaging.height) : null,
+            weightG: v.packaging.weight.trim() ? Math.round(Number(v.packaging.weight) * 1000) : null,
+            showOnStorefront: v.packaging.showOnStorefront,
+          },
+        }),
         prices: Object.fromEntries(f.marketIds.map((mid) => [mid, { amount: toMinor(v.prices[mid]?.amount ?? ""), compareAt: null }])),
       })),
     };
@@ -611,9 +683,16 @@ export function ProductEditor({ markets, initial, onDone }: { markets: Market[];
                   <div className="field"><label>Weight</label><input type="number" min={0} step="0.001" placeholder="0.0" value={single.weight} onChange={(e) => setVariant(0, { weight: e.target.value })} {...val.props("weight:0")} /><FieldError k="weight:0" msg={val.err("weight:0")} /></div>
                   <div className="field" style={{ flex: "0 0 100px", minWidth: 100 }}><label>Unit</label><Select value={unit} onChange={(e) => changeUnit(e.target.value as Unit)}>{(Object.keys(UNIT_G) as Unit[]).map((u) => <option key={u}>{u}</option>)}</Select></div>
                 </div>
-              ) : <p className="muted">Set the weight for each variant under Variant details below.</p>
+              ) : <p className="muted">Set weight and packaging for each variant under Variant details below.</p>
             ) : <p className="muted">This product isn’t shipped (for example a digital download or a service), so customers aren’t charged shipping for it.</p>}
           </div>
+
+          {!hasOptions && canSetPackaging && (
+            <div className="card">
+              <h3>Packaging information</h3>
+              {packagingFields(0, single.packaging)}
+            </div>
+          )}
 
           {hasOptions && (
           <div className="card" id="sec-variant-details">
@@ -667,6 +746,12 @@ export function ProductEditor({ markets, initial, onDone }: { markets: Market[];
                         <section className="vs-sec"><h4>Weight</h4>
                           <div className="vs-money w"><input id={`wt-${i}`} aria-label={`Weight in ${unit}`} type="number" min={0} step="0.001" placeholder="0.0" value={v.weight} onChange={(e) => setVariant(i, { weight: e.target.value })} {...val.props(`weight:${i}`)} /><span>{unit}</span></div>
                           <FieldError small k={`weight:${i}`} msg={val.err(`weight:${i}`)} />
+                        </section>
+                      )}
+                      {canSetPackaging && (
+                        <section className="vs-sec">
+                          <h4>Packaging information</h4>
+                          {packagingFields(i, v.packaging)}
                         </section>
                       )}
                       <section className="vs-sec"><h4>Codes</h4>

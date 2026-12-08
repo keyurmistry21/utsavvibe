@@ -95,14 +95,14 @@ export async function listFaqGroups() {
   ].filter((row) => row.name !== deletedHomeFaq.name).map((row) => ({ ...faqSummary(row), count: Array.isArray(row.items) ? row.items.length : 0 }));
 }
 
-function renderFaq({ name, items }: GroupContent, accordionName?: string): string {
+function renderFaq({ name, items }: GroupContent, id: string, accordionName?: string): string {
   const nameAttribute = accordionName ? ' name="' + accordionName + '"' : "";
   const entries = items.map(({ q, a, format }, index) => {
     const answer = format === "html"
       ? '<div class="faq-answer">' + a + "</div>"
       : "<p>" + escapeHtml(a).replace(/\r?\n/g, "<br>") + "</p>";
     const open = accordionName && index === 0 ? " open" : "";
-    return '<details class="th-bevel"' + nameAttribute + open + "><summary>" + escapeHtml(q) + "</summary>" + answer + "</details>";
+    return '<details id="faq-' + id + "-" + (index + 1) + '" class="th-bevel"' + nameAttribute + open + "><summary>" + escapeHtml(q) + "</summary>" + answer + "</details>";
   }).join("");
   const accordion = '<div class="th-faq-list">' + entries + "</div>";
   if (accordionName) {
@@ -132,7 +132,7 @@ export async function expandFaqShortcodes(html: string, layout: "inline" | "sect
   for (const placement of placements) {
     const group = contentById.get(placement.id);
     const accordionName = layout === "section" ? "faq-page-" + placement.start : undefined;
-    parts.push(html.slice(end, placement.start), group ? renderFaq(group, accordionName) : "");
+    parts.push(html.slice(end, placement.start), group ? renderFaq(group, placement.id, accordionName) : "");
     end = placement.end;
   }
   parts.push(html.slice(end));

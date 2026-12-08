@@ -3,6 +3,7 @@ import { prisma, parseJson } from "./db.js";
 // Typed JSON settings stored in the Setting table.
 export type CheckoutSettings = { automaticTax: boolean; highValueMinor: number };
 export type MarketingSettings = { abandonedEnabled: boolean; delayHours: number };
+export type ProductDetailSettings = { showRecentlyViewed: boolean };
 export const productListingLoadingModes = ["button", "scroll", "both"] as const;
 export type ProductListingSettings = {
   columns: number;
@@ -10,7 +11,8 @@ export type ProductListingSettings = {
   loadingMode: typeof productListingLoadingModes[number];
 };
 export const defaultProductListingSettings: ProductListingSettings = { columns: 4, initialCards: 8, loadingMode: "button" };
-const DEFAULTS: { checkout: CheckoutSettings; marketing: MarketingSettings; productListing: ProductListingSettings } = {
+const DEFAULTS: { checkout: CheckoutSettings; marketing: MarketingSettings; productListing: ProductListingSettings; productDetail: ProductDetailSettings } = {
+  productDetail: { showRecentlyViewed: true },
   checkout: { automaticTax: false, highValueMinor: 30000 },
   marketing: { abandonedEnabled: false, delayHours: 1 },
   productListing: defaultProductListingSettings,

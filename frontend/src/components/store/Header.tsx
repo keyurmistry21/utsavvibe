@@ -5,6 +5,8 @@ import { useEffect, useRef, useState } from "react";
 import { CartLink } from "./CartLink";
 import { MarketSwitcher } from "./MarketSwitcher";
 import { WishLink } from "./wishlistContext";
+import { storeSearchPath, type SearchGroup } from "@/lib/storeSearch";
+import { SearchGroups } from "./SearchGroups";
 
 export type NavItem = { label: string; href: string; children?: { label: string; href: string }[] };
 
@@ -25,6 +27,28 @@ export function Header({ code, name, logo, items, markets, current }: { code: st
   const nav = useRef<HTMLElement>(null);
   const searchDialog = useRef<HTMLDialogElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const [preview, setPreview] = useState<{ code: string; query: string; groups: SearchGroup[] | null }>();
+  const q = query.trim();
+  const results = preview?.code === code && preview.query === q ? preview.groups : undefined;
+  const searchPage = "/" + code + "/search?" + new URLSearchParams({ q });
+
+  useEffect(() => {
+    if (!searchOpen || !q) return;
+    const controller = new AbortController();
+    const timer = window.setTimeout(async () => {
+      try {
+        const response = await fetch("/api/store" + storeSearchPath(code, q, true), { signal: controller.signal });
+        if (!response.ok) throw new Error("Search unavailable");
+        const { groups } = await response.json() as { groups: SearchGroup[] };
+        if (!controller.signal.aborted) setPreview({ code, query: q, groups });
+      } catch {
+        if (!controller.signal.aborted) setPreview({ code, query: q, groups: null });
+      }
+    }, 250);
+    return () => { window.clearTimeout(timer); controller.abort(); };
+  }, [code, q, searchOpen]);
 
   useEffect(() => {
     const away = (e: MouseEvent) => { if (nav.current && !nav.current.contains(e.target as Node)) setOpen(null); };
@@ -61,12 +85,13 @@ export function Header({ code, name, logo, items, markets, current }: { code: st
         <button
           type="button"
           className="sf-search-trigger"
-          aria-label="Search products"
+          aria-label="Search the store"
           aria-haspopup="dialog"
           onClick={(e) => {
             close();
             e.currentTarget.focus();
             searchDialog.current?.showModal();
+            setSearchOpen(true);
             searchInput.current?.focus();
           }}
         >
@@ -81,6 +106,7 @@ export function Header({ code, name, logo, items, markets, current }: { code: st
         ref={searchDialog}
         className="sf-search-drawer"
         aria-labelledby="sf-search-title"
+        onClose={() => { setSearchOpen(false); setPreview(undefined); }}
         onClick={(e) => {
           if (e.target !== e.currentTarget) return;
           const { left, right, top, bottom } = e.currentTarget.getBoundingClientRect();
@@ -90,7 +116,7 @@ export function Header({ code, name, logo, items, markets, current }: { code: st
         }}
       >
         <div className="sf-search-heading">
-          <h2 id="sf-search-title">Search products</h2>
+          <h2 id="sf-search-title">Search the store</h2>
           <button type="button" className="sf-search-close" aria-label="Close search" onClick={() => searchDialog.current?.close()}>
             <svg aria-hidden="true" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><path d="M6 6l12 12M18 6L6 18" /></svg>
           </button>
@@ -98,10 +124,23 @@ export function Header({ code, name, logo, items, markets, current }: { code: st
         <form action={`/${code}/search`} method="get" role="search" onSubmit={() => searchDialog.current?.close()}>
           <div className="searchbox sf-search-field">
             <SearchIcon />
-            <input ref={searchInput} type="search" name="q" placeholder="Search products" aria-label="Search products" />
+            <input ref={searchInput} type="search" name="q" value={query} onChange={(e) => setQuery(e.target.value)} maxLength={80} placeholder="Search the store" aria-label="Search the store" />
           </div>
           <button type="submit" className="primary">Search</button>
         </form>
+        {q && (
+          <div className="sf-search-results">
+            <div role="status" aria-live="polite">
+              {results === undefined && <p className="muted">Searching…</p>}
+              {results === null && <p className="muted">Search suggestions are unavailable.</p>}
+              {results?.length === 0 && <p>No results found. Try a different search.</p>}
+            </div>
+            {results && <SearchGroups groups={results} onNavigate={() => searchDialog.current?.close()} />}
+            <Link className="sf-search-all" href={searchPage} prefetch={false} onClick={() => searchDialog.current?.close()}>
+              View All Results
+            </Link>
+          </div>
+        )}
       </dialog>
     </header>
   );
