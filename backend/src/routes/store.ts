@@ -23,6 +23,7 @@ import { sendOrderConfirmation } from "../orderEmails.js";
 import { festivalPageHandles, publicFestivalPage } from "../festivalPages.js";
 import { loadPrefs } from "./onlineStore.js";
 import { loadProductListingSettings } from "../productListingSettings.js";
+import { loadProductDetailSettings } from "../productDetailSettings.js";
 import { loadProductFilters } from "../productFilters.js";
 import { publicPolicy, publishedPolicies } from "./policies.js";
 import { publicCollection, publicCollections } from "./collections.js";
@@ -33,6 +34,7 @@ import { screenOrder, flag } from "../fraud.js";
 import { emitOrder } from "../webhooks.js";
 import { recoverCart, validUnsubscribe } from "../abandoned.js";
 import { issueForPaidOrder, releaseForOrder, reserve, splitPayment, usableCard } from "../giftCards.js";
+import { festivalFaqIds, linkStaticFaqQuestions, searchContent, searchScorer, type SearchHit } from "../storeSearch.js";
 
 // Public storefront API: catalog, quote, checkout. Plus Stripe webhook.
 export const storeRouter = Router();
@@ -48,6 +50,7 @@ storeRouter.get("/markets", async (_req, res) => {
 storeRouter.get("/site", async (_req, res) => res.json(await loadPrefs()));
 storeRouter.get("/product-listing", async (_req, res) => res.json(await loadProductListingSettings()));
 storeRouter.get("/product-filters", async (_req, res) => res.json(await loadProductFilters()));
+storeRouter.get("/product-detail", async (_req, res) => res.json(await loadProductDetailSettings()));
 
 // QR / barcode landing: SKU or barcode -> the product page (variant highlighted) in the requested market, else the first market selling it.
 storeRouter.get("/lookup/:code", async (req, res) => {
@@ -145,7 +148,7 @@ storeRouter.get("/testimonials/home", async (_req, res) => res.json(await getHom
 storeRouter.get("/faq/:id", async (req, res) => {
   const id = faqId.safeParse(req.params.id);
   const group = id.success ? await getFaqGroup(id.data) : null;
-  res.json(group && { name: group.name, items: group.items });
+  res.json(group && { id: group.id, name: group.name, items: group.items });
 });
 
 storeRouter.get("/policies", async (_req, res) => res.json(await publishedPolicies()));
@@ -160,7 +163,7 @@ for (const handle of festivalPageHandles) {
   storeRouter.get("/" + handle + "-page", async (_req, res) => {
     const page = await publicFestivalPage(handle);
     if (!page) return void res.status(404).json({ error: "page not found" });
-    res.json(page);
+    res.json({ ...page, faqId: festivalFaqIds[handle] ?? null });
   });
 }
 
@@ -171,7 +174,9 @@ storeRouter.get("/pages", async (_req, res) => {
 storeRouter.get("/pages/:handle", async (req, res) => {
   const p = await prisma.page.findFirst({ where: { handle: req.params.handle, visible: true }, select: { handle: true, title: true, content: true, seoTitle: true, seoDescription: true, updatedAt: true } });
   if (!p) return void res.status(404).json({ error: "not found" });
-  const { html: content, testimonialEmbeds } = await expandTestimonialShortcodes(await expandFaqShortcodes(p.content, p.handle === "faq" ? "section" : "inline"));
+  const isFaq = p.handle === "faq";
+  const html = isFaq ? linkStaticFaqQuestions(p.content) : p.content;
+  const { html: content, testimonialEmbeds } = await expandTestimonialShortcodes(await expandFaqShortcodes(html, isFaq ? "section" : "inline"));
   res.json({ ...p, content, testimonialEmbeds });
 });
 
@@ -222,15 +227,39 @@ const catalogQuery = (marketId: string) => ({
   markets: { some: { marketId } },
 });
 
+const catalogInclude = (marketId: string) => ({
+  images: { orderBy: { position: "asc" } },
+  markets: { where: { marketId } },
+  variants: { include: { prices: { where: { marketId } }, levels: { where: { marketId } } } },
+} as const);
+
 storeRouter.get("/markets/:code/products", async (req, res) => {
   const market = await prisma.market.findFirst({ where: { code: req.params.code, active: true } });
   if (!market) return void res.status(404).json({ error: "market not found" });
   const products = await prisma.product.findMany({
     where: catalogQuery(market.id),
-    include: { images: { orderBy: { position: "asc" } }, markets: { where: { marketId: market.id } }, variants: { include: { prices: { where: { marketId: market.id } }, levels: { where: { marketId: market.id } } } } },
+    include: catalogInclude(market.id),
     orderBy: { createdAt: "desc" },
   });
   res.json(products.map((p) => publicProduct(p, market.currency)));
+});
+
+const productSelectionInput = z.object({ ids: z.array(z.string().min(1).max(100)).max(12) });
+storeRouter.post("/markets/:code/products/selection", async (req, res) => {
+  const { ids } = productSelectionInput.parse(req.body);
+  const market = await prisma.market.findFirst({ where: { code: req.params.code.toUpperCase(), active: true } });
+  if (!market) return void res.status(404).json({ error: "market not found" });
+  res.set("Cache-Control", "no-store");
+  if (!ids.length) return void res.json([]);
+  const products = await prisma.product.findMany({
+    where: { ...catalogQuery(market.id), id: { in: ids } },
+    include: catalogInclude(market.id),
+  });
+  const byId = new Map(products.map((product) => [product.id, product]));
+  res.json([...new Set(ids)].flatMap((id) => {
+    const product = byId.get(id);
+    return product ? [publicProduct(product, market.currency)] : [];
+  }));
 });
 
 // A collection's products as the market sees them (active and sold there), in the collection's order.
@@ -248,6 +277,59 @@ storeRouter.get("/markets/:code/collections/:handle", async (req, res) => {
   res.json({ ...c.collection, descriptionHtml, testimonialEmbeds, products: products.map((p) => publicProduct(p, market.currency)) });
 });
 
+storeRouter.get("/markets/:code/search", async (req, res) => {
+  const market = await prisma.market.findFirst({ where: { code: req.params.code.toUpperCase(), active: true } });
+  if (!market) return void res.status(404).json({ error: "market not found" });
+  const q = typeof req.query.q === "string" ? req.query.q.trim().slice(0, 80) : "";
+  if (!q || !/[\p{L}\p{N}]/u.test(q)) return void res.json({ groups: [], products: [], matches: [] });
+  const preview = req.query.preview === "1";
+  const limit = preview ? 4 : undefined;
+  const code = market.code.toLowerCase();
+  const score = searchScorer(q);
+  const products = await prisma.product.findMany({
+    where: catalogQuery(market.id),
+    include: {
+      images: { orderBy: { position: "asc" } },
+      markets: { where: { marketId: market.id } },
+      variants: { include: { prices: { where: { marketId: market.id } }, levels: { where: { marketId: market.id } } } },
+    },
+  });
+  const productHref = (handle: string) => "/" + code + "/products/" + encodeURIComponent(handle);
+  const content = searchContent(code, score, products.map((p) => ({ href: productHref(p.handle), html: p.description })), limit);
+
+  const matches = products.flatMap((product) => {
+    const text = htmlToText(product.description);
+    const entries = product.variants.length ? product.variants : [null];
+    return entries.flatMap((variant) => {
+      const title = variant?.title && !/^default( title)?$/i.test(variant.title) ? product.title + " - " + variant.title : product.title;
+      const options = variant ? Object.values(parseJson<Record<string, string>>(variant.options, {})) : [];
+      const keywords = [product.handle, product.vendor, product.productType, product.tags, variant?.title, variant?.sku, variant?.barcode, ...options].join(" ");
+      const relevance = Math.max(score(product.title, keywords, text), score(title, keywords, text));
+      if (!relevance) return [];
+      const href = productHref(product.handle) + (variant ? "?variant=" + encodeURIComponent(variant.id) : "");
+      const available = !!variant && variant.prices.length > 0 && canSell(product, variant.levels[0]?.quantity ?? variant.inventory);
+      return [{ productId: product.id, variantId: variant?.id ?? null, title, href, relevance, available }];
+    });
+  }).sort((a, b) => b.relevance - a.relevance || Number(b.available) - Number(a.available) || a.title.localeCompare(b.title) || a.href.localeCompare(b.href));
+
+  const groups = await content;
+  if (preview) {
+    const hits = new Map<string, SearchHit>();
+    for (const match of matches) {
+      if (!hits.has(match.productId)) hits.set(match.productId, { title: match.title, href: match.href });
+      if (hits.size === limit) break;
+    }
+    res.json({ groups: hits.size ? [{ name: "Products", results: [...hits.values()] }, ...groups] : groups });
+    return;
+  }
+  const ids = new Set(matches.map(({ productId }) => productId));
+  res.json({
+    groups,
+    products: products.filter((p) => ids.has(p.id)).map((p) => publicProduct(p, market.currency)),
+    matches: matches.map(({ productId, variantId }) => ({ productId, variantId })),
+  });
+});
+
 storeRouter.get("/markets/:code/products/:handle", async (req, res) => {
   const market = await prisma.market.findFirst({ where: { code: req.params.code, active: true } });
   const product =
@@ -258,7 +340,20 @@ storeRouter.get("/markets/:code/products/:handle", async (req, res) => {
     }));
   if (!market || !product) return void res.status(404).json({ error: "not found" });
   const { html: descriptionHtml, testimonialEmbeds } = await expandTestimonialShortcodes(await expandFaqShortcodes(product.description));
-  res.json({ ...publicProduct(product, market.currency), descriptionHtml, testimonialEmbeds });
+  const detail = publicProduct(product, market.currency);
+  res.json({
+    ...detail,
+    descriptionHtml,
+    testimonialEmbeds,
+    variants: detail.variants.map((variant, index) => {
+      const { packageLengthIn, packageWidthIn, packageHeightIn, packageWeightG, showPackaging } = product.variants[index];
+      if (!product.physical || product.isGiftCard || !showPackaging) return variant;
+      return {
+        ...variant,
+        packaging: { lengthIn: packageLengthIn, widthIn: packageWidthIn, heightIn: packageHeightIn, weightG: packageWeightG },
+      };
+    }),
+  });
 });
 
 const cartInput = z.object({

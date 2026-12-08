@@ -3,6 +3,12 @@ import type { TestimonialEmbeds } from "./store";
 export const festivalPageNames = { rakhi: "Rakhi Page", "eco-friendly-ganesha": "Eco Friendly Ganesha Page", about: "About Us Page" } as const;
 export type FestivalPageHandle = keyof typeof festivalPageNames;
 
+export const pageSectionEditors = [
+  { handle: "rakhi", label: "Rakhi" },
+  { handle: "eco-friendly-ganesha", label: "Eco-Friendly Ganesha" },
+  { handle: "about", label: "About Us" },
+] as const satisfies readonly { handle: FestivalPageHandle; label: string }[];
+
 export type FestivalImage = { src: string; alt: string; width?: number; height?: number };
 export type FestivalCard = { id: string; title: string; image: FestivalImage; href: string; html: string };
 type Base = { id: string; title: string; visible: boolean };

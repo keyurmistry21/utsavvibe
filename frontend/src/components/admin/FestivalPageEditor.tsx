@@ -11,7 +11,7 @@ import { RichTextEditor } from "./RichTextEditor";
 import { Switch } from "./Switch";
 import { useDirty, useUnsavedGuard } from "./unsaved";
 
-const preferences = "/admin/online-store/preferences";
+const pages = "/admin/online-store/pages";
 const sectionTypes = {
   hero: "Hero banner",
   collections: "Featured Collection",
@@ -321,7 +321,7 @@ function Editor({ initial, canManage, handle, path }: {
       {error && <div className="error" role="alert">{error}</div>}
       <div className="pf-wrap">
         <nav className="pf-nav rakhi-admin-nav" aria-label={`${pageName} sections`}>
-          <Link className="pf-nav-link" href={preferences}>Preferences</Link>
+          <Link className="pf-nav-link" href={pages}>Pages</Link>
           {draft.sections.map((entry) => (
             <button type="button" key={entry.id} className={entry.id === active ? "on" : ""} aria-current={entry.id === active ? "true" : undefined} onClick={() => setActive(entry.id)}>
               <span>{sectionLabel(entry)}</span>{!entry.visible && <small>Hidden</small>}
@@ -386,13 +386,13 @@ function Editor({ initial, canManage, handle, path }: {
 }
 
 export function FestivalPageEditor({ handle }: { handle: FestivalPageHandle }) {
-  const path = "/online-store/preferences/" + handle;
+  const path = "/online-store/pages/" + handle + "/sections";
   const pageName = festivalPageNames[handle];
   const { data, error, reload } = useApi<FestivalSettings>(path);
   const { can } = useCan();
   if (data) return <Editor key={handle} initial={data} canManage={can("online_store.manage")} handle={handle} path={path} />;
   return <>
-    <div className="pagehead"><h2>{pageName}</h2><Link className="btn-link" href={preferences}>Preferences</Link></div>
+    <div className="pagehead"><h2>{pageName}</h2><Link className="btn-link" href={pages}>Pages</Link></div>
     {error ? <div className="error" role="alert">{error} <button type="button" onClick={reload}>Try again</button></div> : <p role="status">Loading {pageName}...</p>}
   </>;
 }

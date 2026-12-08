@@ -94,6 +94,11 @@ model Variant {
   sku       String?        @unique
   inventory Int            @default(0)
   weightG   Int            @default(0)
+  packageLengthIn Float?
+  packageWidthIn  Float?
+  packageHeightIn Float?
+  packageWeightG  Int?
+  showPackaging   Boolean  @default(false)
   barcode   String?
   costPerItem Int? // minor units, admin-only
   imageId   String?        // the product image that shows when this variant is picked

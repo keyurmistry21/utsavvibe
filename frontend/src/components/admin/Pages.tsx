@@ -1,8 +1,10 @@
 "use client";
 
+import Link from "next/link";
 import { toast } from "@/lib/toast";
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
+import { pageSectionEditors } from "@/lib/festivalPages";
 import { maxLen, required } from "@/lib/validators";
 import { FieldError, useValidation } from "./validation";
 import { ArrowLeft } from "../Icons";
@@ -16,6 +18,7 @@ const when = (iso: string) => { const d = new Date(iso); return `${d.toLocaleDat
 type Form = { id?: string; title: string; handle: string; handleTouched: boolean; content: string; visible: boolean; seoTitle: string; seoDescription: string };
 const blank = (): Form => ({ title: "", handle: "", handleTouched: false, content: "", visible: true, seoTitle: "", seoDescription: "" });
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 100);
+const sectionEditorUrl = (handle: string) => "/admin/online-store/pages/" + handle;
 const storeUrl = (handle: string) => `/uk/pages/${handle}`;
 
 function PageEditor({ initial, onDone }: { initial: Form; onDone: () => void }) {
@@ -129,7 +132,12 @@ export function Pages() {
     <>
       <div className="pagehead">
         <h2>Pages</h2>
-        <div className="headtools"><button className="primary" onClick={() => setForm(blank())}>Add page</button></div>
+        <div className="headtools">
+          {rows && !q.trim() && pageSectionEditors.filter(({ handle }) => !rows.some((row) => row.handle === handle)).map(({ handle, label }) => (
+            <Link key={handle} className="btn-link" href={sectionEditorUrl(handle)}>{label}</Link>
+          ))}
+          <button className="primary" onClick={() => setForm(blank())}>Add page</button>
+        </div>
       </div>
       {(error || err) && <div className="error">{error || err}</div>}
       <div className="card">
@@ -143,15 +151,21 @@ export function Pages() {
           <table>
             <thead><tr><th style={{ width: 32 }}><input type="checkbox" aria-label="Select all" checked={all} onChange={(e) => setSel(e.target.checked ? new Set(rows?.map((r) => r.id)) : new Set())} /></th><th><button className="link sortbtn" onClick={() => setAsc(!asc)} aria-label="Sort by title">Title ⇅</button></th><th>Visibility</th><th>Content</th><th style={{ textAlign: "right" }}>Updated</th></tr></thead>
             <tbody>
-              {(rows ? (asc ? [...rows].sort((a, b) => a.title.localeCompare(b.title)) : rows) : []).map((r) => (
-                <tr key={r.id} className="clickable" onClick={() => edit(r.id)}>
-                  <td onClick={(e) => e.stopPropagation()}><input type="checkbox" aria-label={`Select ${r.title}`} checked={sel.has(r.id)} onChange={(e) => setSel((c) => { const n = new Set(c); if (e.target.checked) n.add(r.id); else n.delete(r.id); return n; })} /></td>
-                  <td><b>{r.title}</b></td>
-                  <td><span className={`badge ${r.visible ? "ok" : ""}`}>{r.visible ? "Visible" : "Hidden"}</span></td>
-                  <td className="muted excerpt">{r.excerpt}</td>
-                  <td className="muted" style={{ textAlign: "right", whiteSpace: "nowrap" }}>{when(r.updatedAt)}</td>
-                </tr>
-              ))}
+              {(rows ? (asc ? [...rows].sort((a, b) => a.title.localeCompare(b.title)) : rows) : []).map((r) => {
+                const hasSectionEditor = pageSectionEditors.some(({ handle }) => handle === r.handle);
+                return (
+                  <tr key={r.id} className={hasSectionEditor ? undefined : "clickable"} onClick={hasSectionEditor ? undefined : () => edit(r.id)}>
+                    <td onClick={(e) => e.stopPropagation()}><input type="checkbox" aria-label={`Select ${r.title}`} checked={sel.has(r.id)} onChange={(e) => setSel((c) => { const n = new Set(c); if (e.target.checked) n.add(r.id); else n.delete(r.id); return n; })} /></td>
+                    <td>{hasSectionEditor ? <>
+                      <Link className="lnk" href={sectionEditorUrl(r.handle)}><b>{r.title}</b></Link>{" "}
+                      <button type="button" className="link" onClick={() => edit(r.id)}>Page settings</button>
+                    </> : <b>{r.title}</b>}</td>
+                    <td><span className={`badge ${r.visible ? "ok" : ""}`}>{r.visible ? "Visible" : "Hidden"}</span></td>
+                    <td className="muted excerpt">{r.excerpt}</td>
+                    <td className="muted" style={{ textAlign: "right", whiteSpace: "nowrap" }}>{when(r.updatedAt)}</td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>

@@ -1,4 +1,6 @@
 import type { FestivalPageHandle, PublicFestivalSection } from "./festivalPages";
+import type { PackageMeasurements } from "./api";
+import { storeSearchPath, type SearchGroup } from "./storeSearch";
 import { defaultProductListingSettings, type ProductListingSettings } from "./productListingSettings";
 import { defaultProductFilters, type ProductFilterSetting } from "./productFilters";
 
@@ -12,6 +14,7 @@ export type StoreMarket = {
   shippingRates: { id: string; name: string; amount: number; freeOverAmount: number | null }[];
 };
 export type StoreVariant = {
+  packaging?: PackageMeasurements;
   id: string; title: string; options: Record<string, string>; inStock: boolean; stockLeft?: number | null; price: number | null; compareAt: number | null; sku?: string | null; barcode?: string | null; imageUrl?: string | null;
 };
 export type StoreProduct = {
@@ -37,6 +40,14 @@ export const getProduct = async (code: string, handle: string) => {
   return p ? normProduct(p) : null;
 };
 
+export type StoreSearch = {
+  groups: SearchGroup[];
+  products: StoreProduct[];
+  matches: { productId: string; variantId: string | null }[];
+};
+export const searchStore = (code: string, query: string) =>
+  get<StoreSearch>(storeSearchPath(code, query), true);
+
 export type MenuItem = { label: string; url: string; children?: { label: string; url: string }[] };
 export type SoldBadgeCfg = { style: "tag" | "ribbon" | "stamp" | "circle" | "banner" | "fade" | "corner" | "diagonal" | "topbar" | "ticket" | "crossout" | "flag" | "frame" | "glass" | "sticker" | "starburst" | "dot" | "outline" | "custom"; label: string; imageUrl: string; position: "tl" | "tr" | "bl" | "br" | "c"; size: "small" | "medium" | "large"; color: string; photo: "none" | "fade" | "gray" | "blur" };
 export type HomeSlide = { image: string; alt: string; sub: string; title1: string; title2: string; text: string; button: string; href: string };
@@ -53,7 +64,7 @@ export const getSite = async (): Promise<Site> => {
   try { return { ...defaultSite, ...((await get<Site>("/site")) ?? {}) }; } catch { return defaultSite; }
 };
 export type FaqItem = { q: string; a: string; format?: "html" };
-export type StoreFaq = { items: FaqItem[] };
+export type StoreFaq = { id?: string; items: FaqItem[] };
 export const getFaq = (shortcode: `[faq:${string}]`) =>
   get<StoreFaq>(`/faq/${encodeURIComponent(shortcode.slice("[faq:".length, -1))}`, true);
 export const getHomeFaq = () => getFaq("[faq:home]");
@@ -68,10 +79,14 @@ export type CmsPage = { handle: string; title: string; content: string; testimon
 export const getProductListingSettings = async () =>
   (await get<ProductListingSettings>("/product-listing", true).catch(() => null)) ?? defaultProductListingSettings;
 
+export type ProductDetailSettings = { showRecentlyViewed: boolean };
+export const getProductDetailSettings = () =>
+  get<ProductDetailSettings>("/product-detail", true).catch(() => null);
+
 export const getProductFilters = async () =>
   (await get<ProductFilterSetting[]>("/product-filters", true).catch(() => null)) ?? defaultProductFilters;
 
-export const getFestivalPage = (handle: FestivalPageHandle) => get<{ sections: PublicFestivalSection[] }>(`/${handle}-page`, true);
+export const getFestivalPage = (handle: FestivalPageHandle) => get<{ sections: PublicFestivalSection[]; faqId: string | null }>(`/${handle}-page`, true);
 export const getPage = (handle: string) => get<CmsPage>(`/pages/${encodeURIComponent(handle)}`, true) // not cached: Next keeps a stale 200 forever when the page later becomes a 404 (hidden/deleted);
 /** "/pages/about" is relative to the market being browsed; full links are left alone. */
 export const menuHref = (code: string, url: string) => (url.startsWith("/") ? `/${code}${url === "/" ? "" : url}` : url);

@@ -77,6 +77,12 @@ export function AddToCart({ product, market, initialVariantId, scanned }: { prod
   if (!v) return null;
   const liveOut = gone[v.id] === 0; // bought by someone else since this page was loaded
 
+  const packaging = v.packaging;
+  const dimensions = packaging && packaging.lengthIn != null && packaging.widthIn != null && packaging.heightIn != null
+    ? [packaging.lengthIn, packaging.widthIn, packaging.heightIn].join(" × ")
+    : null;
+  const packageWeight = packaging?.weightG == null ? null : packaging.weightG / 1000;
+
   const inCart = lines.find((l) => l.variantId === v.id)?.quantity ?? 0;
   const cap = v.id in gone ? gone[v.id] : v.stockLeft ?? null; // units that exist (null = unlimited)
   const room = cap == null ? 99 : Math.max(0, cap - inCart); // units still addable on top of what is already in the cart
@@ -152,6 +158,14 @@ export function AddToCart({ product, market, initialVariantId, scanned }: { prod
         <button ref={btn} className={`pdx-add ${done ? "done" : ""}`} disabled={!can} onClick={addIt}><span>{label}</span></button>
       </div>
       {done && <Link className="pdx-viewcart" href={`/${market}/cart`}>View cart<ArrowRight /></Link>}
+
+      {(dimensions || packageWeight != null) && (
+        <section className="pdx-packaging" aria-label="Packaging information" aria-live="polite">
+          <h2>Packaging information</h2>
+          {dimensions && <p><strong>{dimensions} inches</strong><small>Length × Width × Height</small></p>}
+          {packageWeight != null && <p>Package weight: <strong>{packageWeight} kg</strong></p>}
+        </section>
+      )}
 
       {/* phones: the button follows you down the page */}
       <div className="pdx-sticky" aria-hidden={!can}>

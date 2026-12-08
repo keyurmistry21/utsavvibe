@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { StoreContent } from "@/components/store/StoreContent";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { getMarkets, getProduct, getSite } from "@/lib/store";
+import { getMarkets, getProduct, getProductDetailSettings, getProductListingSettings, getSite } from "@/lib/store";
 import { absUrl, marketAlternates, priceStr, siteOrigin } from "@/lib/seo";
 import { htmlToText } from "@/lib/text";
 import { JsonLd } from "@/components/store/JsonLd";
@@ -14,6 +14,7 @@ import { WishButton } from "@/components/store/wishlistContext";
 import { ProductShare } from "@/components/store/ProductShare";
 import { ProductBackLink } from "@/components/store/ProductBackLink";
 import { Reviews, type ReviewData } from "@/components/store/Reviews";
+import { RecentlyViewedProducts } from "@/components/store/RecentlyViewedProducts";
 
 type Props = { params: Promise<{ market: string; handle: string }>; searchParams?: Promise<{ variant?: string | string[]; scanned?: string }> };
 
@@ -38,7 +39,9 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 export default async function ProductPage({ params, searchParams }: Props) {
   const { market, handle } = await params;
   const { variant, scanned } = (await searchParams) ?? {};
-  const [p, markets, site] = await Promise.all([getProduct(market.toUpperCase(), handle), getMarkets(), getSite()]);
+  const [p, markets, site, detailSettings] = await Promise.all([
+    getProduct(market.toUpperCase(), handle), getMarkets(), getSite(), getProductDetailSettings(),
+  ]);
   const current = markets.find((m) => m.code.toLowerCase() === market.toLowerCase());
   if (!p || !current) notFound();
   const linkedVariant = p.variants.find((v) => v.id === variant);
@@ -59,7 +62,12 @@ export default async function ProductPage({ params, searchParams }: Props) {
   }));
   const first = p.variants[0];
   // approved reviews (fresh: a moderator can hide one at any time)
-  const rv: ReviewData | null = await fetch(`${process.env.BACKEND_URL ?? "http://localhost:4000"}/api/store/reviews/${encodeURIComponent(handle)}`, { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+  const [rv, listingSettings] = await Promise.all([
+    fetch(`${process.env.BACKEND_URL ?? "http://localhost:4000"}/api/store/reviews/${encodeURIComponent(handle)}`, { cache: "no-store" })
+      .then((response) => response.ok ? response.json() as Promise<ReviewData> : null)
+      .catch(() => null),
+    detailSettings?.showRecentlyViewed ? getProductListingSettings() : null,
+  ]);
 
   return (
     <>
@@ -120,6 +128,9 @@ export default async function ProductPage({ params, searchParams }: Props) {
       </div>
       </PdpImageProvider>
       <Reviews handle={handle} data={rv} />
+      {listingSettings && (
+        <RecentlyViewedProducts key={current.code + ":" + p.id} market={current.code.toLowerCase()} productId={p.id} settings={listingSettings} />
+      )}
     </>
   );
 }

@@ -18,6 +18,28 @@ export const productsRouter = Router();
 
 const price = z.object({ amount: z.number().int().min(0), compareAt: z.number().int().min(0).nullable().optional() });
 
+const packageDimension = z.number().min(0.001).max(10_000)
+  .refine((value) => Math.round(value * 1000) / 1000 === value, "Use at most 3 decimal places")
+  .nullable();
+const packagingInput = z.object({
+  lengthIn: packageDimension,
+  widthIn: packageDimension,
+  heightIn: packageDimension,
+  weightG: z.number().int().min(1).max(100_000_000).nullable(),
+  showOnStorefront: z.boolean(),
+}).superRefine(({ lengthIn, widthIn, heightIn, weightG, showOnStorefront }, ctx) => {
+  const dimensions = { lengthIn, widthIn, heightIn };
+  const hasDimensions = Object.values(dimensions).some((value) => value !== null);
+  if (hasDimensions) {
+    for (const [field, value] of Object.entries(dimensions)) {
+      if (value === null) ctx.addIssue({ code: "custom", path: [field], message: "Enter all three package dimensions" });
+    }
+  }
+  if (showOnStorefront && !hasDimensions && weightG === null) {
+    ctx.addIssue({ code: "custom", path: ["weightG"], message: "Enter a package weight or all three dimensions to show packaging on the storefront" });
+  }
+});
+
 const productInput = z.object({
   title: z.string().min(1),
   handle: z.string().min(1).optional(),
@@ -50,6 +72,7 @@ const productInput = z.object({
         locationStock: z.record(z.string(), z.number().int().min(0).max(1_000_000)).optional(), // quantity at each location (market count = sum of its locations)
         imageId: z.string().nullable().optional(),
         weightG: z.number().int().min(0).default(0),
+        packaging: packagingInput.optional(),
         barcode: z.string().trim().max(64).nullable().optional(),
         costPerItem: z.number().int().min(0).nullable().optional(),
         // keyed by marketId
@@ -108,6 +131,13 @@ const shape = (p: any) => ({
   variants: p.variants.map((v: any) => ({
     ...v,
     options: parseJson(v.options, {}),
+    packaging: {
+      lengthIn: v.packageLengthIn,
+      widthIn: v.packageWidthIn,
+      heightIn: v.packageHeightIn,
+      weightG: v.packageWeightG,
+      showOnStorefront: v.showPackaging,
+    },
     stock: Object.fromEntries((v.levels ?? []).map((l: any) => [l.marketId, { quantity: l.quantity, sku: l.sku, barcode: l.barcode }])),
     prices: Object.fromEntries(v.prices.map((x: any) => [x.marketId, { amount: x.amount, compareAt: x.compareAt }])),
   })),
@@ -190,6 +220,13 @@ function variantData(v: z.infer<typeof productInput>["variants"][number], market
     inventory: v.stock ? Object.values(v.stock).reduce((a, b) => a + b.quantity, 0) : v.inventory,
     imageId: v.imageId || null,
     weightG: v.weightG,
+    ...(v.packaging && {
+      packageLengthIn: v.packaging.lengthIn,
+      packageWidthIn: v.packaging.widthIn,
+      packageHeightIn: v.packaging.heightIn,
+      packageWeightG: v.packaging.weightG,
+      showPackaging: v.packaging.showOnStorefront,
+    }),
     barcode: v.barcode || null,
     costPerItem: v.costPerItem ?? null,
     prices: { create: marketIds.map((marketId) => ({ marketId, ...v.prices[marketId], compareAt: null })) },
@@ -667,6 +704,8 @@ productsRouter.post("/:id/duplicate", async (req, res) => {
       await tx.variant.create({
         data: {
           productId: p.id, title: v.title, options: v.options, inventory: 0, weightG: v.weightG, costPerItem: v.costPerItem,
+          packageLengthIn: v.packageLengthIn, packageWidthIn: v.packageWidthIn, packageHeightIn: v.packageHeightIn,
+          packageWeightG: v.packageWeightG, showPackaging: v.showPackaging,
           imageId: v.imageId ? imageMap.get(v.imageId) ?? null : null,
           prices: { create: v.prices.map((x) => ({ marketId: x.marketId, amount: x.amount, compareAt: x.compareAt })) },
         },

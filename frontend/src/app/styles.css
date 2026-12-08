@@ -1436,14 +1436,6 @@ a.hm-chip:hover { transform: translateY(-1px); box-shadow: 0 4px 12px rgba(0,0,0
 .admin .refundform { margin-top: 12px; padding-top: 12px; border-top: 1px solid #f0f1ec; }
 .store .discrow { color: #1b6b3a; font-weight: 600; }
 
-/* storefront search */
-.store .sf-searchform { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 14px 0; }
-.store .sf-searchform input[name=q] { flex: 1; min-width: 220px; }
-.store .sf-searchform input, .store .sf-searchform select { height: 42px; padding: 0 12px; border: 1px solid var(--line, #eadfd3); border-radius: 10px; background: #fff; font: inherit; }
-.store .sf-narrow { width: 110px; }
-.store .sf-check { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; }
-.store .sf-check input { width: 16px; height: 16px; }
-
 /* cookie consent */
 .consent-bar { position: fixed; left: 16px; right: 16px; bottom: 16px; z-index: 90; max-width: 760px; margin: 0 auto; background: #fff; color: #2b2118; border-radius: 16px; padding: 16px 18px; box-shadow: 0 18px 50px rgba(0,0,0,.22), 0 0 0 1px rgba(0,0,0,.08); display: flex; gap: 16px; align-items: center; flex-wrap: wrap; font-size: 14px; line-height: 1.45; }
 .consent-bar p { flex: 1 1 320px; margin: 0; }
@@ -1461,9 +1453,6 @@ a.hm-chip:hover { transform: translateY(-1px); box-shadow: 0 4px 12px rgba(0,0,0
 .store .tracksteps li { flex: 1; text-align: center; padding: 8px 4px; border-radius: 999px; background: #f0e8dc; color: #8a7a68; font-size: 13px; font-weight: 600; }
 .store .tracksteps li.on { background: var(--accent, #b4491f); color: #fff; }
 .store .trackitems { margin: 10px 0 0; padding-left: 18px; }
-.store .sf-searchform input[name=q] { flex: 1 1 100%; }
-.store .sf-searchform select { width: 210px; flex: 0 0 auto; }
-.store .sf-searchform .sf-check input { width: 16px; height: 16px; padding: 0; }
 .admin .lowtag { color: #8a5a00; font-weight: 700; }
 
 /* reviews + account */
