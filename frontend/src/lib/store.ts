@@ -3,6 +3,7 @@ import type { PackageMeasurements } from "./api";
 import { storeSearchPath, type SearchGroup } from "./storeSearch";
 import { defaultProductListingSettings, type ProductListingSettings } from "./productListingSettings";
 import { defaultProductFilters, type ProductFilterSetting } from "./productFilters";
+import type { StorefrontAppearance } from "./storefrontAppearance";
 
 // Server-side data access for the storefront (runs in Next server components).
 const BACKEND = process.env.BACKEND_URL ?? "http://localhost:4000";
@@ -15,6 +16,7 @@ export type StoreMarket = {
 };
 export type StoreVariant = {
   packaging?: PackageMeasurements;
+  inStorePrices?: { locationId: string; name: string; amount: number; compareAt?: number | null; usesMarketPrice?: boolean }[];
   id: string; title: string; options: Record<string, string>; inStock: boolean; stockLeft?: number | null; price: number | null; compareAt: number | null; sku?: string | null; barcode?: string | null; imageUrl?: string | null;
 };
 export type StoreProduct = {
@@ -36,7 +38,7 @@ const normMarket = (m: StoreMarket): StoreMarket => ({ ...m, regions: m.regions 
 export const getMarkets = async () => ((await get<StoreMarket[]>("/markets")) ?? []).map(normMarket);
 export const getProducts = async (code: string) => (await get<StoreProduct[]>(`/markets/${code}/products`))?.map(normProduct) ?? null;
 export const getProduct = async (code: string, handle: string) => {
-  const p = await get<StoreProduct>(`/markets/${code}/products/${handle}`);
+  const p = await get<StoreProduct>(`/markets/${code}/products/${handle}`, true);
   return p ? normProduct(p) : null;
 };
 
@@ -76,10 +78,16 @@ export type HomeTestimonials = {
 export type TestimonialEmbeds = Record<string, HomeTestimonials>;
 export const getHomeTestimonials = () => get<HomeTestimonials>("/testimonials/home", true).catch(() => null);
 export type CmsPage = { handle: string; title: string; content: string; testimonialEmbeds?: TestimonialEmbeds; seoTitle: string; seoDescription: string };
+export const getStorefrontAppearance = async () =>
+  (await get<StorefrontAppearance>("/appearance", true).catch(() => null)) ?? {};
+
 export const getProductListingSettings = async () =>
   (await get<ProductListingSettings>("/product-listing", true).catch(() => null)) ?? defaultProductListingSettings;
 
-export type ProductDetailSettings = { showRecentlyViewed: boolean };
+export type ProductDetailSettings = {
+  showRecentlyViewed: boolean;
+  recentlyViewed: Pick<ProductListingSettings, "columns" | "initialCards">;
+};
 export const getProductDetailSettings = () =>
   get<ProductDetailSettings>("/product-detail", true).catch(() => null);
 

@@ -20,6 +20,8 @@ model Market {
   shippingRates ShippingRate[]
   regions      MarketRegion[]
   prices       VariantPrice[]
+  locationPrices LocationPrice[]
+  variantPackaging VariantMarketPackaging[]
   stockLevels  InventoryLevel[]
   products     ProductMarket[]
   orders       Order[]
@@ -104,8 +106,27 @@ model Variant {
   imageId   String?        // the product image that shows when this variant is picked
   qrActive  Boolean        @default(true) // false = the printed product QR stops opening this variant (lost/withdrawn label)
   prices    VariantPrice[]
+  locationPrices LocationPrice[]
+  marketPackaging VariantMarketPackaging[]
+  locationCodes VariantLocationCode[]
   orderItems OrderItem[]
   levels    InventoryLevel[]
+}
+
+// Packaging that differs from the variant's default in a selling market.
+model VariantMarketPackaging {
+  variantId        String
+  marketId         String
+  lengthIn         Float?
+  widthIn          Float?
+  heightIn         Float?
+  weightG          Int?
+  showOnStorefront Boolean @default(false)
+  variant          Variant @relation(fields: [variantId], references: [id], onDelete: Cascade)
+  market           Market  @relation(fields: [marketId], references: [id], onDelete: Cascade)
+
+  @@id([variantId, marketId])
+  @@index([marketId])
 }
 
 // Stock of one variant at one location. Variant.inventory is always the sum of these rows (once a store has locations).
@@ -133,6 +154,21 @@ model VariantPrice {
   market     Market  @relation(fields: [marketId], references: [id], onDelete: Cascade)
 
   @@id([variantId, marketId])
+}
+
+// Optional in-store override. The market ID keeps an override tied to its currency.
+model LocationPrice {
+  variantId  String
+  locationId String
+  marketId   String
+  amount     Int?
+  compareAt  Int?
+  variant    Variant  @relation(fields: [variantId], references: [id], onDelete: Cascade)
+  location   Location @relation(fields: [locationId], references: [id], onDelete: Cascade)
+  market     Market   @relation(fields: [marketId], references: [id], onDelete: Cascade)
+
+  @@id([variantId, locationId, marketId])
+  @@index([locationId, marketId])
 }
 
 model Customer {
@@ -227,6 +263,8 @@ model OrderItem {
   physical  Boolean @default(true) // false = digital/service: no shipping needed
   weightG   Int     @default(0)
   giftCard  Boolean @default(false) // this line sells gift card(s); issued when the order is paid
+  pricingLocationId   String?
+  pricingLocationName String?
 }
 
 // Single-row-per-name counters (order numbers).
@@ -295,6 +333,8 @@ model Location {
   active    Boolean  @default(true)
   isDefault Boolean  @default(false)
   createdAt DateTime @default(now())
+  prices    LocationPrice[]
+  variantCodes VariantLocationCode[]
 }
 
 // Store policies (refund, privacy, ...). One row per fixed key; empty content = not published.
@@ -592,6 +632,19 @@ model LocationStock {
   variantId  String
   locationId String
   quantity   Int    @default(0)
+
+  @@id([variantId, locationId])
+  @@index([locationId])
+}
+
+// Optional stock labels for a single location.
+model VariantLocationCode {
+  variantId  String
+  locationId String
+  sku        String?  @unique @db.VarChar(64)
+  barcode    String?  @unique @db.VarChar(64)
+  variant    Variant  @relation(fields: [variantId], references: [id], onDelete: Cascade)
+  location   Location @relation(fields: [locationId], references: [id], onDelete: Cascade)
 
   @@id([variantId, locationId])
   @@index([locationId])

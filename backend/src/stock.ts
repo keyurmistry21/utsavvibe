@@ -42,12 +42,17 @@ export async function onHand(db: Tx, variantId: string, marketId: string) {
 export const RESERVE_MINUTES = 30; // unpaid storefront checkouts hold their units for this long
 
 /** Units held by other unpaid checkouts in the same market (created within the reservation window). */
-export async function reservedUnits(db: Tx, variantId: string, marketId: string) {
+export async function reservedUnits(db: Tx, variantId: string, marketId: string, locationId?: string) {
   const r = await db.orderItem.aggregate({
     _sum: { quantity: true },
-    where: { variantId, order: { marketId, status: "open", paymentStatus: "pending", createdAt: { gt: new Date(Date.now() - RESERVE_MINUTES * 60_000) } } },
+    where: { variantId, ...(locationId ? { pricingLocationId: locationId } : {}), order: { marketId, status: "open", paymentStatus: "pending", createdAt: { gt: new Date(Date.now() - RESERVE_MINUTES * 60_000) } } },
   });
   return r._sum.quantity ?? 0;
+}
+
+export async function onHandAtLocation(db: Tx, variantId: string, locationId: string) {
+  const stock = await db.locationStock.findUnique({ where: { variantId_locationId: { variantId, locationId } }, select: { quantity: true } });
+  return stock?.quantity ?? 0;
 }
 
 // ---------------- per-location stock ----------------

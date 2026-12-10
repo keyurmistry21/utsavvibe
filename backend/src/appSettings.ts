@@ -1,9 +1,9 @@
 import { prisma, parseJson } from "./db.js";
+import type { StorefrontAppearance } from "../../shared/storefrontAppearance.js";
 
 // Typed JSON settings stored in the Setting table.
 export type CheckoutSettings = { automaticTax: boolean; highValueMinor: number };
 export type MarketingSettings = { abandonedEnabled: boolean; delayHours: number };
-export type ProductDetailSettings = { showRecentlyViewed: boolean };
 export const productListingLoadingModes = ["button", "scroll", "both"] as const;
 export type ProductListingSettings = {
   columns: number;
@@ -11,8 +11,14 @@ export type ProductListingSettings = {
   loadingMode: typeof productListingLoadingModes[number];
 };
 export const defaultProductListingSettings: ProductListingSettings = { columns: 4, initialCards: 8, loadingMode: "button" };
-const DEFAULTS: { checkout: CheckoutSettings; marketing: MarketingSettings; productListing: ProductListingSettings; productDetail: ProductDetailSettings } = {
-  productDetail: { showRecentlyViewed: true },
+export type ProductDetailSettings = {
+  showRecentlyViewed: boolean;
+  recentlyViewed: Pick<ProductListingSettings, "columns" | "initialCards">;
+};
+export const defaultProductDetailSettings: ProductDetailSettings = { showRecentlyViewed: true, recentlyViewed: { columns: 4, initialCards: 4 } };
+const DEFAULTS: { checkout: CheckoutSettings; marketing: MarketingSettings; productListing: ProductListingSettings; productDetail: ProductDetailSettings; storefrontAppearance: StorefrontAppearance } = {
+  storefrontAppearance: {},
+  productDetail: defaultProductDetailSettings,
   checkout: { automaticTax: false, highValueMinor: 30000 },
   marketing: { abandonedEnabled: false, delayHours: 1 },
   productListing: defaultProductListingSettings,

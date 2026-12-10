@@ -82,7 +82,7 @@ export function StockScan() {
         {!locs.length ? <p className="muted">No active markets yet.</p> : (
           <>
             <div className="row">
-              <div className="field"><label>Market</label>
+              <div className="field"><label>Market for general codes</label>
                 <Select value={loc} onChange={(e) => setLoc(e.target.value)}>{locs.map((l) => <option key={l.id} value={l.id}>{l.name} ({l.code})</option>)}</Select></div>
               <div className="field"><label>Quantity per scan</label><input type="number" min={1} value={qty} onChange={(e) => setQty(e.target.value)} /></div>
             </div>
@@ -92,6 +92,7 @@ export function StockScan() {
             </div>
             <div className="field"><label htmlFor="scan-code">Scan or type a SKU / barcode</label>
               <input id="scan-code" ref={input} autoFocus autoComplete="off" value={code} placeholder="Point the scanner here and scan" onChange={(e) => setCode(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void submit(code); } }} /></div>
+            <p className="muted">A location label updates stock at the store printed on the label.</p>
             <button type="button" onClick={() => { setCamErr(""); setCamera((c) => !c); }}>{camera ? "Stop camera" : "Scan with camera"}</button>
             {camErr && <p className="muted" role="alert" style={{ color: "#b42318" }}>{camErr}</p>}
             {camera && <video ref={video} muted playsInline style={{ width: "100%", maxHeight: 320, marginTop: 12, borderRadius: 10, background: "#000" }} />}

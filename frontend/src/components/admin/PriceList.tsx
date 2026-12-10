@@ -1,115 +1,250 @@
 "use client";
 
-import { toast } from "@/lib/toast";
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
-import { api, toMajor, toMinor, type StockMarket } from "@/lib/api";
+import { useState } from "react";
+import { api, toMajor, toMinor, type Market } from "@/lib/api";
 import { useCan } from "@/lib/perms";
+import { money } from "@/lib/validators";
 import { useApi } from "./hooks";
 import { useUnsavedGuard } from "./unsaved";
 import { Select } from "../Select";
 import { ArrowLeft } from "../Icons";
 
-type Data = { market: { id: string; code: string; currency: string }; products: { id: string; title: string; status: string; thumbUrl: string | null; variants: { id: string; title: string; amount: number | null; compareAt: number | null }[] }[] };
+type PriceField = "amount" | "compareAt";
+type VariantPrice = {
+  id: string; title: string;
+  amount: number | null; compareAt: number | null;
+  marketAmount: number | null; marketCompareAt: number | null;
+};
+type ProductPrices = { id: string; title: string; status: string; thumbUrl: string | null; variants: VariantPrice[] };
+type Data = { market: { id: string; currency: string }; locationId: string | null; query: string; products: ProductPrices[] };
+type Store = { id: string; marketId: string; name: string };
+type Row = { product: ProductPrices; variant: VariantPrice };
+type Edits = Record<string, { row: Row; values: Partial<Record<PriceField, string>> }>;
+const priceFields = ["amount", "compareAt"] as const;
+const priceOptions = { max: 1_000_000 };
+const basePrice = (variant: VariantPrice, field: PriceField) => field === "amount" ? variant.marketAmount : variant.marketCompareAt;
+const formatPrice = (amount: number | null) => toMajor(amount ?? undefined);
+const parsePrice = (value: string) => value.trim() ? toMinor(value) : null;
 
-// Every price in one market on one screen, edited in place. Change many at once (for example every 311 to 411).
 export function PriceList() {
-  const { data: markets, error } = useApi<StockMarket[]>("/products/stock/markets");
+  const { data: markets, error } = useApi<Market[]>("/markets");
   if (error) return <div className="error">{error}</div>;
   if (!markets) return null;
-  if (!markets.length) return <div className="card muted">Add a market first.</div>;
-  return <PriceTable markets={markets} />;
+  const active = markets.filter(({ active }) => active);
+  if (!active.length) return <div className="card muted">Add an active market first.</div>;
+  return <PriceTable markets={active} />;
 }
 
-function PriceTable({ markets }: { markets: StockMarket[] }) {
+function PriceTable({ markets }: { markets: Market[] }) {
   const { can } = useCan();
   const manage = can("products.manage");
   const [marketId, setMarketId] = useState(markets[0].id);
+  const [locationId, setLocationId] = useState("");
   const [q, setQ] = useState("");
-  const { data, error, reload } = useApi<Data>(`/products/prices/list?marketId=${marketId}&q=${encodeURIComponent(q)}`);
-  // edits keyed by variant id: [price, compare-at] as typed
-  const [edits, setEdits] = useState<Record<string, { amount?: string; compareAt?: string }>>({});
+  const stores = useApi<Store[]>("/products/pricing/locations");
+  const locations = (stores.data ?? []).filter((location) => location.marketId === marketId);
+  const selectedStore = locations.find(({ id }) => id === locationId);
+  const params = new URLSearchParams({ marketId, q: q.trim(), ...(locationId && { locationId }) });
+  const { data, error, reload } = useApi<Data>("/products/prices/list?" + params.toString());
+  const [previousData, setPreviousData] = useState<Data | null>(null);
+  const current = data?.market.id === marketId && data.locationId === (locationId || null) && data.query === q.trim() && data !== previousData ? data : null;
+  const rows = (current?.products ?? []).flatMap((product) =>
+    product.variants.filter((variant) => variant.marketAmount != null).map((variant) => ({ product, variant }))
+  );
+
+  const [edits, setEdits] = useState<Edits>({});
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [pct, setPct] = useState("");
+  const [bulkField, setBulkField] = useState<PriceField>("amount");
   const [msg, setMsg] = useState("");
   const [err, setErr] = useState("");
   const [saving, setSaving] = useState(false);
-  useEffect(() => { setEdits({}); }, [marketId]);
-
-  const rows = useMemo(() => (data?.products ?? []).flatMap((p) => p.variants.filter((v) => v.amount != null).map((v) => ({ p, v }))), [data]);
-  const cur = (v: { id: string; amount: number | null }) => edits[v.id]?.amount ?? toMajor(v.amount ?? 0);
-  const curCmp = (v: { id: string; compareAt: number | null }) => edits[v.id]?.compareAt ?? (v.compareAt ? toMajor(v.compareAt) : "");
-  const set = (id: string, k: "amount" | "compareAt", val: string) => setEdits((e) => ({ ...e, [id]: { ...e[id], [k]: val } }));
-  const changed = rows.filter(({ v }) => edits[v.id] && (toMinor(cur(v)) !== v.amount || (curCmp(v) ? toMinor(curCmp(v)) : null) !== v.compareAt));
-
-  const replaceAll = () => {
-    const a = toMinor(from), b = toMinor(to);
-    if (!from || !to || !b) return setErr("Enter the old price and the new price");
-    const next = { ...edits };
-    let n = 0;
-    for (const { v } of rows) if (toMinor(cur(v)) === a) { next[v.id] = { ...next[v.id], amount: to }; n++; }
-    setEdits(next); setErr(""); setMsg(n ? `${n} price${n === 1 ? "" : "s"} changed from ${from} to ${to}. Check them and press Save.` : "No price matches that amount.");
+  const changes = Object.values(edits).flatMap(({ row, values }) => {
+    const changed = Object.fromEntries(priceFields.flatMap((field) => {
+      const value = values[field];
+      if (value === undefined || (!money(value, { ...priceOptions, required: false }) && parsePrice(value) === row.variant[field])) return [];
+      return [[field, value]];
+    })) as Partial<Record<PriceField, string>>;
+    return Object.keys(changed).length ? [{ row, values: changed }] : [];
+  });
+  const changedIds = new Set(changes.map(({ row }) => row.variant.id));
+  const dirty = changes.length > 0;
+  const raw = (variant: VariantPrice, field: PriceField) => edits[variant.id]?.values[field] ?? formatPrice(variant[field]);
+  const effective = (variant: VariantPrice, field: PriceField) => {
+    const value = raw(variant, field);
+    if (value.trim()) return money(value, { ...priceOptions, required: false }) ? null : parsePrice(value);
+    return locationId ? basePrice(variant, field) : null;
   };
-  const adjust = () => {
-    const p = parseFloat(pct);
-    if (!p) return setErr("Enter a percentage, like 10 or -5");
-    const next = { ...edits };
-    for (const { v } of rows) next[v.id] = { ...next[v.id], amount: toMajor(Math.max(0, Math.round(toMinor(cur(v)) * (1 + p / 100)))) };
-    setEdits(next); setErr(""); setMsg(`All prices changed by ${p}%. Check them and press Save.`);
-  };
-  const dirty = changed.length > 0;
-  const save = async (): Promise<boolean> => {
-    setSaving(true); setErr(""); setMsg("");
-    let ok = false;
+
+  function changeScope(nextMarket: string, nextLocation: string) {
+    if (saving || (dirty && !confirm("Discard your price changes and switch views?"))) return;
+    setMarketId(nextMarket);
+    setLocationId(nextLocation);
+    setEdits({});
+    setMsg("");
+    setErr("");
+  }
+
+  function editPrices(field: PriceField, updates: { row: Row; value: string }[]) {
+    setEdits((previous) => {
+      const next = { ...previous };
+      for (const { row, value } of updates) {
+        const id = row.variant.id;
+        const original = next[id]?.row ?? row;
+        const values = { ...next[id]?.values };
+        if (value === formatPrice(original.variant[field])) delete values[field];
+        else values[field] = value;
+        if (Object.keys(values).length) next[id] = { row: original, values };
+        else delete next[id];
+      }
+      return next;
+    });
+    setErr("");
+    setMsg("");
+  }
+
+  function replaceAll() {
+    const issue = money(from, { ...priceOptions, label: "price to replace" }) || money(to, { ...priceOptions, label: "new price" });
+    if (issue) { setErr(issue); return; }
+    const matches = rows.filter(({ variant }) => effective(variant, bulkField) === toMinor(from));
+    editPrices(bulkField, matches.map((row) => ({ row, value: to })));
+    setMsg(matches.length ? `${matches.length} matching prices updated. Review and save your changes.` : "No prices in the results match that amount.");
+  }
+
+  function adjust() {
+    const percentage = Number(pct);
+    if (!Number.isFinite(percentage) || !percentage) { setErr("Enter a percentage, like 10 or -5."); return; }
+    const updates = rows.flatMap((row) => {
+      const amount = effective(row.variant, bulkField);
+      return amount == null ? [] : [{ row, value: toMajor(Math.max(0, Math.round(amount * (1 + percentage / 100)))) }];
+    });
+    if (updates.some(({ value }) => !!money(value, priceOptions))) { setErr("That adjustment would exceed the price limit."); return; }
+    editPrices(bulkField, updates);
+    setMsg(updates.length ? `${updates.length} prices adjusted. Review and save your changes.` : "No prices in the results to adjust.");
+  }
+
+  async function save(): Promise<boolean> {
+    if (!manage || saving || !dirty) return false;
+    setErr("");
+    setMsg("");
+    if (changes.length > 2000) { setErr("Save up to 2,000 prices at once. Discard these changes and narrow the search before applying another bulk edit."); return false; }
+    const updates: { variantId: string; amount?: number | null; compareAt?: number | null }[] = [];
+    for (const { row: { product, variant }, values } of changes) {
+      const update: (typeof updates)[number] = { variantId: variant.id };
+      const title = variant.title === "Default" ? product.title : `${product.title} (${variant.title})`;
+      for (const field of priceFields) {
+        const value = values[field];
+        if (value === undefined) continue;
+        const issue = money(value, { ...priceOptions, required: field === "amount" && !locationId, label: field === "amount" ? "selling price" : "compare-at price" });
+        if (issue) { setErr(`${title}: ${issue}`); return false; }
+        update[field] = parsePrice(value);
+      }
+      const selling = effective(variant, "amount");
+      if (update.compareAt != null && selling != null && update.compareAt <= selling) {
+        setErr(`${title}: Compare-at price must be higher than the selling price.`);
+        return false;
+      }
+      updates.push(update);
+    }
+    setSaving(true);
     try {
-      const r = await api<{ updated: number }>("/products/prices/list", { method: "PUT", json: { marketId, rows: changed.map(({ v }) => ({ variantId: v.id, amount: toMinor(cur(v)), compareAt: curCmp(v) ? toMinor(curCmp(v)) : null })) } });
-      setMsg(`${r.updated} price${r.updated === 1 ? "" : "s"} saved.`); setEdits({}); reload(); ok = true;
-    } catch (e) { setErr((e as Error).message); }
-    setSaving(false);
-    return ok;
-  };
+      const result = await api<{ updated: number }>("/products/prices/list", {
+        method: "PUT", json: { marketId, ...(locationId && { locationId }), rows: updates },
+      });
+      setMsg(`${result.updated} price${result.updated === 1 ? "" : "s"} saved${selectedStore ? ` for ${selectedStore.name}` : ""}.`);
+      setEdits({});
+      setPreviousData(data);
+      reload();
+      return true;
+    } catch (error) {
+      setErr((error as Error).message);
+      return false;
+    } finally {
+      setSaving(false);
+    }
+  }
+
   const { guard } = useUnsavedGuard(dirty, save);
+  const bulkDisabled = saving || !rows.length;
+  const currency = markets.find((market) => market.id === marketId)?.currency ?? "";
 
   return (
     <>
       {guard}
       <div className="pagehead">
-        <div><Link className="btn-link" href="/admin/products"><ArrowLeft /> Products</Link><h2>Prices by market</h2><div className="muted">Edit every price for one market on one screen. Each market keeps its own prices and currency.</div></div>
-        {manage && changed.length > 0 && <button onClick={() => { if (confirm("Discard your price changes?")) { setEdits({}); setErr(""); setMsg(""); toast.info("Changes discarded"); } }}>Discard</button>}
-        {manage && <button className="primary" disabled={saving || !changed.length} onClick={save}>{saving ? "Saving…" : `Save${changed.length ? ` ${changed.length} change${changed.length === 1 ? "" : "s"}` : ""}`}</button>}
+        <div>
+          <Link className="btn-link" href="/admin/products"><ArrowLeft /> Products</Link>
+          <h2>Prices by market</h2>
+          <p className="muted">Edit the market defaults or choose a store to update its prices in bulk.</p>
+        </div>
+        {manage && dirty && <button disabled={saving} onClick={() => {
+          if (confirm("Discard your price changes?")) { setEdits({}); setErr(""); setMsg(""); }
+        }}>Discard</button>}
+        {manage && <button className="primary" disabled={saving || !dirty} onClick={() => void save()}>
+          {saving ? "Saving..." : dirty ? `Save ${changes.length} change${changes.length === 1 ? "" : "s"}` : "Save"}
+        </button>}
       </div>
-      {err && <div className="error">{err}</div>}
-      {msg && <div className="okmsg">{msg}</div>}
-      {error && <div className="error">{error}</div>}
+      {err && <p className="error" role="alert">{err}</p>}
+      {msg && <p className="okmsg" role="status">{msg}</p>}
+      {error && <p className="error" role="alert">{error} <button className="link" onClick={reload}>Try again</button></p>}
+      {stores.error && <p className="error" role="alert">Could not load locations. <button className="link" onClick={stores.reload}>Try again</button></p>}
       <div className="card">
         <div className="row">
-          <div className="field"><label>Market</label><Select value={marketId} onChange={(e) => setMarketId(e.target.value)}>{markets.map((m) => <option key={m.id} value={m.id}>{m.name} ({m.code})</option>)}</Select></div>
-          <div className="field"><label htmlFor="pl-q">Search products</label><input id="pl-q" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Product name" /></div>
+          <div className="field">
+            <label htmlFor="pl-market">Market</label>
+            <Select id="pl-market" value={marketId} disabled={saving} onChange={(event) => changeScope(event.target.value, "")}>
+              {markets.map((market) => <option key={market.id} value={market.id}>{market.name} ({market.code})</option>)}
+            </Select>
+          </div>
+          <div className="field">
+            <label htmlFor="pl-location">Location</label>
+            <Select id="pl-location" value={locationId} disabled={saving || !locations.length} onChange={(event) => changeScope(marketId, event.target.value)}>
+              <option value="">All locations (market default)</option>
+              {locations.map((location) => <option key={location.id} value={location.id}>{location.name}</option>)}
+            </Select>
+          </div>
+          <div className="field"><label htmlFor="pl-q">Search products</label><input id="pl-q" disabled={saving} value={q} onChange={(event) => setQ(event.target.value)} placeholder="Product name" /></div>
         </div>
+        {locationId && <p className="muted">Clear a store price or compare-at price to use its market default. The market value appears in the empty field.</p>}
         {manage && (
           <div className="row" style={{ alignItems: "flex-end" }}>
-            <div className="field"><label htmlFor="pl-from">Change every price of</label><input id="pl-from" inputMode="decimal" value={from} onChange={(e) => setFrom(e.target.value)} placeholder="311.00" /></div>
-            <div className="field"><label htmlFor="pl-to">to</label><input id="pl-to" inputMode="decimal" value={to} onChange={(e) => setTo(e.target.value)} placeholder="411.00" /></div>
-            <button onClick={replaceAll}>Apply</button>
-            <div className="field"><label htmlFor="pl-pct">Or raise / lower all by %</label><input id="pl-pct" inputMode="decimal" value={pct} onChange={(e) => setPct(e.target.value)} placeholder="10 or -5" /></div>
-            <button onClick={adjust}>Apply</button>
+            <div className="field">
+              <label htmlFor="pl-bulk-field">Change in search results</label>
+              <Select id="pl-bulk-field" value={bulkField} disabled={saving} onChange={(event) => setBulkField(event.target.value as PriceField)}>
+                <option value="amount">Selling price</option><option value="compareAt">Compare-at price</option>
+              </Select>
+            </div>
+            <div className="field"><label htmlFor="pl-from">Replace price</label><input id="pl-from" inputMode="decimal" disabled={saving} value={from} onChange={(event) => setFrom(event.target.value)} placeholder="311.00" /></div>
+            <div className="field"><label htmlFor="pl-to">With</label><input id="pl-to" inputMode="decimal" disabled={saving} value={to} onChange={(event) => setTo(event.target.value)} placeholder="411.00" /></div>
+            <button onClick={replaceAll} disabled={bulkDisabled}>Replace</button>
+            <div className="field"><label htmlFor="pl-pct">Adjust by %</label><input id="pl-pct" inputMode="decimal" disabled={saving} value={pct} onChange={(event) => setPct(event.target.value)} placeholder="10 or -5" /></div>
+            <button onClick={adjust} disabled={bulkDisabled}>Apply percentage</button>
           </div>
         )}
+        {current?.products.length === 500 && <p className="muted">Showing up to 500 products. Narrow the search to target a specific group.</p>}
         <table>
-          <thead><tr><th>Product</th><th className="r">Price ({data?.market.currency ?? ""})</th><th className="r">Compare at</th></tr></thead>
+          <thead><tr><th>Product</th><th className="r">Price ({currency})</th><th className="r">Compare-at price ({currency})</th></tr></thead>
           <tbody>
-            {rows.map(({ p, v }) => {
-              const dirty = changed.some((c) => c.v.id === v.id);
+            {rows.map((row) => {
+              const { product, variant } = row;
               return (
-                <tr key={v.id} className={dirty ? "dirty" : ""}>
-                  <td><Link href={`/admin/products/${p.id}`} className="invprod">{p.thumbUrl ? <img src={p.thumbUrl} alt="" width={36} height={36} /> : <span className="invthumb" />}<span><b>{p.title}</b>{v.title !== "Default" && <span className="muted" style={{ display: "block" }}>{v.title}</span>}{p.status !== "active" && <span className="badge" style={{ marginLeft: 6 }}>{p.status}</span>}</span></Link></td>
-                  <td className="r"><input className="invset" style={{ width: 110 }} inputMode="decimal" disabled={!manage} value={cur(v)} onChange={(e) => set(v.id, "amount", e.target.value)} aria-label={`Price of ${p.title} ${v.title}`} /></td>
-                  <td className="r"><input className="invset" style={{ width: 110 }} inputMode="decimal" disabled={!manage} value={curCmp(v)} onChange={(e) => set(v.id, "compareAt", e.target.value)} placeholder="–" aria-label={`Compare at price of ${p.title} ${v.title}`} /></td>
+                <tr key={variant.id} className={changedIds.has(variant.id) ? "dirty" : ""}>
+                  <td><Link href={`/admin/products/${product.id}`} className="invprod">{product.thumbUrl ? <img src={product.thumbUrl} alt="" width={36} height={36} /> : <span className="invthumb" />}<span><b>{product.title}</b>{variant.title !== "Default" && <span className="muted" style={{ display: "block" }}>{variant.title}</span>}{product.status !== "active" && <span className="badge" style={{ marginLeft: 6 }}>{product.status}</span>}</span></Link></td>
+                  {priceFields.map((field) => (
+                    <td key={field} className="r">
+                      <input className="invset" style={{ width: 110 }} inputMode="decimal" disabled={!manage || saving}
+                        value={raw(variant, field)} onChange={(event) => editPrices(field, [{ row, value: event.target.value }])}
+                        placeholder={locationId ? formatPrice(basePrice(variant, field)) || "Optional" : field === "compareAt" ? "Optional" : undefined}
+                        aria-label={`${field === "amount" ? "Selling price" : "Compare-at price"} for ${product.title} ${variant.title}`} />
+                    </td>
+                  ))}
                 </tr>
               );
             })}
-            {data && !rows.length && <tr><td colSpan={3} className="muted">No products are sold in this market.</td></tr>}
+            {!current && !error && <tr><td colSpan={3} className="muted">Loading prices...</td></tr>}
+            {current && !rows.length && <tr><td colSpan={3} className="muted">{q.trim() ? "No products match your search." : "No products are priced in this market."}</td></tr>}
           </tbody>
         </table>
       </div>

@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import type { ProductListingSettings } from "@/lib/productListingSettings";
-import { listingHref, listingImage, listingTitle, type ProductListing } from "@/lib/productListings";
+import { listingCompareAt, listingHref, listingImage, listingPrice, listingTitle, priceSavingsLabel, type ProductListing } from "@/lib/productListings";
 import { money } from "@/lib/api";
 import { ProductArt } from "./ProductArt";
 import { WishButton } from "./wishlistContext";
@@ -21,7 +21,9 @@ function ProductCard({ market, listing, onQuickView }: {
   const selected = { product, variant };
   const title = listingTitle(selected);
   const image = listingImage(selected);
-  const price = variant?.price;
+  const price = listingPrice(variant);
+  const compareAt = listingCompareAt(variant, price);
+  const savings = priceSavingsLabel(price, compareAt);
   const href = listingHref(market, product, variant);
 
   return (
@@ -33,7 +35,11 @@ function ProductCard({ market, listing, onQuickView }: {
         </div>
         <div className="pinfo">
           <span className="ptitle">{title}</span>
-          <span className="pprice">{price != null ? money(price, product.currency) : "Unavailable"}</span>
+          <span className="pprice">
+            {price != null ? money(price, product.currency) : "Unavailable"}
+            {compareAt != null && <s className="compare-price" title="Compare-at price">{money(compareAt, product.currency)}</s>}
+            {savings && <span className="price-savings">{savings}</span>}
+          </span>
         </div>
       </Link>
       <div className="pcard-actions">

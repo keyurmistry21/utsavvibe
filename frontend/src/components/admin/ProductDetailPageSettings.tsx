@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRef, useState } from "react";
 import { api } from "@/lib/api";
 import { useCan } from "@/lib/perms";
+import { initialCardChoices, productColumnChoices } from "@/lib/productListingSettings";
 import type { ProductDetailSettings } from "@/lib/store";
 import { useApi } from "./hooks";
 import { Switch } from "./Switch";
@@ -14,11 +15,11 @@ const preferences = "/admin/online-store/preferences";
 const title = "Product Detail Page Setting";
 
 function Editor({ initial, canManage }: { initial: ProductDetailSettings; canManage: boolean }) {
-  const [showRecentlyViewed, setShowRecentlyViewed] = useState(initial.showRecentlyViewed);
+  const [settings, setSettings] = useState(initial);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const pending = useRef(false);
-  const { dirty, markSaved, saved } = useDirty(showRecentlyViewed);
+  const { dirty, markSaved, saved } = useDirty(settings);
 
   async function save() {
     if (!canManage || pending.current) return false;
@@ -28,10 +29,10 @@ function Editor({ initial, canManage }: { initial: ProductDetailSettings; canMan
     setError("");
     try {
       const updated = await api<ProductDetailSettings>(path, {
-        method: "PUT", json: { showRecentlyViewed }, toast: "Product detail page settings saved",
+        method: "PUT", json: settings, toast: "Product detail page settings saved",
       });
-      setShowRecentlyViewed(updated.showRecentlyViewed);
-      markSaved(updated.showRecentlyViewed);
+      setSettings(updated);
+      markSaved(updated);
       return true;
     } catch (error) {
       setError((error as Error).message);
@@ -49,7 +50,7 @@ function Editor({ initial, canManage }: { initial: ProductDetailSettings; canMan
       <h2>{title}</h2>
       {canManage && <span className="headtools">
         {dirty && <button type="button" disabled={saving} onClick={() => {
-          setShowRecentlyViewed(saved<boolean>() ?? initial.showRecentlyViewed);
+          setSettings(saved<ProductDetailSettings>() ?? initial);
           setError("");
         }}>Discard</button>}
         <button type="button" className="primary" disabled={!dirty || saving} onClick={() => void save()}>{saving ? "Saving..." : "Save"}</button>
@@ -68,8 +69,28 @@ function Editor({ initial, canManage }: { initial: ProductDetailSettings; canMan
             <p>Shows products the shopper opened on this browser below the reviews on product detail pages. This setting applies across all markets.</p>
           </header>
           <div className="toggleline">
-            <Switch checked={showRecentlyViewed} onChange={setShowRecentlyViewed} disabled={!canManage || saving} label="Show Recently Viewed Products" />
+            <Switch checked={settings.showRecentlyViewed}
+              onChange={(showRecentlyViewed) => setSettings((current) => ({ ...current, showRecentlyViewed }))}
+              disabled={!canManage || saving} label="Show Recently Viewed Products" />
             <span>Show Recently Viewed Products</span>
+          </div>
+          <div className="pf-grid2">
+            <label className="field">Desktop columns
+              <select value={settings.recentlyViewed.columns} disabled={!canManage || saving} onChange={(event) => {
+                const columns = Number(event.currentTarget.value);
+                setSettings((current) => ({ ...current, recentlyViewed: { ...current.recentlyViewed, columns } }));
+              }}>
+                {productColumnChoices.map((count) => <option key={count} value={count}>{count} columns</option>)}
+              </select>
+            </label>
+            <label className="field">Cards shown initially
+              <select value={settings.recentlyViewed.initialCards} disabled={!canManage || saving} onChange={(event) => {
+                const initialCards = Number(event.currentTarget.value);
+                setSettings((current) => ({ ...current, recentlyViewed: { ...current.recentlyViewed, initialCards } }));
+              }}>
+                {initialCardChoices.map((count) => <option key={count} value={count}>{count} cards</option>)}
+              </select>
+            </label>
           </div>
         </section>
       </div>
