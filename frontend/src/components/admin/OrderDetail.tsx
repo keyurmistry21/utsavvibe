@@ -9,6 +9,9 @@ import { api, money, type Order, type Product } from "@/lib/api";
 import { carriers, trackingUrl } from "@/lib/carriers";
 import { Badge } from "./hooks";
 import { OrderEmails } from "./OrderEmails";
+import { OrderTimeline } from "./OrderTimeline";
+import { OrderWorkflow } from "./OrderWorkflow";
+import { NoticeModal, type NoticeOrder } from "./NoticeModal";
 import { ShippingLabel } from "./ShippingLabel";
 import { RefundCard } from "./RefundCard";
 import { External } from "../Icons";
@@ -27,11 +30,14 @@ export function OrderDetail({ id }: { id: string }) {
   const [payMethod, setPayMethod] = useState("bank_transfer");
   const [notify, setNotify] = useState(true);
   const [emailTick, setEmailTick] = useState(0);
+  const [pickupBusy, setPickupBusy] = useState(false);
+  const [pickupNotice, setPickupNotice] = useState<NoticeOrder | null>(null);
   const [picker, setPicker] = useState<Product[] | null>(null); // catalog while the "Add product" dialog is open
 
-  const load = () =>
+  const load = (preserveTracking = false) =>
     api<Order>(`/orders/${id}`).then((x) => {
       setO(x);
+      if (preserveTracking) return;
       const sh = { carrier: x.carrier ?? "", trackingNumber: x.trackingNumber ?? "", weight: (() => { const w = x.packageWeightG ?? x.items.reduce((t, i) => t + i.weightG * i.quantity, 0); return w ? String(w) : ""; })() };
       setShip(sh); setShipSaved(sh);
     }).catch((e) => setErr(e.message));
@@ -42,13 +48,41 @@ export function OrderDetail({ id }: { id: string }) {
     try { await fn(); if (ok) setMsg(ok); await load(); setEmailTick((t) => t + 1); } catch (e) { setErr((e as Error).message); }
   };
   const patch = (body: object, ok?: string) => run(() => api(`/orders/${id}`, { method: "PATCH", json: body }), ok);
+  const onEmailSent = () => {
+    void load(true);
+    setEmailTick((tick) => tick + 1);
+  };
+
+  const setPickupReady = async (ready: boolean) => {
+    setPickupBusy(true);
+    await run(() => api(`/orders/${id}/pickup`, { method: "PATCH", json: { ready }, toast: false }),
+      ready ? "Order marked ready for pickup." : "Pickup readiness cleared.");
+    setPickupBusy(false);
+  };
+
+  const openPickupEmail = async (order: NoticeOrder) => {
+    setPickupBusy(true);
+    setErr("");
+    try {
+      const sent = await api<Record<string, Record<string, string>>>(`/orders/notices?ids=${id}`);
+      setPickupNotice({ ...order, sent: sent[id] });
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setPickupBusy(false);
+    }
+  };
 
   if (!o) return err ? <div className="error">{err}</div> : <p>Loading…</p>;
   const addr = o.shippingAddress as Record<string, string>;
   const region = o.market.regions?.find((r) => r.code === addr.region)?.name ?? addr.region;
   const isDraft = o.status === "draft";
   const paid = o.paymentStatus === "paid";
-  const editable = !isDraft && o.status === "open" && o.paymentStatus === "pending" && can("orders.manage"); // add or remove products until it is paid
+  const activeOpen = o.status === "open" && !o.archivedAt;
+  const pickupAvailable = activeOpen && o.items.some((item) => item.physical);
+  const pickupReady = pickupAvailable ? o.pickupReadyAt : null;
+  const noticeOrder = { id, number: o.number, email: o.customer?.email ?? null };
+  const editable = activeOpen && o.paymentStatus === "pending" && !(o.manualPaidAmount ?? 0) && can("orders.manage"); // add or remove products until it is paid
   const shipBody = () => ({
     carrier: ship.carrier || null,
     trackingNumber: ship.trackingNumber || null,
@@ -61,11 +95,14 @@ export function OrderDetail({ id }: { id: string }) {
       <div className="pagehead">
         <div>
           <h2 style={{ display: "inline", marginRight: 12 }}>#{o.number}</h2>
-          <Badge value={o.status} /> <Badge value={o.paymentStatus} />
-          <div className="muted">{new Date(o.createdAt).toLocaleString()} · {o.market.name}{o.paymentMethod ? ` · paid by ${o.paymentMethod.replace("_", " ")}` : ""}</div>
+          <Badge value={o.orderStatus ?? o.status} /> <Badge value={o.fulfillmentStatus ?? o.displayStatus ?? o.status} /> <Badge value={o.displayPaymentStatus ?? o.paymentStatus} />
+          <div className="muted">{new Date(o.createdAt).toLocaleString()} · {o.market.name}{o.paymentMethod ? ` · ${paid ? "paid by " : ""}${o.paymentMethod.replace("_", " ")}` : ""}</div>
         </div>
         <span className="headtools">
           {isDraft && <Link href={`/admin/orders/${id}/edit`} className="btn-link primary">Edit draft</Link>}
+          {!isDraft && can("orders.manage") && <button onClick={() => run(() => api(`/orders/${id}/archive`, { method: "PATCH", json: { archived: !o.archivedAt } }))}>
+            {o.archivedAt ? "Unarchive order" : "Archive order"}
+          </button>}
           <Link href={isDraft ? "/admin/orders?status=draft" : "/admin/orders"} className="btn-link">{isDraft ? "Back to drafts" : "Back to orders"}</Link>
         </span>
       </div>
@@ -84,7 +121,7 @@ export function OrderDetail({ id }: { id: string }) {
             <h3>Items</h3>
             <table>
               <tbody>
-                {o.items.map((i) => <tr key={i.id}><td>{i.title}</td><td>{money(i.unitPrice, o.currency)} × {i.quantity}</td><td style={{ textAlign: "right" }}>{money(i.unitPrice * i.quantity, o.currency)}</td>{editable && <td style={{ textAlign: "right", width: 1 }}>{o.items.length > 1 && <button className="btn-link" onClick={() => confirm(`Remove ${i.title} from this order?`) && run(() => api(`/orders/${id}/items/${i.id}`, { method: "DELETE" }), "Item removed")}>Remove</button>}</td>}</tr>)}
+                {o.items.map((i) => <tr key={i.id}><td>{i.title}{!!i.fulfilledQuantity && o.status !== "fulfilled" && <div className="muted">{i.fulfilledQuantity} of {i.quantity} fulfilled</div>}</td><td>{money(i.unitPrice, o.currency)} × {i.quantity}</td><td style={{ textAlign: "right" }}>{money(i.unitPrice * i.quantity, o.currency)}</td>{editable && <td style={{ textAlign: "right", width: 1 }}>{o.items.length > 1 && <button className="btn-link" onClick={() => confirm(`Remove ${i.title} from this order?`) && run(() => api(`/orders/${id}/items/${i.id}`, { method: "DELETE" }), "Item removed")}>Remove</button>}</td>}</tr>)}
               </tbody>
             </table>
             {editable && <p style={{ marginTop: 8 }}><button onClick={() => api<Product[]>("/products").then(setPicker).catch((e) => setErr(e.message))}>Add product</button></p>}
@@ -98,6 +135,20 @@ export function OrderDetail({ id }: { id: string }) {
               {!!o.giftCardAmount && <div><span>Paid by gift card</span><span>{money(o.giftCardAmount, o.currency)}</span></div>}
             </div>
           </div>
+
+          {activeOpen && can("orders.manage") && <OrderWorkflow order={o} onSaved={() => { void load(true); }} />}
+
+          {pickupAvailable && <section className="card">
+            <h3>Pickup</h3>
+            <p className="muted">{pickupReady ? `Ready since ${new Date(pickupReady).toLocaleString()}` : "Mark the order ready when the items are packed for pickup."}</p>
+            {can("orders.manage") && <div className="actions">
+              <button className={pickupReady ? undefined : "primary"} disabled={pickupBusy} onClick={() => setPickupReady(!pickupReady)}>
+                {pickupReady ? "Clear pickup readiness" : "Mark ready for pickup"}
+              </button>
+              {pickupReady && <button disabled={pickupBusy || !noticeOrder.email} title={noticeOrder.email ? undefined : "This order has no customer email address"}
+                onClick={() => openPickupEmail(noticeOrder)}>Send pickup email</button>}
+            </div>}
+          </section>}
 
           {isDraft ? (
             <div className="card">
@@ -151,11 +202,11 @@ export function OrderDetail({ id }: { id: string }) {
                 <button onClick={() => patch(shipBody(), "Tracking saved")}>Save tracking</button>{shipDirty && <button onClick={() => { if (confirm("Discard your changes to the shipping details?")) { setShip(shipSaved); toast.info("Changes discarded"); } }} style={{ marginLeft: 8 }}>Discard</button>}
                 <Link className="btn-link" href={`/admin/orders/${id}/label`} target="_blank">Print shipping label</Link>
                 <Link className="btn-link" href={`/admin/orders/${id}/label?type=slip`} target="_blank">Print packing slip</Link>
-                {o.status === "open" && <button className="primary" disabled={!paid} title={paid ? "" : "Order is not paid"} onClick={() => { if (o.riskLevel === "high" && !confirm("This order is flagged HIGH fraud risk. Ship it anyway?")) return; patch({ ...shipBody(), status: "fulfilled" }, "Marked as fulfilled"); }}>Mark as fulfilled</button>}
-                {o.status === "fulfilled" && <button onClick={() => patch({ status: "open" }, "Marked as unfulfilled")}>Mark unfulfilled</button>}
-                {o.status === "open" && can("orders.cancel") && <button onClick={() => confirm("Cancel this order? Refunds are done in Stripe.") && patch({ status: "cancelled" })}>Cancel order</button>}
+                {activeOpen && <button className="primary" disabled={!paid} title={paid ? "" : "Order is not paid"} onClick={() => { if (o.riskLevel === "high" && !confirm("This order is flagged HIGH fraud risk. Ship it anyway?")) return; patch({ ...shipBody(), status: "fulfilled" }, "Marked as fulfilled"); }}>Mark as fulfilled</button>}
+                {o.status === "fulfilled" && !o.archivedAt && <button onClick={() => patch({ status: "open" }, "Marked as unfulfilled")}>Mark unfulfilled</button>}
+                {activeOpen && can("orders.cancel") && <button onClick={() => confirm("Cancel this order? Refunds are done in Stripe.") && patch({ status: "cancelled" })}>Cancel order</button>}
               </div>
-              {o.status === "open" && o.paymentStatus === "pending" && can("orders.manage") && (
+              {activeOpen && o.paymentStatus === "pending" && can("orders.manage") && (
                 <div className="actions" style={{ marginTop: 10 }}>
                   <Select value={payMethod} onChange={(e) => setPayMethod(e.target.value)} style={{ width: 150 }}>
                     <option value="bank_transfer">Bank transfer</option><option value="cash">Cash</option><option value="other">Other</option>
@@ -167,11 +218,14 @@ export function OrderDetail({ id }: { id: string }) {
             </div>
           )}
 
-          {!isDraft && paid && o.status !== "cancelled" && o.items.some((i) => i.physical) && <ShippingLabel orderId={id} weightG={ship.weight} tick={emailTick} onChanged={(m) => run(async () => {}, m)} />}
+          {!isDraft && paid && !o.archivedAt && o.status !== "cancelled" && o.items.some((i) => i.physical) && <ShippingLabel orderId={id} weightG={ship.weight} tick={emailTick} onChanged={(m) => run(async () => {}, m)} />}
 
           {!isDraft && can("orders.refund") && <RefundCard order={o} onDone={() => run(async () => {}, "Refund recorded")} />}
 
-          <OrderEmails orderId={id} paid={paid} hasEmail={!!o.customer?.email} tick={emailTick} onChanged={() => setEmailTick((t) => t + 1)} />
+          {pickupNotice && <NoticeModal orders={[pickupNotice]} initialType="pickup_ready" onClose={() => setPickupNotice(null)}
+            onDone={onEmailSent} />}
+
+          <OrderEmails order={noticeOrder} paid={paid} draft={isDraft} tick={emailTick} onChanged={onEmailSent} />
         </div>
 
         <div>
@@ -200,6 +254,7 @@ export function OrderDetail({ id }: { id: string }) {
           </div>
         </div>
       </div>
+      <OrderTimeline key={id} orderId={id} tick={emailTick} />
     </>
   );
 }

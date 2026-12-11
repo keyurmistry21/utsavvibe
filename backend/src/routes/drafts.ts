@@ -1,6 +1,7 @@
 import { Router } from "express";
 import type { Request } from "express";
 import { assertMarketAllowed, orderScopeParam, actor } from "../auth.js";
+import { auditOrder } from "../audit.js";
 import { z } from "zod";
 import { prisma, nextOrderNumber } from "../db.js";
 import { priceTotals, pickShipping, taxRateFor, taxBreakdownFor } from "../money.js";
@@ -209,7 +210,8 @@ draftsRouter.post("/:id/payment-link", async (req, res) => {
     email: o.customer!.email!,
     expiresInHours: 24,
   });
-  await prisma.order.update({ where: { id: o.id }, data: { paymentLinkUrl: session.url, stripeSessionId: session.id } });
+  await prisma.order.update({ where: { id: o.id }, data: { paymentLinkUrl: session.url, stripeSessionId: session.id, paymentExpiredAt: null } });
+  await auditOrder(req, o, "order_payment_link_created");
   res.json({ url: session.url, expiresInHours: 24 });
 });
 
@@ -234,6 +236,8 @@ async function convertDraft(id: string, paid: { method: "cash" | "bank_transfer"
 draftsRouter.post("/:id/mark-paid", async (req, res) => {
   const { method, notify } = z.object({ method: z.enum(["cash", "bank_transfer", "other"]), notify: z.boolean().default(true) }).parse(req.body);
   const order = await convertDraft(req.params.id, { method });
+  await auditOrder(req, order, "order_placed_from_draft");
+  await auditOrder(req, order, "order_marked_paid", `${(order.total / 100).toFixed(2)} ${order.currency}, ${method}`);
   const email = notify ? await sendOrderConfirmation(order.id) : { status: "skipped" as const };
   res.json({ ...order, email: email.status });
 });
@@ -242,6 +246,7 @@ draftsRouter.post("/:id/mark-paid", async (req, res) => {
 draftsRouter.post("/:id/create-order", async (req, res) => {
   const { notify } = z.object({ notify: z.boolean().default(false) }).parse(req.body ?? {});
   const order = await convertDraft(req.params.id, null);
+  await auditOrder(req, order, "order_placed_from_draft");
   const email = notify ? await sendOrderConfirmation(order.id) : { status: "skipped" as const };
   res.json({ ...order, email: email.status });
 });

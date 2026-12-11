@@ -1,5 +1,6 @@
 import { Router } from "express";
 import { orderScopeParam } from "../auth.js";
+import { auditOrder } from "../audit.js";
 import { z } from "zod";
 import { prisma, parseJson } from "../db.js";
 import { buyLabel, getRates, shippoConfigured, voidLabel, type Addr, type Customs } from "../shippo.js";
@@ -67,6 +68,7 @@ shippingLabelsRouter.post("/:id/shipping/buy", async (req, res) => {
   try {
     const l = await buyLabel(d.rateId);
     await prisma.order.update({ where: { id: o.id }, data: { labelId: l.id, labelUrl: l.labelUrl, labelCost: l.cost, labelCurrency: l.currency, carrier: l.carrier, trackingNumber: l.trackingNumber || null, trackingUrl: l.trackingUrl } });
+    await auditOrder(req, o, "order_shipping_label_bought", l.carrier);
     res.json({ labelUrl: l.labelUrl, cost: l.cost, currency: l.currency, carrier: l.carrier, trackingNumber: l.trackingNumber });
   } catch (e) {
     await prisma.order.updateMany({ where: { id: o.id, labelId: "buying" }, data: { labelId: null } });
@@ -80,5 +82,6 @@ shippingLabelsRouter.post("/:id/shipping/void", async (req, res) => {
   if (!o.labelId || o.labelId === "buying") throw bad("There is no label to void", 409);
   await voidLabel(o.labelId); // the carrier refunds the postage to the Shippo account
   await prisma.order.update({ where: { id: o.id }, data: { labelId: null, labelUrl: null, labelCost: null, labelCurrency: null, trackingNumber: null, trackingUrl: null, carrier: null } });
+  await auditOrder(req, o, "order_shipping_label_voided");
   res.json({ ok: true });
 });

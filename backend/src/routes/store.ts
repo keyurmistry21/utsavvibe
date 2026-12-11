@@ -17,6 +17,7 @@ import { alertLowStock } from "../lowStock.js";
 import { discountFor, takeUse, releaseDiscount } from "../discounts.js";
 import { canSell, shouldDecrement, takeStock, onHand, onHandAtLocation, reservedUnits, allocateSale, marketOfLocation } from "../stock.js";
 import { stripe } from "../stripe.js";
+import { auditOrder } from "../audit.js";
 import { createCheckoutSession } from "../checkout.js";
 import { imageUrls } from "../storage.js";
 import { sendOrderConfirmation } from "../orderEmails.js";
@@ -627,7 +628,8 @@ storeRouter.post("/checkout", async (req, res) => {
         items: { create: q.lines.map(({ pricingLocationId, pricingLocationName, ...line }) => ({ ...line, ...(pricingLocationName ? { pricingLocationId, pricingLocationName } : {}) })) },
         taxCalcId: q.taxCalcId,
         ...(applied > 0 ? { giftCardCode: gc!.card.code, giftCardAmount: applied } : {}),
-        ...(covered ? { paymentStatus: "paid", paymentMethod: "gift_card" } : {}),
+        paymentMethod: covered ? "gift_card" : "stripe",
+        ...(covered && { paymentStatus: "paid" }),
       },
     });
     if (applied > 0) await reserve(tx, gc!.card.id, applied, o.id);
@@ -643,6 +645,7 @@ storeRouter.post("/checkout", async (req, res) => {
     return o;
   });
   if (covered) {
+    await auditOrder(undefined, order, "order_gift_card_payment_received");
     void sendOrderConfirmation(order.id);
     void recordTax(q.taxCalcId, order.number);
     void emitOrder("order.paid", order.id);
@@ -753,6 +756,8 @@ export async function settlePaidOrder(orderId: string, paymentIntentId: string |
   }
   // after the commit, and never allowed to fail the webhook (Stripe would retry and we'd double-process)
   if (newlyPaid) {
+    const order = await prisma.order.findUnique({ where: { id: orderId }, select: { id: true, number: true, currency: true, total: true } });
+    if (order) await auditOrder(undefined, order, "order_online_payment_received", `${(order.total / 100).toFixed(2)} ${order.currency}`);
     void sendOrderConfirmation(orderId);
     void issueForPaidOrder(orderId);
     void emitOrder("order.paid", orderId);
@@ -778,9 +783,14 @@ export async function stripeWebhook(req: Request, res: Response) {
     if (orderId) {
       if (event.type === "checkout.session.expired") {
         // an expired payment link on a draft just clears the link; the draft stays editable
-        await prisma.order.updateMany({ where: { id: orderId, status: "draft" }, data: { paymentLinkUrl: null, stripeSessionId: null } });
-        const expired = await prisma.order.updateMany({ where: { id: orderId, paymentStatus: "pending", status: { not: "draft" } }, data: { paymentStatus: "failed", status: "cancelled" } });
+        const draftExpired = await prisma.order.updateMany({ where: { id: orderId, status: "draft", stripeSessionId: s.id }, data: { paymentLinkUrl: null, stripeSessionId: null, paymentExpiredAt: new Date(event.created * 1000) } });
+        const expired = await prisma.order.updateMany({ where: { id: orderId, stripeSessionId: s.id, paymentStatus: "pending", status: "open" },
+          data: { paymentStatus: "failed", status: "cancelled", paymentExpiredAt: new Date(event.created * 1000), pickupReadyAt: null } });
         if (expired.count) { await releaseForOrder(orderId); await releaseDiscount(orderId); }
+        if (expired.count || draftExpired.count) {
+          const order = await prisma.order.findUnique({ where: { id: orderId }, select: { id: true, number: true } });
+          if (order) await auditOrder(undefined, order, "order_payment_expired");
+        }
       } else {
         await settlePaidOrder(orderId, typeof s.payment_intent === "string" ? s.payment_intent : null);
       }
@@ -800,6 +810,9 @@ export async function stripeWebhook(req: Request, res: Response) {
       if (o) {
         const fullRefund = ch.amount_refunded >= ch.amount;
         await prisma.order.update({ where: { id: o.id }, data: { refundedAmount: Math.max(o.refundedAmount, ch.amount_refunded), ...(fullRefund ? { paymentStatus: "refunded" } : {}) } });
+        if (ch.amount_refunded > o.refundedAmount) {
+          await auditOrder(undefined, o, "order_provider_refund_updated", `${(ch.amount_refunded / 100).toFixed(2)} ${o.currency} refunded in total`);
+        }
         if (fullRefund) void emitOrder("order.refunded", o.id);
       }
     }

@@ -26,12 +26,15 @@ export type Product = {
 };
 export type Order = {
   id: string; number: number; currency: string; subtotal: number; tax: number; shipping: number; total: number;
-  status: string; paymentStatus: string; tags: string[]; notes: string; createdAt: string; shippingName: string;
-  shippingAddress: Record<string, string>; items: { id: string; variantId: string | null; title: string; quantity: number; unitPrice: number; taxable: boolean; physical: boolean; weightG: number }[];
+  status: string; displayStatus?: string; paymentStatus: string; tags: string[]; notes: string; createdAt: string; shippingName: string;
+  orderStatus?: string; fulfillmentStatus?: string; displayPaymentStatus?: string; archivedAt?: string | null;
+  fulfillmentScheduledAt?: string | null; paymentDueAt?: string | null; manualPaidAmount?: number;
+  stripeSessionId?: string | null; stripePaymentIntentId?: string | null;
+  shippingAddress: Record<string, string>; items: { id: string; variantId: string | null; title: string; quantity: number; fulfilledQuantity?: number; unitPrice: number; taxable: boolean; physical: boolean; weightG: number }[];
   customer: { id: string; email: string | null; name: string; phone?: string | null; taxExempt?: boolean } | null; market: Market;
   taxBreakdown?: { name: string; amount: number }[]; channel?: string; salespersonName?: string | null; locationName?: string | null; refundedAmount?: number;
   discount: number; discountNote: string | null; paymentMethod: string | null; paymentLinkUrl: string | null;
-  giftCardAmount?: number; riskLevel?: "low" | "medium" | "high" | null; riskNote?: string | null; carrier: string | null; trackingNumber: string | null; trackingUrl: string | null; packageWeightG: number | null; shippedAt: string | null;
+  giftCardAmount?: number; riskLevel?: "low" | "medium" | "high" | null; riskNote?: string | null; carrier: string | null; trackingNumber: string | null; trackingUrl: string | null; packageWeightG: number | null; shippedAt: string | null; pickupReadyAt?: string | null;
 };
 export type Address = {
   country: string; firstName: string; lastName: string; company: string; line1: string; line2: string;

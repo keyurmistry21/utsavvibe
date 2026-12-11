@@ -217,6 +217,13 @@ model Order {
   trackingUrl     String?     @db.Text
   packageWeightG  Int?
   shippedAt       DateTime?
+  pickupReadyAt   DateTime?
+  archivedAt      DateTime?
+  fulfillmentStage String?
+  fulfillmentScheduledAt DateTime?
+  paymentDueAt    DateTime?
+  paymentExpiredAt DateTime?
+  manualPaidAmount Int       @default(0)
   giftCardCode    String?     // gift card applied at checkout
   giftCardAmount  Int         @default(0) // minor units of `total` paid by gift card
   labelUrl        String?     @db.Text // purchased carrier label (PDF)
@@ -241,6 +248,7 @@ model Order {
   discountReleased Boolean    @default(false) // the code's use was given back (payment failed or expired)
   refundedAmount  Int         @default(0) // minor units refunded so far (paymentStatus becomes `refunded` once it equals total)
   refunds         OrderRefund[]
+  comments        OrderComment[]
   tags            String @db.Text
   notes           String @db.Text
   createdAt       DateTime    @default(now())
@@ -258,6 +266,7 @@ model OrderItem {
   variant   Variant? @relation(fields: [variantId], references: [id])
   title     String
   quantity  Int
+  fulfilledQuantity Int @default(0)
   unitPrice Int
   taxable   Boolean @default(true)
   physical  Boolean @default(true) // false = digital/service: no shipping needed
@@ -387,14 +396,31 @@ model ProductImage {
 model EmailLog {
   id        String   @id @default(cuid())
   orderId   String?
-  kind      String // order_confirmation | payment_link | test
+  kind      String
   toEmail   String
   subject   String
-  status    String // sent | failed | skipped
+  status    String // pending | sent | failed | skipped
   error     String?  @db.Text
   createdAt DateTime @default(now())
+  sentAt    DateTime?
+  templateName String?
+  htmlBody     String? @db.LongText
+  textBody     String? @db.LongText
+  products     Json?
+  attachments  Json?
+  sendKey      String? @unique
 
   @@index([orderId, kind])
+  @@index([orderId, createdAt, id])
+}
+
+// Built-ins use stable IDs. A row for a built-in overrides its default copy.
+model OrderEmailTemplate {
+  id        String   @id @default(cuid())
+  name      String
+  subject   String   @db.Text
+  body      String   @db.Text
+  updatedAt DateTime @updatedAt
 }
 
 // ---- collections ----
@@ -506,8 +532,21 @@ model AuditLog {
   action    String
   detail    String   @default("") @db.VarChar(500)
   ip        String   @default("")
+  orderId   String?
 
   @@index([at])
+  @@index([orderId, at, id])
+}
+
+model OrderComment {
+  id        String   @id @default(cuid())
+  orderId   String
+  order     Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  author    String
+  text      String   @db.Text
+  createdAt DateTime @default(now())
+
+  @@index([orderId, createdAt, id])
 }
 
 // Bearer tokens for scripts and outside tools. Only the sha256 is stored; the secret is shown once. Permissions come from the role.

@@ -1,72 +1,100 @@
 "use client";
 
-import { useCan } from "@/lib/perms";
 import { useEffect, useState } from "react";
 import { api, download } from "@/lib/api";
-import { NOTICES, NoticeModal, type NoticeType } from "./NoticeModal";
+import { useCan } from "@/lib/perms";
+import { EmailFrame, NoticeModal, type NoticeOrder } from "./NoticeModal";
 import { Badge } from "./hooks";
 import { Modal } from "./Modal";
+import { emailLabel, emailTime, OrderEmailDialog, type EmailLogSummary } from "./OrderEmailDialog";
 
-type Log = { id: string; kind: string; toEmail: string; subject: string; status: string; error: string | null; createdAt: string };
-const LABEL: Record<string, string> = { order_confirmation: "Order confirmation", payment_link: "Payment link", test: "Test email", order_reminder: "Order reminder", pickup_ready: "Pickup ready", order_delivered: "Delivered", invoice: "Invoice (PDF)" };
+type History = { rows: EmailLogSummary[]; next: string | null };
 
-// Email history for an order, plus preview and (for paid orders) resend.
-export function OrderEmails({ orderId, paid, hasEmail, tick, onChanged }: { orderId: string; paid: boolean; hasEmail: boolean; tick: number; onChanged: () => void }) {
-  const [logs, setLogs] = useState<Log[] | null>(null);
-  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
-  const [preview, setPreview] = useState<{ subject: string; html: string } | null>(null);
-  const [busy, setBusy] = useState(false);
+export function OrderEmails({ order, paid, draft, tick, onChanged }: {
+  order: NoticeOrder; paid: boolean; draft: boolean; tick: number; onChanged: () => void;
+}) {
   const { can } = useCan();
-  const [notice, setNotice] = useState<NoticeType | null>(null);
-  const [num, setNum] = useState<number | null>(null);
-  useEffect(() => { api<{ number: number }>(`/orders/${orderId}`).then((o) => setNum(o.number)).catch(() => {}); }, [orderId]);
+  const [history, setHistory] = useState<History | null>(null);
+  const [error, setError] = useState("");
+  const [emailId, setEmailId] = useState<string | null>(null);
+  const [preview, setPreview] = useState<{ subject: string; html: string } | null>(null);
+  const [notice, setNotice] = useState<NoticeOrder | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [opening, setOpening] = useState(false);
+  const path = `/orders/${order.id}/emails`;
 
-  const load = () => api<Log[]>(`/orders/${orderId}/emails`).then(setLogs).catch(() => setLogs([]));
-  useEffect(() => { load(); }, [orderId, tick]);
+  useEffect(() => {
+    const controller = new AbortController();
+    setError("");
+    api<History>(path, { signal: controller.signal }).then(setHistory)
+      .catch((e) => { if (!controller.signal.aborted) setError(e.message); });
+    return () => controller.abort();
+  }, [path, tick]);
 
-  const resend = async () => {
-    setBusy(true); setMsg(null);
-    try { await api(`/orders/${orderId}/resend-confirmation`, { method: "POST" }); setMsg({ ok: true, text: "Confirmation email sent." }); await load(); onChanged(); }
-    catch (e) { setMsg({ ok: false, text: (e as Error).message }); }
-    setBusy(false);
+  const more = async () => {
+    if (!history?.next) return;
+    setLoadingMore(true);
+    setError("");
+    try {
+      const batch = await api<History>(`${path}?${new URLSearchParams({ cursor: history.next })}`);
+      setHistory((current) => current ? { rows: [...current.rows, ...batch.rows], next: batch.next } : batch);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setLoadingMore(false);
+    }
   };
-  const open = async (kind: "order_confirmation" | "payment_link") => {
-    try { setPreview(await api(`/orders/${orderId}/email-preview?kind=${kind}`)); } catch (e) { setMsg({ ok: false, text: (e as Error).message }); }
+
+  const openNotice = async () => {
+    setOpening(true);
+    setError("");
+    try {
+      const sent = await api<Record<string, Record<string, string>>>(`/orders/notices?ids=${order.id}`);
+      setNotice({ ...order, sent: sent[order.id] });
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setOpening(false);
+    }
+  };
+
+  const getFile = (url: string, name: string) => {
+    setError("");
+    download(url, name).catch((e) => setError(e.message));
   };
 
   return (
-    <div className="card">
+    <section className="card">
       <div className="cardhead">
         <h3>Customer emails</h3>
         <div className="cardactions">
-          <button onClick={() => open(paid ? "order_confirmation" : "payment_link")}>Preview</button>
-          {paid && <button disabled={!hasEmail || busy} title={hasEmail ? "" : "This order has no customer email"} onClick={resend}>{busy ? "Sending…" : "Resend confirmation"}</button>}
+          {can("orders.manage") && !draft && <button disabled={!order.email || opening} onClick={openNotice}>Send email</button>}
+          {draft && <button onClick={() => api<{ subject: string; html: string }>(`/orders/${order.id}/email-preview?kind=${paid ? "order_confirmation" : "payment_link"}`)
+            .then(setPreview).catch((e) => setError(e.message))}>Preview email</button>}
+          <button onClick={() => getFile(`/orders/${order.id}/invoice.pdf`, `Invoice-UV-${order.number}.pdf`)}>Download invoice PDF</button>
         </div>
       </div>
-      {msg && <div className={msg.ok ? "okmsg" : "error"}>{msg.text}</div>}
-      {can("orders.manage") && <div className="nt-send" role="group" aria-label="Send an email to the customer">
-        <span className="muted">Send:</span>
-        {NOTICES.map((n) => <button key={n.type} disabled={!hasEmail} title={hasEmail ? "" : "This order has no customer email"} onClick={() => setNotice(n.type)}>{n.label}</button>)}
-        <button className="link" onClick={() => download(`/orders/${orderId}/invoice.pdf`, `Invoice-UV-${num ?? ""}.pdf`).catch((e) => setMsg({ ok: false, text: (e as Error).message }))}>Download invoice PDF</button>
-      </div>}
-      {!hasEmail && <p className="muted">No customer email on this order, so nothing is sent automatically.</p>}
-      {logs && !logs.length && hasEmail && <p className="muted">{paid ? "No emails sent yet." : "Nothing sent yet. The payment link email goes out when you click “Email to customer”."}</p>}
-      {!!logs?.length && (
+      {error && <div className="error" role="alert">{error}</div>}
+      {!order.email && <p className="muted">This order has no customer email address.</p>}
+      {!history && !error && <p className="muted">Loading email history…</p>}
+      {history?.rows.length === 0 && <p className="muted">No emails recorded.</p>}
+      {!!history?.rows.length && (
         <ul className="maillog">
-          {logs.map((l) => (
-            <li key={l.id}>
-              <div><b>{LABEL[l.kind] ?? l.kind}</b> <span className="muted">to {l.toEmail}</span>{l.error && <div className="muted" title={l.error}>{l.error.slice(0, 90)}</div>}</div>
-              <div className="maillog-r"><Badge value={l.status} /> <span className="muted">{new Date(l.createdAt).toLocaleString()}</span></div>
+          {history.rows.map((log) => (
+            <li key={log.id}>
+              <div><b>{emailLabel(log)}</b><div className="muted">{log.toEmail || "No recipient"} · {log.subject}</div></div>
+              <div className="maillog-r">
+                <Badge value={log.status} /><span className="muted">{emailTime(log)}</span>
+                <button onClick={() => setEmailId(log.id)} aria-label={`View email: ${log.subject}`}>View</button>
+              </div>
             </li>
           ))}
         </ul>
       )}
-      {notice && <NoticeModal type={notice} orders={[{ id: orderId, number: num ?? 0, email: hasEmail ? "x" : null }]} onClose={() => setNotice(null)} onDone={() => { load(); onChanged(); }} />}
-      {preview && (
-        <Modal title={preview.subject} onClose={() => setPreview(null)}>
-          <iframe title="Email preview" sandbox="" srcDoc={preview.html} className="mailframe" />
-        </Modal>
-      )}
-    </div>
+      {history?.next && <button disabled={loadingMore} onClick={more}>{loadingMore ? "Loading…" : "Load older emails"}</button>}
+      {notice && <NoticeModal orders={[notice]} onClose={() => setNotice(null)} onDone={onChanged} />}
+      {preview && <Modal title={preview.subject} onClose={() => setPreview(null)} wide><EmailFrame html={preview.html} title="Email preview" /></Modal>}
+      {emailId && <OrderEmailDialog orderId={order.id} emailId={emailId} onClose={() => setEmailId(null)} />}
+    </section>
   );
 }

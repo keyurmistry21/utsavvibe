@@ -10,7 +10,7 @@ import { sendOrderConfirmation } from "../orderEmails.js";
 import { alertLowStock } from "../lowStock.js";
 import { createCheckoutSession } from "../checkout.js";
 import { stripe } from "../stripe.js";
-import { audit } from "../audit.js";
+import { auditOrder } from "../audit.js";
 
 // In-store sales: a signed-in salesperson scans a product QR, confirms the customer, and shows a one-off payment QR.
 // The product QR itself only opens a public product page; nothing here is reachable without a staff session.
@@ -208,13 +208,13 @@ posRouter.post("/sale", async (req, res) => {
   if (cash) {
     void sendOrderConfirmation(order.id);
     void alertLowStock(lines.map((l) => ({ variantId: l.variantId, quantity: l.quantity })), market.id);
-    await audit(req, "in_store_sale_cash", `order #${order.number}`);
+    await auditOrder(req, order, "in_store_sale_cash", `${(order.total / 100).toFixed(2)} ${order.currency}`);
     return void res.status(201).json({ orderId: order.id, number: order.number, paid: true, total: order.total, currency: order.currency });
   }
 
   if (d.payWith === "terminal") {
     // the card reader takes the payment: the browser asks /terminal/payment-intent next
-    await audit(req, "in_store_sale_created", `order #${order.number} (card reader)`);
+    await auditOrder(req, order, "in_store_sale_created", "card reader");
     return void res.status(201).json({ orderId: order.id, number: order.number, terminal: true, total: order.total, currency: order.currency });
   }
 
@@ -236,7 +236,7 @@ posRouter.post("/sale", async (req, res) => {
       expiresInHours: PAY_WINDOW_MIN / 60,
     });
     await prisma.order.update({ where: { id: order.id }, data: { paymentLinkUrl: session.url, stripeSessionId: session.id } });
-    await audit(req, "in_store_sale_created", `order #${order.number}`);
+    await auditOrder(req, order, "in_store_sale_created");
     res.status(201).json({ orderId: order.id, number: order.number, url: session.url, total: order.total, currency: order.currency, expiresInMinutes: PAY_WINDOW_MIN });
   } catch (e) {
     await prisma.order.update({ where: { id: order.id }, data: { status: "cancelled", paymentStatus: "failed" } });
@@ -265,7 +265,7 @@ posRouter.post("/sale/:id/cancel", async (req, res) => {
   if (o.status !== "draft" || o.paymentStatus === "paid") throw bad("This sale can no longer be cancelled", 409);
   if (o.stripeSessionId) await stripe().checkout.sessions.expire(o.stripeSessionId).catch(() => {});
   await prisma.order.update({ where: { id: o.id }, data: { status: "cancelled", paymentLinkUrl: null } });
-  await audit(req, "in_store_sale_cancelled", `order #${o.number}`);
+  await auditOrder(req, o, "in_store_sale_cancelled");
   res.json({ ok: true });
 });
 

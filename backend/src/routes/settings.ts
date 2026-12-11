@@ -1,7 +1,8 @@
 import { Router } from "express";
 import { z } from "zod";
 import { prisma, parseJson } from "../db.js";
-import { currentUser } from "../auth.js";
+import { currentUser, requirePerm } from "../auth.js";
+import { confirmationBlockFields, getOrderEmailTemplate, invalidTemplateField, isBuiltInTemplate, listOrderEmailTemplates, renderTemplatePreview, templateFields } from "../orderEmailTemplates.js";
 import { testEmail } from "../emails.js";
 import { shipFromAddress } from "./locations.js";
 import { mailConfigured, sendMail } from "../mail.js";
@@ -51,6 +52,58 @@ settingsRouter.post("/email-test", async (req, res) => {
   const r = await sendMail({ to: user.email, kind: "test", ...testEmail() });
   if (r.status !== "sent") return void res.status(502).json({ error: r.error ?? "Could not send" });
   res.json({ sent: true, to: user.email });
+});
+
+const emailTemplateInput = z.object({
+  name: z.string().trim().min(1).max(100),
+  subject: z.string().trim().min(1).max(200),
+  body: z.string().trim().min(1).max(12000),
+}).superRefine((value, ctx) => {
+  for (const field of ["subject", "body"] as const) {
+    const key = invalidTemplateField(value[field]);
+    if (key) ctx.addIssue({ code: "custom", path: [field], message: `Unknown placeholder {{${key}}}` });
+  }
+});
+
+settingsRouter.get("/notification-templates", async (req, res) => {
+  requirePerm(req, "settings.manage");
+  res.json({ templates: await listOrderEmailTemplates(), fields: templateFields, confirmationFields: confirmationBlockFields });
+});
+
+settingsRouter.get("/notification-templates/:id/preview", async (req, res) => {
+  requirePerm(req, "settings.manage");
+  const template = await getOrderEmailTemplate(req.params.id);
+  if (!template) return void res.status(404).json({ error: "Template not found" });
+  res.setHeader("Cache-Control", "no-store");
+  res.json(renderTemplatePreview(template));
+});
+
+settingsRouter.post("/notification-templates", async (req, res) => {
+  const data = emailTemplateInput.parse(req.body);
+  const template = await prisma.orderEmailTemplate.create({ data });
+  await audit(req, "order_email_template_created", template.name);
+  res.status(201).json(template);
+});
+
+settingsRouter.put("/notification-templates/:id", async (req, res) => {
+  const id = req.params.id;
+  const data = emailTemplateInput.parse(req.body);
+  if (isBuiltInTemplate(id)) {
+    await prisma.orderEmailTemplate.upsert({ where: { id }, update: data, create: { id, ...data } });
+  } else if (!(await prisma.orderEmailTemplate.updateMany({ where: { id }, data })).count) {
+    return void res.status(404).json({ error: "Template not found" });
+  }
+  await audit(req, "order_email_template_updated", data.name);
+  res.json({ id, ...data });
+});
+
+settingsRouter.delete("/notification-templates/:id", async (req, res) => {
+  const id = req.params.id;
+  if (!(await prisma.orderEmailTemplate.deleteMany({ where: { id } })).count) {
+    return void res.status(404).json({ error: "Template not found" });
+  }
+  await audit(req, "order_email_template_removed", id);
+  res.json({ ok: true });
 });
 
 // Checkout behaviour. Automatic tax asks Stripe Tax for the tax on each order instead of using the fixed market rate.
