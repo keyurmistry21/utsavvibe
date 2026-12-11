@@ -174,6 +174,7 @@ export function ProductList({ onAdd, onEdit }: { onAdd: () => void; onEdit: (han
         </h2>
         <div className="headtools">
           {can("products.export") && <button onClick={exportCsv}>{sel.size ? `Export ${sel.size} selected` : "Export"}</button>}
+          <Link className="btn-link" href="/admin/products/prices">Prices by market</Link>
           <Link className="btn-link" href="/admin/products/import">Import</Link>
           <Link className="btn-link" href="/admin/products/scan">Scan stock</Link>
           <Link className="btn-link" href={sel.size ? `/admin/products/labels?ids=${[...sel].join(",")}` : "/admin/products/labels"}>{sel.size ? `Print labels (${sel.size})` : "Print labels"}</Link>
@@ -267,12 +268,14 @@ export function ProductList({ onAdd, onEdit }: { onAdd: () => void; onEdit: (han
                   {extra.some((c) => hasValue(c, p)) && <span className="pl-extra">{extra.filter((c) => hasValue(c, p)).map((c) => <span key={c.key}><i>{c.label}</i>{c.render(p)}</span>)}</span>}
                 </span>
                 <span className="product-list-markets"><span className="list-field-label">{mkCodes.length ? "Market prices" : "Markets"}</span><span className="pl-mk">
-                  {mkCodes.length ? mkCodes.map((c) => { const x = p.prices[c]; return x ? <span key={c} className="pl-price"><i>{c}</i>{money(x.min, x.currency)}</span> : <span key={c} className="pl-price none"><i>{c}</i>–</span>; }) : (p.markets.length ? p.markets.map((m) => <span key={m} className="chip">{m}</span>) : <span className="muted">Not on sale</span>)}
+                  {mkCodes.length ? mkCodes.map((c) => { const x = p.prices[c]; return x ? <span key={c} className="pl-price"><i>{c}</i><span>{money(x.min, x.currency)}{x.compareAt != null && <s className="pl-compare" title="Compare-at price">{money(x.compareAt, x.currency)}</s>}</span></span> : <span key={c} className="pl-price none"><i>{c}</i>–</span>; }) : (p.markets.length ? p.markets.map((m) => <span key={m} className="chip">{m}</span>) : <span className="muted">Not on sale</span>)}
                 </span></span>
                 <span className={`iv-total ${stock}`}><span className="list-field-label">Stock / status</span><b>{p.inventory}</b><small>{stock === "out" ? "sold out" : stock === "low" ? "running low" : "in stock"}</small></span>
                 <svg className="iv-go" viewBox="0 0 24 24" aria-hidden><path d="M9 6l6 6-6 6" /></svg>
               </button>
-              <button className="pl-dup" title="Duplicate" aria-label={`Duplicate ${p.title}`} onClick={() => duplicate(p.id, p.title)}><svg viewBox="0 0 24 24" aria-hidden><rect x="8" y="8" width="12" height="12" rx="2" /><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2" /></svg><span className="product-list-action-text" aria-hidden="true">Duplicate</span></button>
+              <div className="product-list-actions">
+                <button className="pl-dup" title="Duplicate" aria-label={`Duplicate ${p.title}`} onClick={() => duplicate(p.id, p.title)}><svg viewBox="0 0 24 24" aria-hidden><rect x="8" y="8" width="12" height="12" rx="2" /><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2" /></svg><span className="product-list-action-text" aria-hidden="true">Duplicate</span></button>
+              </div>
             </div>
           );
         })}

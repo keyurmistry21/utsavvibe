@@ -10,8 +10,9 @@ import * as v from "@/lib/validators";
 type Found = {
   variantId: string; title: string; variant: string; options: Record<string, string>; sku: string | null; imageId: string | null;
   market: { id: string; code: string; currency: string; name: string; taxInclusive: boolean };
-  price: number | null; stock: number; tracked: boolean; canSell: boolean;
+  price: number | null; locationPrices?: Record<string, number>; stock: number; tracked: boolean; continueSelling?: boolean; canSell: boolean;
   locations: { id: string; name: string; isDefault: boolean }[];
+  scannedLocationId?: string;
 };
 type Line = Found & { qty: number };
 type Sale = { orderId: string; number: number; url?: string; paid?: boolean; terminal?: boolean; total: number; currency: string; expiresInMinutes?: number };
@@ -66,33 +67,46 @@ export function Sell({ code: initial }: { code?: string }) {
     return () => { window.removeEventListener("online", up); window.removeEventListener("offline", down); clearInterval(t); };
   }, []);
 
+  const addToBasket = (item: Found) => {
+    const first = basket[0];
+    if (first && first.market.id !== item.market.id) {
+      setErr("This basket is for " + first.market.name + ". Finish this sale before scanning a " + item.market.name + " item.");
+      return;
+    }
+    const lockedLocation = basket.find((line) => line.scannedLocationId)?.scannedLocationId;
+    const chosenLocation = lockedLocation ?? (basket.length && first.locations.some((location) => location.id === loc) ? loc : undefined);
+    if (item.scannedLocationId && chosenLocation && item.scannedLocationId !== chosenLocation) {
+      const store = item.locations.find((location) => location.id === item.scannedLocationId)?.name;
+      setErr("This code belongs to " + (store ?? "a different location") + ". Finish this sale or select that location before scanning again.");
+      return;
+    }
+    if (!item.canSell) {
+      setErr(item.title + (item.price == null ? ": no price in this market." : ": out of stock."));
+      return;
+    }
+    setBasket((lines) => {
+      const previous = lines.find((line) => line.variantId === item.variantId);
+      if (!previous) return [...lines, { ...item, qty: 1 }];
+      const current = previous.scannedLocationId && !item.scannedLocationId ? previous : item;
+      return lines.map((line) => line === previous ? { ...current, qty: Math.min(99, previous.qty + 1) } : line);
+    });
+    setCode("");
+  };
+
   const add = async (raw: string) => {
     const c = raw.trim();
     if (!c) return;
     setErr("");
     try {
       const r = await api<Found>(`/pos/lookup?code=${encodeURIComponent(c)}${basket[0] ? `&market=${basket[0].market.code}` : ""}`);
-      if (basket[0] && r.market.id !== basket[0].market.id) return setErr(`That item sells in ${r.market.name}; this basket is for ${basket[0].market.name}. Finish this sale first.`);
-      if (!r.canSell) return setErr(`${r.title}${r.variant ? ` (${r.variant})` : ""}: ${r.price == null ? "no price in this market" : "out of stock"}.`);
-      setBasket((b) => {
-        const hit = b.find((x) => x.variantId === r.variantId);
-        if (hit) return b.map((x) => (x === hit ? { ...x, qty: Math.min(99, x.qty + 1) } : x));
-        return [...b, { ...r, qty: 1 }];
-      });
-      setLoc((l) => l || r.locations.find((x) => x.isDefault)?.id || r.locations[0]?.id || "");
-      setCode("");
+      addToBasket(r);
     } catch (e) {
       if (isOffline(e)) {
         // no connection: use the saved catalogue (price and stock as of the last download)
         const hit = findInCatalog(c);
         const cat = getCatalog();
         if (!hit || !cat) return setErr(cat ? `No product with the code "${c}" in the saved catalogue.` : "You're offline and no catalogue is saved on this device yet. Open this screen once with internet.");
-        if (basket[0] && basket[0].market.id !== cat.market.id) return setErr("This basket is for a different market.");
-        if (!hit.canSell) return setErr(`${hit.title}${hit.variant ? ` (${hit.variant})` : ""}: out of stock.`);
-        const r: Found = { variantId: hit.variantId, title: hit.title, variant: hit.variant, options: hit.options, sku: hit.sku, imageId: hit.imageId, market: cat.market, price: hit.price, stock: hit.stock, tracked: hit.tracked, canSell: hit.canSell, locations: cat.locations };
-        setBasket((b) => { const same = b.find((x) => x.variantId === r.variantId); return same ? b.map((x) => (x === same ? { ...x, qty: Math.min(99, x.qty + 1) } : x)) : [...b, { ...r, qty: 1 }]; });
-        setLoc((l) => l || r.locations.find((x) => x.isDefault)?.id || r.locations[0]?.id || "");
-        setCode("");
+        addToBasket({ ...hit, market: cat.market, locations: cat.locations });
       } else setErr((e as Error).message);
     }
     input.current?.focus();
@@ -101,7 +115,11 @@ export function Sell({ code: initial }: { code?: string }) {
 
   const setQty = (id: string, q: number) => setBasket((b) => (q <= 0 ? b.filter((x) => x.variantId !== id) : b.map((x) => (x.variantId === id ? { ...x, qty: Math.min(99, q) } : x))));
   const cur = basket[0]?.market.currency ?? "";
-  const subtotal = basket.reduce((a, l) => a + (l.price ?? 0) * l.qty, 0);
+  const locations = basket[0]?.locations ?? [];
+  const scannedLocationId = basket.find((line) => line.scannedLocationId)?.scannedLocationId;
+  const locationId = scannedLocationId ?? locations.find((location) => location.id === loc)?.id ?? locations[0]?.id;
+  const unitPrice = (line: Line) => (locationId ? line.locationPrices?.[locationId] : undefined) ?? line.price ?? 0;
+  const subtotal = basket.reduce((a, line) => a + unitPrice(line) * line.qty, 0);
   const discMinor = discount.trim() ? toMinor(discount) : 0;
   const errors = {
     name: v.required(name, "Enter the customer's name"),
@@ -110,13 +128,13 @@ export function Sell({ code: initial }: { code?: string }) {
     discount: discount.trim() ? v.money(discount, { label: "discount" }) || (discMinor > subtotal ? "The discount is more than the items cost" : "") : "",
   };
   const val = useValidation(errors);
-  const over = basket.find((l) => l.tracked && l.qty > l.stock);
+  const over = basket.find((l) => l.tracked && !l.continueSelling && l.qty > l.stock);
 
   const confirm = async () => {
     if (!basket.length || !val.submit()) return;
     if (over) return setErr(`Only ${over.stock} of ${over.title} in stock.`);
     setBusy(true); setErr("");
-    const body = { marketId: basket[0].market.id, items: basket.map((l) => ({ variantId: l.variantId, quantity: l.qty })), locationId: loc || undefined, name, email, phone: phone || undefined, discount: discMinor, discountNote: discountNote || undefined, payWith, ...(payWith === "cash" ? { clientRef: newRef() } : {}) };
+    const body = { marketId: basket[0].market.id, items: basket.map((l) => ({ variantId: l.variantId, quantity: l.qty, expectedUnitPrice: unitPrice(l), scannedLocationId: l.scannedLocationId })), locationId, name, email, phone: phone || undefined, discount: discMinor, discountNote: discountNote || undefined, payWith, ...(payWith === "cash" ? { clientRef: newRef() } : {}) };
     const saveOffline = () => {
       queueSale({ clientRef: body.clientRef!, queuedAt: new Date().toISOString(), summary: `${basket.reduce((a, l) => a + l.qty, 0)} item(s) · ${money(total, cur)} · ${name}`, body });
       refreshQueue(); setQueuedMsg(`Cash sale saved on this device (about ${money(total, cur)}${basket[0].market.taxInclusive ? "" : " plus tax"}). It will sync when the internet is back.`);
@@ -190,7 +208,6 @@ export function Sell({ code: initial }: { code?: string }) {
   const reset = () => { setBasket([]); setSale(null); setQr(""); setPaid(false); setGone(""); setQueuedMsg(""); setCode(""); setName(""); setEmail(""); setPhone(""); setDiscount(""); setDiscountNote(""); setPayWith("card"); setErr(""); setTimeout(() => input.current?.focus(), 50); };
 
   const total = subtotal - Math.min(discMinor, subtotal);
-  const locations = basket[0]?.locations ?? [];
 
   addRef.current = add;
   useEffect(() => {
@@ -270,7 +287,7 @@ export function Sell({ code: initial }: { code?: string }) {
                           <span aria-live="polite">{l.qty}</span>
                           <button aria-label={`More ${l.title}`} onClick={() => setQty(l.variantId, l.qty + 1)} disabled={l.tracked && l.qty >= l.stock}>+</button>
                         </div>
-                        <b className="sb-price">{money((l.price ?? 0) * l.qty, l.market.currency)}</b>
+                        <b className="sb-price">{money(unitPrice(l) * l.qty, l.market.currency)}</b>
                         <button className="sb-x" aria-label={`Remove ${l.title}`} onClick={() => setQty(l.variantId, 0)}>×</button>
                       </li>
                     );
@@ -294,7 +311,7 @@ export function Sell({ code: initial }: { code?: string }) {
               <div className="field"><label htmlFor="s-name">Name</label><input id="s-name" autoComplete="off" value={name} onChange={(e) => setName(e.target.value)} {...val.props("name")} /><FieldError k="name" msg={val.err("name")} /></div>
               <div className="field"><label htmlFor="s-email">Email (for the receipt)</label><input id="s-email" type="email" autoComplete="off" value={email} onChange={(e) => setEmail(e.target.value)} {...val.props("email")} /><FieldError k="email" msg={val.err("email")} /></div>
               <div className="field"><label htmlFor="s-phone">Phone (optional)</label><input id="s-phone" inputMode="tel" autoComplete="off" value={phone} onChange={(e) => setPhone(e.target.value)} {...val.props("phone")} /><FieldError k="phone" msg={val.err("phone")} /></div>
-              {locations.length > 1 && <div className="field"><label htmlFor="s-loc">Store location</label><select id="s-loc" value={loc} onChange={(e) => setLoc(e.target.value)}>{locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</select></div>}
+              {locations.length > 1 && <div className="field"><label htmlFor="s-loc">Store location</label><select id="s-loc" value={locationId ?? ""} disabled={!!scannedLocationId} onChange={(e) => setLoc(e.target.value)}>{locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</select></div>}
             </div>
 
             <div className="card">

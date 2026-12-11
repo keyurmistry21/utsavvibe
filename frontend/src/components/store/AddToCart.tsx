@@ -5,11 +5,14 @@ import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { money } from "@/lib/api";
 import type { StoreProduct } from "@/lib/store";
+import { listingCompareAt, listingStorePrice, priceSavingsLabel } from "@/lib/productListings";
 import { productVariantImage, variantForProductImage } from "@/lib/variantImages";
 import { useCart } from "./cart";
 import { ArrowRight } from "../Icons";
 import { track } from "@/lib/track";
 import { usePdpImage } from "./PdpImage";
+import { LocationPriceOptions } from "./LocationPriceOptions";
+import { liveStock } from "@/lib/liveStock";
 
 /** Variant chips, big animated price, quantity and one Add to cart button that flies the product to the cart icon. */
 export function AddToCart({ product, market, initialVariantId, scanned }: { product: StoreProduct; market: string; initialVariantId?: string; scanned?: boolean }) {
@@ -21,14 +24,19 @@ export function AddToCart({ product, market, initialVariantId, scanned }: { prod
   const variantId = searchParams.get("variant");
   const v = product.variants.find((option) => option.id === variantId) ?? start;
   const shownVariantId = useRef(start?.id);
+  const [locationId, setLocationId] = useState<string>();
   const [qty, setQty] = useState(1);
   const [done, setDone] = useState(false);
+  const [notice, setNotice] = useState("");
+  const [freshPrices, setFreshPrices] = useState<Record<string, number>>({});
+  const adding = useRef(false);
   const [gone, setGone] = useState<Record<string, number | null>>({}); // live stock per variant from the server (null = unlimited)
   const btn = useRef<HTMLButtonElement>(null);
 
   const selectVariant = useCallback((id: string) => {
     setQty(1);
     setDone(false);
+    setNotice("");
 
     const url = new URL(window.location.href);
     const linked = url.searchParams.getAll("variant");
@@ -57,38 +65,42 @@ export function AddToCart({ product, market, initialVariantId, scanned }: { prod
   useEffect(() => { if (!done) return; const t = setTimeout(() => setDone(false), 2600); return () => clearTimeout(t); }, [done]);
   // the page can be a few seconds old: ask the server for the live stock now, then every 30 s while the tab is open
   const vid = v?.id;
+  const storePrices = v?.inStorePrices;
+  const selectedStore = listingStorePrice(v, locationId);
+  const selectedLocationId = selectedStore?.locationId;
+  const cartLocation = selectedStore ? { id: selectedStore.locationId, name: selectedStore.name } : undefined;
+  const priceKey = `${vid ?? ""}:${selectedLocationId ?? ""}`;
   useEffect(() => {
     if (!vid) return;
     let live = true;
     const check = async () => {
       if (document.visibilityState !== "visible") return;
       try {
-        const r = await fetch("/api/store/quote", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ marketCode: market.toUpperCase(), items: [{ variantId: vid, quantity: 1 }] }) });
-        if (!r.ok || !live) return;
-        const d = (await r.json()) as { stock?: { variantId: string; ok: boolean; available: number | null }[] };
-        const st = d.stock?.[0];
-        if (st && live) setGone((g) => ({ ...g, [vid]: st.available }));
+        const stock = await liveStock(market, vid, 1, selectedLocationId, lines);
+        if (stock && live) setGone((current) => ({ ...current, [priceKey]: stock.available }));
       } catch { /* offline: keep what the page says */ }
     };
     void check();
     const t = setInterval(check, 30_000);
     return () => { live = false; clearInterval(t); };
-  }, [vid, market]);
+  }, [vid, market, selectedLocationId, priceKey, lines]);
   if (!v) return null;
-  const liveOut = gone[v.id] === 0; // bought by someone else since this page was loaded
-
+  const liveOut = gone[priceKey] === 0; // bought by someone else since this page was loaded
+  const displayedPrice = freshPrices[priceKey] ?? selectedStore?.amount ?? v.price;
+  const compareAt = listingCompareAt(v, displayedPrice, selectedStore);
+  const savings = priceSavingsLabel(displayedPrice, compareAt);
   const packaging = v.packaging;
   const dimensions = packaging && packaging.lengthIn != null && packaging.widthIn != null && packaging.heightIn != null
     ? [packaging.lengthIn, packaging.widthIn, packaging.heightIn].join(" × ")
     : null;
   const packageWeight = packaging?.weightG == null ? null : packaging.weightG / 1000;
 
-  const inCart = lines.find((l) => l.variantId === v.id)?.quantity ?? 0;
-  const cap = v.id in gone ? gone[v.id] : v.stockLeft ?? null; // units that exist (null = unlimited)
-  const room = cap == null ? 99 : Math.max(0, cap - inCart); // units still addable on top of what is already in the cart
-  const full = cap != null && room <= 0 && cap > 0; // everything left is already in this cart
-  const max = Math.max(1, Math.min(99, room));
-  const can = v.inStock && !liveOut && !full && v.price != null;
+  const inCart = lines.find((line) => line.variantId === v.id && line.pricingLocation?.id === selectedLocationId)?.quantity ?? 0;
+  const cap = priceKey in gone ? gone[priceKey] : selectedStore ? null : v.stockLeft ?? null; // units that exist (null = unlimited)
+  const room = Math.max(0, Math.min(99, cap ?? 99) - inCart); // units still addable on top of what is already in the cart
+  const full = !liveOut && room === 0; // everything left is already in this cart
+  const max = selectedStore && !(priceKey in gone) ? 1 : Math.max(1, Math.min(99, room));
+  const can = v.inStock && !liveOut && !full && displayedPrice != null;
   const pick = (option: StoreProduct["variants"][number]) => {
     selectVariant(option.id);
     showImage(productVariantImage(product, option)?.url ?? product.images[0]?.url ?? null);
@@ -110,30 +122,55 @@ export function AddToCart({ product, market, initialVariantId, scanned }: { prod
   };
 
   const addIt = async () => {
-    if (!can) return;
-    // last look at the live stock before it goes in the cart
+    if (!can || adding.current || displayedPrice == null) return;
+    adding.current = true;
+    setNotice("");
     try {
-      const r = await fetch("/api/store/quote", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ marketCode: market.toUpperCase(), items: [{ variantId: v.id, quantity: inCart + qty }] }) });
-      if (r.ok) {
-        const st = ((await r.json()) as { stock?: { ok: boolean; available: number | null }[] }).stock?.[0];
-        if (st) setGone((g) => ({ ...g, [v.id]: st.available }));
-        if (st && !st.ok) { setQty(Math.max(1, (st.available ?? 0) - inCart)); return; }
+      const stock = await liveStock(market, v.id, inCart + qty, selectedLocationId, lines);
+      if (!stock && selectedStore) {
+        setNotice("Could not check availability at this location. Try again.");
+        return;
       }
-    } catch { /* offline: add anyway, the cart and checkout check again */ }
-    add({ variantId: v.id, title: v.title === "Default" ? product.title : `${product.title} — ${v.title}`, image: v.imageUrl ?? product.images[0]?.thumbUrl }, qty);
-    track("add_to_cart", { data: { currency: product.currency, value: ((v.price ?? 0) * qty) / 100, items: [{ item_id: v.id, item_name: product.title, price: (v.price ?? 0) / 100, quantity: qty }] } });
+      if (stock) {
+        setGone((current) => ({ ...current, [priceKey]: stock.available }));
+        if (!stock.ok) {
+          setQty(Math.max(1, (stock.available ?? 0) - inCart));
+          setNotice(selectedStore ? `Only ${stock.available ?? 0} available at ${selectedStore.name}.` : "Stock changed. Check your quantity and try again.");
+          return;
+        }
+        const checkedPrice = stock.price;
+        if (checkedPrice != null && checkedPrice !== displayedPrice) {
+          setFreshPrices((current) => ({ ...current, [priceKey]: checkedPrice }));
+          setNotice("The price changed. Review it before adding this item.");
+          return;
+        }
+      }
+    } catch (error) {
+      setNotice((error as Error).message);
+      return;
+    } finally {
+      adding.current = false;
+    }
+    add({ variantId: v.id, title: v.title === "Default" ? product.title : `${product.title} — ${v.title}`, image: v.imageUrl ?? product.images[0]?.thumbUrl, pricingLocation: cartLocation }, qty);
+    track("add_to_cart", { data: { currency: product.currency, value: (displayedPrice * qty) / 100, items: [{ item_id: v.id, item_name: product.title, price: displayedPrice / 100, quantity: qty }] } });
     setDone(true);
     setQty((q) => Math.max(1, Math.min(q, room - q))); // what is left to add now
     fly();
   };
-  const label = !v.inStock || liveOut ? "Sold out" : full ? `All ${cap} already in your cart` : done ? "Added to cart ✓" : v.price != null ? `Add to cart · ${money(v.price * qty, product.currency)}` : "Unavailable";
+  const label = !v.inStock || liveOut ? "Sold out" : full ? "Limit reached in your cart" : done ? "Added to cart ✓" : displayedPrice != null ? `Add to cart · ${money(displayedPrice * qty, product.currency)}` : "Unavailable";
 
   return (
     <div className="pdx-buy">
       <div className="pdx-pricebar">
-        <b key={v.id + qty} className="pdx-price">{v.price != null ? money(v.price, product.currency) : "—"}</b>
+        <div className="pdx-price-values" aria-live="polite">
+          <b key={`${v.id}:${selectedStore?.locationId ?? ""}`} className="pdx-price">
+            {displayedPrice != null ? money(displayedPrice, product.currency) : "—"}
+          </b>
+          {compareAt != null && <s className="compare-price" title="Compare-at price">{money(compareAt, product.currency)}</s>}
+          {savings && <span className="price-savings">{savings}</span>}
+        </div>
         {v.inStock && !liveOut
-          ? <span className={`pdx-stock ${v.stockLeft != null && v.stockLeft <= 5 ? "low" : ""}`}><i />{v.stockLeft != null && v.stockLeft <= 5 ? `Only ${v.stockLeft} left` : "In stock"}</span>
+          ? <span className={`pdx-stock ${cap != null && cap <= 5 ? "low" : ""}`}><i />{cap != null && cap <= 5 ? `Only ${cap} left` : "In stock"}</span>
           : <span className="pdx-stock out"><i />Sold out</span>}
       </div>
 
@@ -149,6 +186,12 @@ export function AddToCart({ product, market, initialVariantId, scanned }: { prod
         </div>
       )}
 
+      {!!storePrices?.length && (
+        <LocationPriceOptions locations={storePrices} selectedId={selectedStore?.locationId ?? ""}
+          onChange={(id) => { setLocationId(id); setQty(1); setDone(false); setNotice(""); }} />
+      )}
+
+      {notice && <div className="error" role="alert">{notice}</div>}
       <div className="pdx-actions">
         <div className="pdx-qty" aria-label="Quantity">
           <button onClick={() => setQty((q) => Math.max(1, q - 1))} disabled={qty <= 1} aria-label="One less">−</button>
@@ -169,7 +212,7 @@ export function AddToCart({ product, market, initialVariantId, scanned }: { prod
 
       {/* phones: the button follows you down the page */}
       <div className="pdx-sticky" aria-hidden={!can}>
-        <div><small>{multi ? v.title : product.title}</small><b>{v.price != null ? money(v.price * qty, product.currency) : ""}</b></div>
+        <div><small>{multi ? v.title : product.title}</small><b>{displayedPrice != null ? money(displayedPrice * qty, product.currency) : ""}</b></div>
         <button className={`pdx-add ${done ? "done" : ""}`} disabled={!can} onClick={addIt}><span>{!v.inStock || liveOut ? "Sold out" : full ? "In your cart" : done ? "Added ✓" : "Add to cart"}</span></button>
       </div>
     </div>

@@ -7,8 +7,12 @@ import { shipFromAddress } from "./locations.js";
 import { mailConfigured, sendMail } from "../mail.js";
 import { getSetting, putSetting } from "../appSettings.js";
 import { audit } from "../audit.js";
+import { loadStorefrontAppearance, saveStorefrontAppearance } from "../storefrontAppearance.js";
 
 export const settingsRouter = Router();
+
+settingsRouter.get("/storefront-appearance", async (_req, res) => res.json(await loadStorefrontAppearance()));
+settingsRouter.put("/storefront-appearance", async (req, res) => res.json(await saveStorefrontAppearance(req.body)));
 
 const shipFrom = z.object({
   name: z.string().default(""),

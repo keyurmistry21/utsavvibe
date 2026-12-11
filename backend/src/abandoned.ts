@@ -74,6 +74,10 @@ export async function recoverCart(token: string) {
     marketCode: o.market.code,
     email: o.customer?.email ?? "",
     name: o.customer?.name ?? "",
-    items: o.items.filter((i) => i.variantId).map((i) => ({ variantId: i.variantId!, title: i.title, quantity: i.quantity })),
+    items: o.items.filter((item) => item.variantId).map((item) => ({
+      variantId: item.variantId!, title: item.title, quantity: item.quantity,
+      ...(item.pricingLocationId && item.pricingLocationName
+        ? { pricingLocation: { id: item.pricingLocationId, name: item.pricingLocationName } } : {}),
+    })),
   };
 }

@@ -2,7 +2,7 @@
 // Everything lives in this browser (localStorage). The server re-prices and re-checks stock when a queued sale arrives, so an old price can't cheat the till.
 import { api } from "./api";
 
-export type CatItem = { variantId: string; title: string; variant: string; options: Record<string, string>; sku: string | null; codes: string[]; imageId: string | null; price: number; stock: number; tracked: boolean; canSell: boolean };
+export type CatItem = { variantId: string; title: string; variant: string; options: Record<string, string>; sku: string | null; codes: string[]; locationCodes?: Record<string, { sku: string | null; barcode: string | null; stock: number }>; scannedLocationId?: string; continueSelling?: boolean; imageId: string | null; price: number; locationPrices?: Record<string, number>; stock: number; tracked: boolean; canSell: boolean };
 export type Catalog = { savedAt: string; market: { id: string; code: string; currency: string; name: string; taxInclusive: boolean }; locations: { id: string; name: string; isDefault: boolean }[]; items: CatItem[] };
 export type QueuedSale = { clientRef: string; queuedAt: string; summary: string; body: Record<string, unknown>; error?: string };
 
@@ -24,8 +24,22 @@ export function findInCatalog(raw: string): CatItem | null {
   const cat = getCatalog();
   if (!cat) return null;
   const m = raw.match(/\/p\/([^/?#]+)/);
-  const code = decodeURIComponent(m ? m[1] : raw).trim().toLowerCase();
-  return cat.items.find((i) => i.codes.some((c) => c.toLowerCase() === code)) ?? null;
+  const code = (m ? decodeURIComponent(m[1]) : raw).trim().toLowerCase();
+  for (const item of cat.items) {
+    for (const [scannedLocationId, location] of Object.entries(item.locationCodes ?? {})) {
+      if (location.sku?.toLowerCase() === code || location.barcode?.toLowerCase() === code) {
+        return {
+          ...item,
+          scannedLocationId,
+          sku: location.sku ?? item.sku,
+          stock: location.stock,
+          canSell: location.stock > 0 || !!item.continueSelling || !item.tracked,
+        };
+      }
+    }
+    if (item.codes.some((candidate) => candidate.toLowerCase() === code)) return item;
+  }
+  return null;
 }
 
 export const getQueue = () => read<QueuedSale[]>(Q, []);

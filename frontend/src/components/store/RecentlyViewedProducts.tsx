@@ -2,12 +2,11 @@
 
 import { useEffect, useState } from "react";
 import type { ProductListing } from "@/lib/productListings";
-import type { ProductListingSettings } from "@/lib/productListingSettings";
-import type { StoreProduct } from "@/lib/store";
+import type { ProductDetailSettings, StoreProduct } from "@/lib/store";
 import { ProductGrid } from "./ProductGrid";
 
 const historyKey = "recently-viewed-products:v1";
-const maxResults = 12;
+const historyLimit = 12;
 
 function previousProducts(productId: string) {
   let history: unknown;
@@ -17,7 +16,7 @@ function previousProducts(productId: string) {
     history = [];
   }
   const ids = Array.isArray(history)
-    ? [...new Set(history.filter((id): id is string => typeof id === "string" && id.length > 0 && id.length <= 100 && id !== productId))].slice(0, maxResults)
+    ? [...new Set(history.filter((id): id is string => typeof id === "string" && id.length > 0 && id.length <= 100 && id !== productId))].slice(0, historyLimit)
     : [];
   try {
     localStorage.setItem(historyKey, JSON.stringify([productId, ...ids]));
@@ -30,7 +29,7 @@ function previousProducts(productId: string) {
 export function RecentlyViewedProducts({ market, productId, settings }: {
   market: string;
   productId: string;
-  settings: ProductListingSettings;
+  settings: ProductDetailSettings["recentlyViewed"];
 }) {
   const [listings, setListings] = useState<ProductListing[]>([]);
 
@@ -63,7 +62,7 @@ export function RecentlyViewedProducts({ market, productId, settings }: {
   return (
     <section className="pdx-recent" aria-labelledby="recently-viewed-heading">
       <h2 className="sec" id="recently-viewed-heading">Recently Viewed Products</h2>
-      <ProductGrid market={market} listings={listings} settings={settings} />
+      <ProductGrid market={market} listings={listings.slice(0, settings.initialCards)} settings={{ ...settings, loadingMode: "button" }} />
     </section>
   );
 }

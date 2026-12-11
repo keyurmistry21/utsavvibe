@@ -8,8 +8,12 @@ export type Market = {
 };
 export type Price = { amount: number; compareAt?: number | null };
 export type PackageMeasurements = { lengthIn: number | null; widthIn: number | null; heightIn: number | null; weightG: number | null };
+export type VariantPackaging = PackageMeasurements & { showOnStorefront: boolean };
 export type Variant = {
-  packaging?: PackageMeasurements & { showOnStorefront: boolean };
+  locationPrices?: Record<string, { marketId: string; amount: number | null; compareAt?: number | null }>;
+  locationCodes?: Record<string, { sku: string | null; barcode: string | null }>;
+  packaging?: VariantPackaging;
+  marketPackaging?: Record<string, VariantPackaging>;
   id?: string; title: string; options: Record<string, string>; sku?: string | null; qrActive?: boolean;
   inventory: number; stock?: Record<string, { quantity: number; sku?: string | null; barcode?: string | null }>; locationStock?: Record<string, number>; unassigned?: Record<string, number>; weightG: number; barcode?: string | null; costPerItem?: number | null; prices: Record<string, Price>;
 };
@@ -119,7 +123,7 @@ export async function download(path: string, fallbackName: string) {
 export type ProductRow = {
   id: string; title: string; handle: string; status: "draft" | "active" | "archived"; vendor: string; productType: string;
   tags: string[]; createdAt: string; updatedAt: string; thumbUrl: string | null;
-  inventory: number; variantCount: number; markets: string[]; prices: Record<string, { currency: string; min: number }>;
+  inventory: number; variantCount: number; markets: string[]; prices: Record<string, { currency: string; min: number; compareAt?: number | null }>;
 };
 
 export type StockMarket = { id: string; code: string; name: string };

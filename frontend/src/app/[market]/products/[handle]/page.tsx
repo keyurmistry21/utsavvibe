@@ -2,9 +2,10 @@ import type { Metadata } from "next";
 import { StoreContent } from "@/components/store/StoreContent";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { getMarkets, getProduct, getProductDetailSettings, getProductListingSettings, getSite } from "@/lib/store";
+import { getMarkets, getProduct, getProductDetailSettings, getSite } from "@/lib/store";
 import { absUrl, marketAlternates, priceStr, siteOrigin } from "@/lib/seo";
 import { htmlToText } from "@/lib/text";
+import { productSearchListing } from "@/lib/productSearchListing";
 import { JsonLd } from "@/components/store/JsonLd";
 import { AddToCart } from "@/components/store/AddToCart";
 import { listingImage } from "@/lib/productListings";
@@ -25,8 +26,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   // hreflang only between markets that actually sell this product
   const sold = (await Promise.all(markets.map(async (m) => ((await getProduct(m.code, handle)) ? m : null)))).filter((m) => !!m);
   const origin = siteOrigin(site.publicUrl);
-  const title = p.seoTitle || `${p.title} | ${site.storeName}`;
-  const description = p.seoDescription || htmlToText(p.descriptionHtml || p.description).slice(0, 160);
+  const { title, description } = productSearchListing({ ...p, description: p.descriptionHtml || p.description });
   return {
     title,
     description,
@@ -62,12 +62,9 @@ export default async function ProductPage({ params, searchParams }: Props) {
   }));
   const first = p.variants[0];
   // approved reviews (fresh: a moderator can hide one at any time)
-  const [rv, listingSettings] = await Promise.all([
-    fetch(`${process.env.BACKEND_URL ?? "http://localhost:4000"}/api/store/reviews/${encodeURIComponent(handle)}`, { cache: "no-store" })
-      .then((response) => response.ok ? response.json() as Promise<ReviewData> : null)
-      .catch(() => null),
-    detailSettings?.showRecentlyViewed ? getProductListingSettings() : null,
-  ]);
+  const rv = await fetch(`${process.env.BACKEND_URL ?? "http://localhost:4000"}/api/store/reviews/${encodeURIComponent(handle)}`, { cache: "no-store" })
+    .then((response) => response.ok ? response.json() as Promise<ReviewData> : null)
+    .catch(() => null);
 
   return (
     <>
@@ -128,8 +125,8 @@ export default async function ProductPage({ params, searchParams }: Props) {
       </div>
       </PdpImageProvider>
       <Reviews handle={handle} data={rv} />
-      {listingSettings && (
-        <RecentlyViewedProducts key={current.code + ":" + p.id} market={current.code.toLowerCase()} productId={p.id} settings={listingSettings} />
+      {detailSettings?.showRecentlyViewed && (
+        <RecentlyViewedProducts key={current.code + ":" + p.id} market={current.code.toLowerCase()} productId={p.id} settings={detailSettings.recentlyViewed} />
       )}
     </>
   );

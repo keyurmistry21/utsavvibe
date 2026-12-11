@@ -15,7 +15,7 @@ import { expandTestimonialShortcodes, getHomeTestimonials } from "../testimonial
 import { sendMetaPurchase } from "../metaCapi.js";
 import { alertLowStock } from "../lowStock.js";
 import { discountFor, takeUse, releaseDiscount } from "../discounts.js";
-import { canSell, shouldDecrement, takeStock, onHand, reservedUnits, allocateSale } from "../stock.js";
+import { canSell, shouldDecrement, takeStock, onHand, onHandAtLocation, reservedUnits, allocateSale, marketOfLocation } from "../stock.js";
 import { stripe } from "../stripe.js";
 import { createCheckoutSession } from "../checkout.js";
 import { imageUrls } from "../storage.js";
@@ -25,6 +25,9 @@ import { loadPrefs } from "./onlineStore.js";
 import { loadProductListingSettings } from "../productListingSettings.js";
 import { loadProductDetailSettings } from "../productDetailSettings.js";
 import { loadProductFilters } from "../productFilters.js";
+import { loadStorefrontAppearance } from "../storefrontAppearance.js";
+import { locationPriceMap, publicLocationPrices, type PublicLocationPrice } from "../locationPrices.js";
+import { findLocationCode } from "../locationCodes.js";
 import { publicPolicy, publishedPolicies } from "./policies.js";
 import { publicCollection, publicCollections } from "./collections.js";
 import { publicPost, publicPosts } from "./blog.js";
@@ -48,6 +51,9 @@ storeRouter.get("/markets", async (_req, res) => {
 
 // Store name, announcement, menus: one call for the storefront layout.
 storeRouter.get("/site", async (_req, res) => res.json(await loadPrefs()));
+storeRouter.get("/appearance", async (_req, res) => {
+  res.set("Cache-Control", "no-store").json(await loadStorefrontAppearance());
+});
 storeRouter.get("/product-listing", async (_req, res) => res.json(await loadProductListingSettings()));
 storeRouter.get("/product-filters", async (_req, res) => res.json(await loadProductFilters()));
 storeRouter.get("/product-detail", async (_req, res) => res.json(await loadProductDetailSettings()));
@@ -55,10 +61,18 @@ storeRouter.get("/product-detail", async (_req, res) => res.json(await loadProdu
 // QR / barcode landing: SKU or barcode -> the product page (variant highlighted) in the requested market, else the first market selling it.
 storeRouter.get("/lookup/:code", async (req, res) => {
   const code = req.params.code.trim().slice(0, 64);
-  const v = code ? await prisma.variant.findFirst({ where: { OR: [{ sku: code }, { barcode: code }, { levels: { some: { OR: [{ sku: code }, { barcode: code }] } } }], qrActive: true, product: { status: "active" } }, include: { product: { include: { markets: { include: { market: true } } } } } }) : null;
+  const located = code ? await findLocationCode(code) : null;
+  const v = code ? await prisma.variant.findFirst({
+    where: {
+      ...(located ? { id: located.variantId } : { OR: [{ sku: code }, { barcode: code }, { levels: { some: { OR: [{ sku: code }, { barcode: code }] } } }] }),
+      qrActive: true,
+      product: { status: "active" },
+    },
+    include: { product: { include: { markets: { include: { market: true } } } } },
+  }) : null;
   const markets = v?.product.markets.map((m) => m.market).filter((m) => m.active) ?? [];
   const wanted = String(req.query.market ?? "").toUpperCase();
-  const m = markets.find((x) => x.code === wanted) ?? markets[0];
+  const m = located ? markets.find((entry) => entry.id === located.marketId) : markets.find((entry) => entry.code === wanted) ?? markets[0];
   if (!v || !m) return void res.status(404).json({ error: "not found" });
   res.json({ market: m.code, handle: v.product.handle, variantId: v.id });
 });
@@ -193,6 +207,7 @@ storeRouter.get("/blog/:handle", async (req, res) => {
 const publicProduct = (
   p: { trackInventory?: boolean; continueSelling?: boolean; seoTitle?: string; seoDescription?: string | null; images?: { id: string; alt: string }[]; markets?: { regions: string | null }[]; id: string; handle: string; title: string; description: string; tags: string; variants: { id: string; title: string; options: string; sku?: string | null; barcode?: string | null; inventory: number; levels?: { quantity: number }[]; imageId?: string | null; prices: { amount: number; compareAt: number | null }[] }[] },
   currency: string,
+  locationPrices?: Map<string, PublicLocationPrice[]>,
 ) => ({
   id: p.id,
   handle: p.handle,
@@ -218,9 +233,15 @@ const publicProduct = (
     stockLeft: (p.trackInventory ?? true) && !p.continueSelling && (v.levels?.[0]?.quantity ?? v.inventory) > 0 && (v.levels?.[0]?.quantity ?? v.inventory) <= 5 ? (v.levels?.[0]?.quantity ?? v.inventory) : null,
     inStock: canSell({ trackInventory: p.trackInventory ?? true, continueSelling: p.continueSelling ?? false }, v.levels?.[0]?.quantity ?? v.inventory),
     price: v.prices[0]?.amount ?? null,
+    inStorePrices: v.prices.length ? locationPrices?.get(v.id) : undefined,
     compareAt: v.prices[0]?.compareAt ?? null,
   })),
 });
+
+async function publicListings(products: Parameters<typeof publicProduct>[0][], market: { id: string; currency: string }) {
+  const locationPrices = await publicLocationPrices(market.id, products);
+  return products.map((product) => publicProduct(product, market.currency, locationPrices));
+}
 
 const catalogQuery = (marketId: string) => ({
   status: "active",
@@ -241,7 +262,7 @@ storeRouter.get("/markets/:code/products", async (req, res) => {
     include: catalogInclude(market.id),
     orderBy: { createdAt: "desc" },
   });
-  res.json(products.map((p) => publicProduct(p, market.currency)));
+  res.json(await publicListings(products, market));
 });
 
 const productSelectionInput = z.object({ ids: z.array(z.string().min(1).max(100)).max(12) });
@@ -256,10 +277,11 @@ storeRouter.post("/markets/:code/products/selection", async (req, res) => {
     include: catalogInclude(market.id),
   });
   const byId = new Map(products.map((product) => [product.id, product]));
-  res.json([...new Set(ids)].flatMap((id) => {
+  const ordered = [...new Set(ids)].flatMap((id) => {
     const product = byId.get(id);
-    return product ? [publicProduct(product, market.currency)] : [];
-  }));
+    return product ? [product] : [];
+  });
+  res.json(await publicListings(ordered, market));
 });
 
 // A collection's products as the market sees them (active and sold there), in the collection's order.
@@ -274,7 +296,7 @@ storeRouter.get("/markets/:code/collections/:handle", async (req, res) => {
   const order = new Map(c.productIds.map((id, i) => [id, i]));
   products.sort((a, b) => order.get(a.id)! - order.get(b.id)!);
   const { html: descriptionHtml, testimonialEmbeds } = await expandTestimonialShortcodes(await expandFaqShortcodes(c.collection.descriptionHtml));
-  res.json({ ...c.collection, descriptionHtml, testimonialEmbeds, products: products.map((p) => publicProduct(p, market.currency)) });
+  res.json({ ...c.collection, descriptionHtml, testimonialEmbeds, products: await publicListings(products, market) });
 });
 
 storeRouter.get("/markets/:code/search", async (req, res) => {
@@ -325,7 +347,7 @@ storeRouter.get("/markets/:code/search", async (req, res) => {
   const ids = new Set(matches.map(({ productId }) => productId));
   res.json({
     groups,
-    products: products.filter((p) => ids.has(p.id)).map((p) => publicProduct(p, market.currency)),
+    products: await publicListings(products.filter((p) => ids.has(p.id)), market),
     matches: matches.map(({ productId, variantId }) => ({ productId, variantId })),
   });
 });
@@ -336,29 +358,49 @@ storeRouter.get("/markets/:code/products/:handle", async (req, res) => {
     market &&
     (await prisma.product.findFirst({
       where: { ...catalogQuery(market.id), handle: req.params.handle },
-      include: { images: { orderBy: { position: "asc" } }, markets: { where: { marketId: market.id } }, variants: { include: { prices: { where: { marketId: market.id } }, levels: { where: { marketId: market.id } } } } },
+      include: {
+        images: { orderBy: { position: "asc" } },
+        markets: { where: { marketId: market.id } },
+        variants: { include: {
+          prices: { where: { marketId: market.id } },
+          levels: { where: { marketId: market.id } },
+          marketPackaging: { where: {
+            marketId: market.id,
+            OR: [{ lengthIn: { not: null } }, { weightG: { not: null } }],
+          } },
+        } },
+      },
     }));
   if (!market || !product) return void res.status(404).json({ error: "not found" });
   const { html: descriptionHtml, testimonialEmbeds } = await expandTestimonialShortcodes(await expandFaqShortcodes(product.description));
-  const detail = publicProduct(product, market.currency);
+  const detail = publicProduct(product, market.currency, await publicLocationPrices(market.id, [product]));
   res.json({
     ...detail,
     descriptionHtml,
     testimonialEmbeds,
     variants: detail.variants.map((variant, index) => {
-      const { packageLengthIn, packageWidthIn, packageHeightIn, packageWeightG, showPackaging } = product.variants[index];
-      if (!product.physical || product.isGiftCard || !showPackaging) return variant;
-      return {
-        ...variant,
-        packaging: { lengthIn: packageLengthIn, widthIn: packageWidthIn, heightIn: packageHeightIn, weightG: packageWeightG },
+      if (!product.physical || product.isGiftCard) return variant;
+      const { packageLengthIn, packageWidthIn, packageHeightIn, packageWeightG, showPackaging, marketPackaging } = product.variants[index];
+      const { showOnStorefront, lengthIn, widthIn, heightIn, weightG } = marketPackaging[0] ?? {
+        showOnStorefront: showPackaging,
+        lengthIn: packageLengthIn,
+        widthIn: packageWidthIn,
+        heightIn: packageHeightIn,
+        weightG: packageWeightG,
       };
+      return showOnStorefront ? { ...variant, packaging: { lengthIn, widthIn, heightIn, weightG } } : variant;
     }),
   });
 });
 
+const pricingLocationIdInput = z.string().min(1).max(100).optional();
 const cartInput = z.object({
   marketCode: z.string(),
-  items: z.array(z.object({ variantId: z.string(), quantity: z.number().int().min(1).max(99) })).min(1),
+  items: z.array(z.object({
+    variantId: z.string(), quantity: z.number().int().min(1).max(99),
+    pricingLocationId: pricingLocationIdInput, inheritedLocation: z.boolean().optional(),
+  })).min(1),
+  pricingLocationId: pricingLocationIdInput,
   shippingRateId: z.string().optional(),
   region: z.string().max(8).optional(), // province/state code, drives tax
   giftCardCode: z.string().trim().max(40).optional(),
@@ -368,23 +410,80 @@ const cartInput = z.object({
   address: z.object({ country: z.string().length(2), postcode: z.string().max(20), line1: z.string().max(200).optional(), city: z.string().max(100).optional(), region: z.string().max(8).optional() }).optional(),
 });
 
+type StockRequest = {
+  variantId: string; title: string; quantity: number; pricingLocationId?: string;
+  pricingLocationName?: string; limited: boolean;
+};
+
+async function cartStock(db: Prisma.TransactionClient, marketId: string, items: StockRequest[]) {
+  const marketStock = new Map<string, number>();
+  const locationStock = new Map<string, number>();
+  const scopedKey = (item: StockRequest) => item.pricingLocationName && item.pricingLocationId
+    ? JSON.stringify([item.variantId, item.pricingLocationId]) : undefined;
+  const granted = new Map<StockRequest, number>();
+
+  // Allocate the location-specific lines first so market-wide lines use the remaining stock.
+  const ordered = [...items].sort((a, b) => Number(!!scopedKey(b)) - Number(!!scopedKey(a)));
+  for (const item of ordered) {
+    if (!item.limited) continue;
+    const { variantId, pricingLocationId } = item;
+    const available = marketStock.get(variantId)
+      ?? Math.max(0, (await onHand(db, variantId, marketId)) - (await reservedUnits(db, variantId, marketId)));
+    const key = scopedKey(item);
+    const local = key && pricingLocationId
+      ? locationStock.get(key) ?? Math.max(0, (await onHandAtLocation(db, variantId, pricingLocationId)) - (await reservedUnits(db, variantId, marketId, pricingLocationId)))
+      : available;
+    const quantity = Math.min(item.quantity, available, local);
+    granted.set(item, quantity);
+    marketStock.set(variantId, available - quantity);
+    if (key) locationStock.set(key, local - quantity);
+  }
+
+  return items.map((item) => {
+    const key = scopedKey(item);
+    const remaining = marketStock.get(item.variantId) ?? 0;
+    const quantity = granted.get(item) ?? 0;
+    const available = item.limited ? quantity + Math.min(remaining, key ? (locationStock.get(key) ?? 0) : remaining) : null;
+    return {
+      variantId: item.variantId, pricingLocationId: item.pricingLocationId, pricingLocationName: item.pricingLocationName,
+      title: item.title, requested: item.quantity, available, ok: available === null || quantity >= item.quantity,
+    };
+  });
+}
+
 // 409 with a customer-friendly message for the first cart line that can't be fulfilled.
-function stockProblem(stock: { title: string; available: number | null; ok: boolean }[]) {
+function stockProblem(stock: Awaited<ReturnType<typeof cartStock>>) {
   const s = stock.find((x) => !x.ok);
-  if (s) throw bad(s.available ? `Only ${s.available} of ${s.title} available. Update your cart.` : `${s.title} is sold out. Remove it from your cart.`, 409);
+  if (!s) return;
+  const location = s.pricingLocationName ? ` at ${s.pricingLocationName}` : "";
+  throw bad(s.available ? `Only ${s.available} of ${s.title} available${location}. Update your cart.`
+    : `${s.title} is sold out${location}. Remove it from your cart.`, 409);
 }
 
 // Server-side pricing: never trust client prices.
 async function priceCart(d: z.infer<typeof cartInput>) {
   const market = await prisma.market.findFirst({ where: { code: d.marketCode, active: true }, include: { shippingRates: true, regions: true } });
   if (!market) throw bad("unknown market");
+  const items = d.items.map((item) => ({ ...item, pricingLocationId: item.pricingLocationId ?? d.pricingLocationId }));
+  const locationIds = [...new Set(items.flatMap((item) => item.pricingLocationId ? [item.pricingLocationId] : []))];
+  const locations = locationIds.length ? await prisma.location.findMany({
+    where: { id: { in: locationIds }, active: true },
+    select: { id: true, name: true, country: true, marketId: true },
+  }) : [];
+  if (locations.length !== locationIds.length
+    || (await Promise.all(locations.map((location) => marketOfLocation(prisma, location)))).some((id) => id !== market.id))
+    throw bad("A pricing location is no longer available in your market.", 409);
+  const locationById = new Map(locations.map((location) => [location.id, location]));
+  const requested = new Map<string, number>();
+  for (const item of items) requested.set(item.variantId, (requested.get(item.variantId) ?? 0) + item.quantity);
+  const locationPrices = await locationPriceMap(market.id, locationIds, [...requested.keys()]);
   const region = d.region?.toUpperCase();
   if (region && market.regions.length && !market.regions.some((r) => r.code === region)) throw bad(`unknown region ${region}`);
   const lines = [];
   const images: Record<string, string> = {}; // variantId -> thumbnail for the cart
   const units: { productId: string; unitPrice: number; quantity: number }[] = []; // for buy-X-get-Y codes
-  const stock: { variantId: string; title: string; requested: number; available: number | null; ok: boolean }[] = [];
-  for (const it of d.items) {
+  const stockRequests: StockRequest[] = [];
+  for (const it of items) {
     const v = await prisma.variant.findUnique({
       where: { id: it.variantId },
       include: { product: { include: { markets: true, images: { orderBy: { position: "asc" }, take: 1, select: { id: true } } } }, prices: { where: { marketId: market.id } } },
@@ -393,18 +492,24 @@ async function priceCart(d: z.infer<typeof cartInput>) {
       throw bad(`item not available in ${market.name}`);
     const sold = parseJson<string[]>(v.product.markets.find((m) => m.marketId === market.id)?.regions ?? "[]", []);
     if (region && sold.length && !sold.includes(region)) throw bad(`${v.product.title} is not available in ${market.regions.find((r) => r.code === region)?.name ?? region}`);
-    // never throws: the cart shows "Out of stock" / "Only X available" and checkout re-checks under a lock
-    const have = await onHand(prisma, v.id, market.id);
-    const unlimited = !v.product.trackInventory || v.product.continueSelling;
-    stock.push({ variantId: v.id, title: v.title === "Default" ? v.product.title : `${v.product.title} — ${v.title}`, requested: it.quantity, available: unlimited ? null : Math.max(0, have), ok: canSell(v.product, have, it.quantity) });
+    const title = v.title === "Default" ? v.product.title : `${v.product.title} — ${v.title}`;
     const img = v.imageId ?? v.product.images[0]?.id;
     if (img) images[v.id] = imageUrls(img).thumbUrl;
-    units.push({ productId: v.productId, unitPrice: v.prices[0].amount, quantity: it.quantity });
+    const override = it.pricingLocationId ? locationPrices.get(v.id)?.[it.pricingLocationId] : undefined;
+    const unitPrice = override ?? v.prices[0].amount;
+    // Older carts stored one location for every item. Keep any saved override without labeling unrelated items.
+    const pricingLocationName = it.pricingLocationId && (!it.inheritedLocation || override != null)
+      ? locationById.get(it.pricingLocationId)?.name : undefined;
+    stockRequests.push({ variantId: v.id, title, quantity: it.quantity, pricingLocationId: it.pricingLocationId, pricingLocationName,
+      limited: v.product.trackInventory && !v.product.continueSelling });
+    units.push({ productId: v.productId, unitPrice, quantity: it.quantity });
     lines.push({
       variantId: v.id,
-      title: v.title === "Default" ? v.product.title : `${v.product.title} — ${v.title}`,
+      title,
       quantity: it.quantity,
-      unitPrice: v.prices[0].amount,
+      unitPrice,
+      pricingLocationId: it.pricingLocationId,
+      pricingLocationName,
       weightG: v.weightG,
       taxable: v.product.chargeTax,
       physical: v.product.physical,
@@ -432,7 +537,8 @@ async function priceCart(d: z.infer<typeof cartInput>) {
   }
   const freeOver = ship.rate?.freeOverAmount ?? null;
   const freeShippingRemaining = freeOver != null && lines.some((l) => l.physical) && subtotal < freeOver ? freeOver - subtotal : null;
-  return { market, region, taxRateBps, lines, images, stock, dc, discount, subtotal, tax, shipping, shippingRate: ship.rate, total, taxCalcId, freeShippingRemaining };
+  const stock = await cartStock(prisma, market.id, stockRequests);
+  return { market, pricingLocation: d.pricingLocationId ? locationById.get(d.pricingLocationId) : undefined, requested, region, taxRateBps, lines, images, stock, stockRequests, dc, discount, subtotal, tax, shipping, shippingRate: ship.rate, total, taxCalcId, freeShippingRemaining };
 }
 
 // Gift card for this cart, or null. Gift cards can't pay for gift cards (keeps card-to-card laundering and fee dodging out).
@@ -454,7 +560,7 @@ storeRouter.post("/quote", async (req, res) => {
   const d = cartInput.parse(req.body);
   const q = await priceCart(d);
   const gc = await giftCardFor(q, d.giftCardCode, req.ip);
-  res.json({ images: q.images, discount: q.discount, discountCode: q.dc?.code ?? null, discountLabel: q.dc?.label ?? null, stock: q.stock, currency: q.market.currency, taxInclusive: q.market.taxInclusive, taxRateBps: q.taxRateBps, region: q.region ?? null, taxSource: q.taxCalcId ? "stripe" : "market", freeShippingRemaining: q.freeShippingRemaining, lines: q.lines, subtotal: q.subtotal, tax: q.tax, taxBreakdown: parseJson<{ name: string; amount: number }[]>(taxBreakdownFor(q.market, q.region, q.tax) ?? "[]", []), shipping: q.shipping, total: q.total, giftCardApplied: gc?.applied ?? 0, amountDue: q.total - (gc?.applied ?? 0), giftCardBalance: gc?.card.balance ?? null });
+  res.json({ pricingLocation: q.pricingLocation ? { id: q.pricingLocation.id, name: q.pricingLocation.name } : null, images: q.images, discount: q.discount, discountCode: q.dc?.code ?? null, discountLabel: q.dc?.label ?? null, stock: q.stock, currency: q.market.currency, taxInclusive: q.market.taxInclusive, taxRateBps: q.taxRateBps, region: q.region ?? null, taxSource: q.taxCalcId ? "stripe" : "market", freeShippingRemaining: q.freeShippingRemaining, lines: q.lines, subtotal: q.subtotal, tax: q.tax, taxBreakdown: parseJson<{ name: string; amount: number }[]>(taxBreakdownFor(q.market, q.region, q.tax) ?? "[]", []), shipping: q.shipping, total: q.total, giftCardApplied: gc?.applied ?? 0, amountDue: q.total - (gc?.applied ?? 0), giftCardBalance: gc?.card.balance ?? null });
 });
 
 storeRouter.post("/checkout", async (req, res) => {
@@ -464,6 +570,7 @@ storeRouter.post("/checkout", async (req, res) => {
       name: z.string().min(1),
       phone: z.string().optional(),
       marketing: z.boolean().optional(), // ticked "email me reminders"
+      expectedAmountDue: z.number().int().nonnegative().optional(),
       embedded: z.boolean().optional(), // pay on our page with Stripe's secure card fields instead of redirecting
       address: z.object({ line1: z.string().default(""), line2: z.string().optional(), city: z.string().default(""), region: z.string().optional(), postcode: z.string().default(""), country: z.string().length(2) }), // no delivery: only country (+ province for tax) is needed
     })
@@ -477,6 +584,8 @@ storeRouter.post("/checkout", async (req, res) => {
   if (stuck >= 5) throw Object.assign(new Error("Too many unfinished checkouts for this email. Please finish one, or try again later."), { status: 429 });
   const gc = await giftCardFor(q, d.giftCardCode, req.ip);
   const applied = gc?.applied ?? 0;
+  if (d.expectedAmountDue !== undefined && d.expectedAmountDue !== q.total - applied)
+    throw bad("The cart total changed. Review the updated total before paying.", 409);
   const covered = !!gc && applied === q.total; // (can only happen when shipping is free or the cart is items only) // the gift card pays everything: no Stripe session needed
 
   if (q.discount > 0 && q.total - applied > 0 && q.total - applied < 50) throw bad("The total after the discount is too small to pay online. Remove the code or add an item.");
@@ -484,14 +593,15 @@ storeRouter.post("/checkout", async (req, res) => {
     if (q.dc) await takeUse(tx, q.dc.record.id); // one use of the code, taken atomically with the order
     // Last-unit protection: lock the variants, then count on-hand minus what other unpaid checkouts hold. Two buyers of the
     // last unit queue on the lock; the second sees it reserved and is turned away before any payment is created.
-    const ids = [...new Set(q.lines.map((l) => l.variantId))].sort();
+    const ids = [...q.requested.keys()].sort();
     await tx.$queryRaw(Prisma.sql`SELECT id FROM Variant WHERE id IN (${Prisma.join(ids)}) ORDER BY id FOR UPDATE`);
-    for (const l of q.lines) {
-      const v = await tx.variant.findUnique({ where: { id: l.variantId }, include: { product: { select: { trackInventory: true, continueSelling: true, title: true } } } });
+    const limits = new Map<string, boolean>();
+    for (const variantId of ids) {
+      const v = await tx.variant.findUnique({ where: { id: variantId }, select: { product: { select: { trackInventory: true, continueSelling: true } } } });
       if (!v) throw bad("item no longer available", 409);
-      const free = (await onHand(tx, v.id, q.market.id)) - (await reservedUnits(tx, v.id, q.market.id));
-      if (!canSell(v.product, free, l.quantity)) throw bad(free > 0 ? `Only ${free} of ${l.title} available right now. Update your cart.` : `${l.title} is sold out. Remove it from your cart.`, 409);
+      limits.set(variantId, v.product.trackInventory && !v.product.continueSelling);
     }
+    stockProblem(await cartStock(tx, q.market.id, q.stockRequests.map((line) => ({ ...line, limited: limits.get(line.variantId) ?? line.limited }))));
     const customer = await tx.customer.upsert({
       where: { email: d.email },
       create: { email: d.email, name: d.name, phone: d.phone, tags: "[]", notes: "", acceptsEmail: !!d.marketing },
@@ -514,7 +624,7 @@ storeRouter.post("/checkout", async (req, res) => {
         shippingAddress: JSON.stringify(d.address),
         tags: "[]",
         notes: "",
-        items: { create: q.lines },
+        items: { create: q.lines.map(({ pricingLocationId, pricingLocationName, ...line }) => ({ ...line, ...(pricingLocationName ? { pricingLocationId, pricingLocationName } : {}) })) },
         taxCalcId: q.taxCalcId,
         ...(applied > 0 ? { giftCardCode: gc!.card.code, giftCardAmount: applied } : {}),
         ...(covered ? { paymentStatus: "paid", paymentMethod: "gift_card" } : {}),
@@ -522,9 +632,12 @@ storeRouter.post("/checkout", async (req, res) => {
     });
     if (applied > 0) await reserve(tx, gc!.card.id, applied, o.id);
     if (covered) {
-      for (const i of q.lines) {
+      for (const i of [...q.lines].sort((a, b) => Number(!!b.pricingLocationName) - Number(!!a.pricingLocationName))) {
         const v = await tx.variant.findUnique({ where: { id: i.variantId }, include: { product: { select: { trackInventory: true } } } });
-        if (v && shouldDecrement(v.product)) await takeStock(tx, i.variantId, i.quantity, o.marketId);
+        if (v && shouldDecrement(v.product)) {
+          await takeStock(tx, i.variantId, i.quantity, o.marketId);
+          await allocateSale(tx, i.variantId, i.quantity, q.market.id, i.pricingLocationName ? i.pricingLocationId : undefined);
+        }
       }
     }
     return o;
@@ -610,14 +723,21 @@ export async function settlePaidOrder(orderId: string, paymentIntentId: string |
     const items = await tx.orderItem.findMany({ where: { orderId } });
     const paidOrder = await tx.order.findUnique({ where: { id: orderId }, select: { marketId: true, locationId: true } });
     let supplier: string | null = null; // the location that supplied most of this order
-    for (const i of items) {
+    for (const i of items.sort((a, b) => Number(!!b.pricingLocationId) - Number(!!a.pricingLocationId))) {
       if (!i.variantId) continue;
       const v = await tx.variant.findUnique({ where: { id: i.variantId }, include: { product: { select: { trackInventory: true, continueSelling: true } } } });
       if (v && shouldDecrement(v.product)) {
         // last-resort check: payment arrived but the units are gone (e.g. checkout older than the reservation window)
-        if (paidOrder && !v.product.continueSelling && (await onHand(tx, i.variantId, paidOrder.marketId)) < i.quantity) conflicts.push(i.title);
+        if (paidOrder && !v.product.continueSelling) {
+          const short = (await onHand(tx, i.variantId, paidOrder.marketId)) < i.quantity;
+          const locationShort = i.pricingLocationId && (await onHandAtLocation(tx, i.variantId, i.pricingLocationId)) < i.quantity;
+          if (short || locationShort) conflicts.push(i.pricingLocationName ? `${i.title} at ${i.pricingLocationName}` : i.title);
+        }
         await takeStock(tx, i.variantId, i.quantity, paidOrder?.marketId);
-        if (paidOrder?.marketId) supplier ??= await allocateSale(tx, i.variantId, i.quantity, paidOrder.marketId, paidOrder.locationId);
+        if (paidOrder?.marketId) {
+          const suppliedBy = await allocateSale(tx, i.variantId, i.quantity, paidOrder.marketId, i.pricingLocationId ?? paidOrder.locationId);
+          supplier ??= suppliedBy;
+        }
       }
     }
     if (supplier && !paidOrder?.locationId) {

@@ -1,9 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { money } from "@/lib/api";
-import { useCart } from "./cart";
+import { cartLineKey, useCart, type CartLine } from "./cart";
 import { Select } from "../Select";
 import { email as emailErr, maxLen, phone as phoneErr, required } from "@/lib/validators";
 import { FieldError, useValidation } from "../admin/validation";
@@ -15,11 +15,11 @@ import { EmbeddedPay } from "./EmbeddedPay";
 type Quote = {
   images?: Record<string, string>;
   currency: string; taxInclusive: boolean; region: string | null;
-  lines: { variantId: string; title: string; quantity: number; unitPrice: number }[];
+  lines: { variantId: string; pricingLocationId?: string; pricingLocationName?: string; title: string; quantity: number; unitPrice: number }[];
   subtotal: number; tax: number; shipping: number; total: number; taxSource?: "stripe" | "market"; freeShippingRemaining?: number | null;
   giftCardApplied: number; amountDue: number; giftCardBalance: number | null;
   discount?: number; discountCode?: string | null; discountLabel?: string | null; taxBreakdown?: { name: string; amount: number }[];
-  stock?: { variantId: string; title: string; requested: number; available: number | null; ok: boolean }[];
+  stock?: { variantId: string; pricingLocationId?: string; pricingLocationName?: string; title: string; requested: number; available: number | null; ok: boolean }[];
 };
 
 async function post<T>(path: string, body: unknown): Promise<T> {
@@ -30,8 +30,8 @@ async function post<T>(path: string, body: unknown): Promise<T> {
 }
 
 export function CartPage({ market, country, regions }: { market: string; country: string; regions: { code: string; name: string; taxRateBps: number }[] }) {
-  const { lines, setQty, count, replace } = useCart();
-  const [quote, setQuote] = useState<Quote | null>(null);
+  const { lines, setQty, count, replace, clearPricingLocation } = useCart();
+  const [quoteResult, setQuoteResult] = useState<{ key: string; quote: Quote } | null>(null);
   const [recheck, setRecheck] = useState(0); // bump to ask the server for fresh stock
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
@@ -61,7 +61,7 @@ export function CartPage({ market, country, regions }: { market: string; country
     if (token) {
       fetch(`/api/store/recover/${encodeURIComponent(token)}`)
         .then((r) => (r.ok ? r.json() : null))
-        .then((c: { marketCode: string; email: string; name: string; items: { variantId: string; title: string; quantity: number }[] } | null) => {
+        .then((c: { marketCode: string; email: string; name: string; items: CartLine[] } | null) => {
           if (c && c.marketCode.toLowerCase() === market.toLowerCase() && c.items.length) {
             replace(c.items);
             setF((cur) => ({ ...cur, email: cur.email || c.email, name: cur.name || c.name }));
@@ -79,14 +79,35 @@ export function CartPage({ market, country, regions }: { market: string; country
     try { localStorage.setItem(`checkout:${market}`, JSON.stringify({ f, region })); } catch {}
   }, [f, region, market, loaded]);
 
-  // Prices always come from the server; the client only sends variant ids + quantities.
+  const cartInput = useMemo(() => ({
+    marketCode: market.toUpperCase(),
+    items: lines.map(({ variantId, quantity, pricingLocation, inheritedLocation }) => ({
+      variantId, quantity, pricingLocationId: pricingLocation?.id, inheritedLocation,
+    })),
+  }), [market, lines]);
+  const quoteInput = useMemo(() => ({
+    ...cartInput, region: region || undefined, giftCardCode: giftCode || undefined, discountCode: discCode || undefined,
+  }), [cartInput, region, giftCode, discCode]);
+  const quoteKey = JSON.stringify(quoteInput);
+  const quote = quoteResult?.key === quoteKey ? quoteResult.quote : null;
+
   useEffect(() => {
-    if (!lines.length) return setQuote(null);
+    if (!quoteInput.items.length) return;
+    let active = true;
     setErr("");
-    post<Quote>("/quote", { marketCode: market.toUpperCase(), region: region || undefined, giftCardCode: giftCode || undefined, discountCode: discCode || undefined, items: lines.map((l) => ({ variantId: l.variantId, quantity: l.quantity })) })
-      .then(setQuote)
-      .catch((e) => { if (discCode && /discount|code/i.test(e.message)) { setDiscCode(""); setDiscErr(e.message); return; } setErr(e.message); if (giftCode) { setGiftCode(""); setGiftErr(e.message); } });
-  }, [lines, market, region, giftCode, discCode, recheck]);
+    post<Quote>("/quote", quoteInput).then((result) => {
+      if (active) setQuoteResult({ key: quoteKey, quote: result });
+    }).catch((error) => {
+      if (!active) return;
+      setQuoteResult(null);
+      if (discCode && /discount|code/i.test(error.message)) {
+        setDiscCode(""); setDiscErr(error.message); return;
+      }
+      setErr(error.message);
+      if (giftCode) { setGiftCode(""); setGiftErr(error.message); }
+    });
+    return () => { active = false; };
+  }, [quoteInput, quoteKey, giftCode, discCode, recheck]);
 
   // someone else may buy the last one while this cart is open: re-check every 30 s and when the tab is shown again
   useEffect(() => {
@@ -97,14 +118,19 @@ export function CartPage({ market, country, regions }: { market: string; country
   }, []);
   // Stock is re-read from the server every time the cart opens or changes; checkout stays off while any line can't be fulfilled.
   const issues = (quote?.stock ?? []).filter((x) => !x.ok);
-  const fixCart = () => { for (const x of issues) setQty(x.variantId, x.available ?? 0); };
+  const fixCart = () => {
+    for (const issue of issues) {
+      const line = lines.find((entry) => entry.variantId === issue.variantId && entry.pricingLocation?.id === issue.pricingLocationId);
+      if (line) setQty(cartLineKey(line), issue.available ?? 0);
+    }
+  };
 
   const applyDiscount = async () => {
     setDiscErr("");
     const code = discInput.trim();
     if (!code) return setDiscErr("Enter your discount code");
     try {
-      await post<Quote>("/quote", { marketCode: market.toUpperCase(), region: region || undefined, discountCode: code, items: lines.map((l) => ({ variantId: l.variantId, quantity: l.quantity })) });
+      await post<Quote>("/quote", { ...quoteInput, discountCode: code });
       setDiscCode(code); setDiscInput("");
     } catch (e) { setDiscErr((e as Error).message); }
   };
@@ -114,7 +140,7 @@ export function CartPage({ market, country, regions }: { market: string; country
     const code = giftInput.trim();
     if (!code) return setGiftErr("Enter your gift card code");
     try {
-      await post<Quote>("/quote", { marketCode: market.toUpperCase(), region: region || undefined, giftCardCode: code, items: lines.map((l) => ({ variantId: l.variantId, quantity: l.quantity })) });
+      await post<Quote>("/quote", { ...quoteInput, giftCardCode: code });
       setGiftCode(code); setGiftInput("");
     } catch (e) { setGiftErr((e as Error).message); }
   };
@@ -129,14 +155,14 @@ export function CartPage({ market, country, regions }: { market: string; country
 
   // Embedded card form: validate, create the order + PaymentIntent, hand the secret to Stripe's fields.
   const prepareEmbedded = async () => {
+    if (!quote) return null;
     if (!val.submit()) { document.getElementById("cp-delivery")?.scrollIntoView({ behavior: "smooth", block: "start" }); return null; }
     track("begin_checkout", { data: { currency: quote?.currency, value: (quote?.total ?? 0) / 100 } });
     setErr("");
     try {
       return await post<{ clientSecret: string; returnUrl: string }>("/checkout", {
-        marketCode: market.toUpperCase(), embedded: true,
+        ...cartInput, embedded: true, expectedAmountDue: quote.amountDue,
         giftCardCode: giftCode || undefined, discountCode: discCode || undefined, consent: getConsent() === "all",
-        items: lines.map((l) => ({ variantId: l.variantId, quantity: l.quantity })),
         name: f.name, email: f.email, phone: f.phone || undefined, marketing,
         address: { country, region: region || undefined },
       });
@@ -144,17 +170,17 @@ export function CartPage({ market, country, regions }: { market: string; country
   };
 
   const checkout = async () => {
-    if (!val.submit()) return;
+    if (!quote || !val.submit()) return;
     track("begin_checkout", { data: { currency: quote?.currency, value: (quote?.total ?? 0) / 100 } });
     setBusy(true);
     setErr("");
     try {
       const { url } = await post<{ url: string }>("/checkout", {
-        marketCode: market.toUpperCase(),
+        ...cartInput,
+        expectedAmountDue: quote.amountDue,
         giftCardCode: giftCode || undefined,
         discountCode: discCode || undefined,
         consent: getConsent() === "all",
-        items: lines.map((l) => ({ variantId: l.variantId, quantity: l.quantity })),
         name: f.name, email: f.email, phone: f.phone || undefined, marketing,
         address: { country, region: region || undefined },
       });
@@ -184,23 +210,34 @@ export function CartPage({ market, country, regions }: { market: string; country
         <div className="cp-main">
           <div className="card cp-items">
             {lines.map((l) => {
-              const q = quote?.lines.find((x) => x.variantId === l.variantId);
-              const st = quote?.stock?.find((x) => x.variantId === l.variantId);
+              const lineKey = cartLineKey(l);
+              const matches = (entry: { variantId: string; pricingLocationId?: string }) =>
+                entry.variantId === l.variantId && entry.pricingLocationId === l.pricingLocation?.id;
+              const q = quote?.lines.find(matches);
+              const st = quote?.stock?.find(matches);
               const cap = st?.available ?? null; // units that exist (null = unlimited or not known yet)
-              const stepTo = (n: number) => setQty(l.variantId, cap != null && cap > 0 ? Math.min(n, cap) : n); // never above what exists
+              const stepTo = (n: number) => {
+                if (!quote || cap === 0) return;
+                setQty(lineKey, Math.min(n, cap ?? 99));
+              };
+              const locationName = q?.pricingLocationName ?? (!q && !l.inheritedLocation ? l.pricingLocation?.name : undefined);
               return (
-                <div key={l.variantId} className="cp-line">
+                <div key={lineKey} className="cp-line">
                   <div className="cp-img">{(quote?.images?.[l.variantId] ?? l.image) ? <img src={quote?.images?.[l.variantId] ?? l.image} alt="" /> : <span aria-hidden>🛍️</span>}</div>
                   <div className="cp-info">
                     <b>{l.title}</b>
                     {q && quote && <span className="cp-unit">{money(q.unitPrice, quote.currency)} each</span>}
-                    {st && !st.ok && <div className="cp-warn" role="alert">{st.available ? `Only ${st.available} available` : "Sold out. Remove it to continue."}</div>}
-                    <button type="button" className="cp-remove" onClick={() => setQty(l.variantId, 0)}>Remove</button>
+                    {locationName && <span className="cp-pricing-location">{locationName}</span>}
+                    {l.pricingLocation && /pricing location is no longer available/i.test(err) && (
+                      <button type="button" className="cp-remove" onClick={() => clearPricingLocation(lineKey)}>Use market price</button>
+                    )}
+                    {st && !st.ok && <div className="cp-warn" role="alert">{st.available ? `Only ${st.available} available${st.pricingLocationName ? ` at ${st.pricingLocationName}` : ""}` : `Sold out${st.pricingLocationName ? ` at ${st.pricingLocationName}` : ""}. Remove it to continue.`}</div>}
+                    <button type="button" className="cp-remove" onClick={() => setQty(lineKey, 0)}>Remove</button>
                   </div>
                   <div className="cp-stepper" role="group" aria-label={`Quantity of ${l.title}`}>
-                    <button type="button" aria-label="Decrease" onClick={() => setQty(l.variantId, l.quantity - 1)}>−</button>
-                    <input type="number" min={1} max={cap != null && cap > 0 ? cap : 99} value={l.quantity} onChange={(e) => stepTo(+e.target.value)} aria-label="Quantity" />
-                    <button type="button" aria-label="Increase" disabled={cap != null && l.quantity >= cap} onClick={() => stepTo(l.quantity + 1)}>+</button>
+                    <button type="button" aria-label="Decrease" onClick={() => setQty(lineKey, l.quantity - 1)}>−</button>
+                    <input type="number" min={1} max={cap ?? 99} disabled={!quote || cap === 0} value={l.quantity} onChange={(e) => stepTo(+e.target.value)} aria-label="Quantity" />
+                    <button type="button" aria-label="Increase" disabled={!quote || l.quantity >= (cap ?? 99)} onClick={() => stepTo(l.quantity + 1)}>+</button>
                   </div>
                   <div className="cp-total">{q && quote ? money(q.unitPrice * l.quantity, quote.currency) : "…"}</div>
                 </div>

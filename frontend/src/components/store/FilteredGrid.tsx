@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useMemo, useRef, useState, type CSSProperties } from "react";
 import type { ProductListingSettings } from "@/lib/productListingSettings";
-import { listingTitle, type ProductListing } from "@/lib/productListings";
+import { listingPrice, listingTitle, type ProductListing } from "@/lib/productListings";
 import { collectionVariantOptions } from "@/lib/collectionOptions";
 import { money } from "@/lib/api";
 import { productFilterNames, type ProductFilterId, type ProductFilterSetting } from "@/lib/productFilters";
@@ -139,7 +139,7 @@ export function FilteredGrid({ market, listings, filterSettings, listingSettings
       const dimensions = collectionVariantOptions(variant?.options ?? {});
       dimensions.sizes.forEach((size) => sizes.add(size));
       dimensions.colors.forEach((color) => colors.add(color));
-      const price = variant?.price ?? null;
+      const price = listingPrice(variant);
       if (price !== null) {
         min = Math.min(min, price);
         max = Math.max(max, price);

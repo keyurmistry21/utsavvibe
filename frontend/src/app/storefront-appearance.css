@@ -1,0 +1,59 @@
+/* Apply only configured styles so each page keeps its original type scale by default. */
+.sf.theme[data-appearance] h1 {
+  --appearance-heading-color: var(--store-h1-color, var(--store-heading-color));
+  --appearance-heading-font: var(--store-h1-font, var(--store-heading-font));
+  --appearance-heading-size: var(--store-h1-size);
+}
+.sf.theme[data-appearance] h2 {
+  --appearance-heading-color: var(--store-h2-color, var(--store-heading-color));
+  --appearance-heading-font: var(--store-h2-font, var(--store-heading-font));
+  --appearance-heading-size: var(--store-h2-size);
+}
+.sf.theme[data-appearance] h3 {
+  --appearance-heading-color: var(--store-h3-color, var(--store-heading-color));
+  --appearance-heading-font: var(--store-h3-font, var(--store-heading-font));
+  --appearance-heading-size: var(--store-h3-size);
+}
+.sf.theme[data-appearance] h4 {
+  --appearance-heading-color: var(--store-h4-color, var(--store-heading-color));
+  --appearance-heading-font: var(--store-h4-font, var(--store-heading-font));
+  --appearance-heading-size: var(--store-h4-size);
+}
+.sf.theme[data-appearance] h5 {
+  --appearance-heading-color: var(--store-h5-color, var(--store-heading-color));
+  --appearance-heading-font: var(--store-h5-font, var(--store-heading-font));
+  --appearance-heading-size: var(--store-h5-size);
+}
+.sf.theme[data-appearance] h6 {
+  --appearance-heading-color: var(--store-h6-color, var(--store-heading-color));
+  --appearance-heading-font: var(--store-h6-font, var(--store-heading-font));
+  --appearance-heading-size: var(--store-h6-size);
+}
+.sf.theme[data-appearance~="body-color"] :is(h1, h2, h3, h4, h5, h6):where(:not(.sf-foot *, .site-popup *, .cf-heading *)) { color: #202020; }
+
+.sf.theme[data-appearance~="heading-color"] :is(h1, h2, h3, h4, h5, h6),
+.sf.theme[data-appearance~="h1-color"] h1,
+.sf.theme[data-appearance~="h2-color"] h2,
+.sf.theme[data-appearance~="h3-color"] h3,
+.sf.theme[data-appearance~="h4-color"] h4,
+.sf.theme[data-appearance~="h5-color"] h5,
+.sf.theme[data-appearance~="h6-color"] h6 { color: var(--appearance-heading-color); }
+.sf.theme[data-appearance~="heading-font"] :is(h1, h2, h3, h4, h5, h6),
+.sf.theme[data-appearance~="h1-font"] h1,
+.sf.theme[data-appearance~="h2-font"] h2,
+.sf.theme[data-appearance~="h3-font"] h3,
+.sf.theme[data-appearance~="h4-font"] h4,
+.sf.theme[data-appearance~="h5-font"] h5,
+.sf.theme[data-appearance~="h6-font"] h6 { font-family: var(--appearance-heading-font); }
+.sf.theme[data-appearance~="h1-size"] h1,
+.sf.theme[data-appearance~="h2-size"] h2,
+.sf.theme[data-appearance~="h3-size"] h3,
+.sf.theme[data-appearance~="h4-size"] h4,
+.sf.theme[data-appearance~="h5-size"] h5,
+.sf.theme[data-appearance~="h6-size"] h6 { font-size: var(--appearance-heading-size); }
+
+.sf.theme[data-appearance~="body-font"] :is(button, input, select, textarea) { font-family: var(--font-body); }
+.sf.theme[data-appearance~="body-size"] :is(.sf-main, .sf-foot, .site-popup) :is(p, address, .desc li, .desc td, .desc blockquote, .faq-answer li) {
+  font-size: var(--store-copy-size);
+}
+.sf.theme[data-appearance~="link"] :is(.desc a, .crumbs a, .sf-main a.lnk, .sf-main a.linklike) { color: var(--store-link); }

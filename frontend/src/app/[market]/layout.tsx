@@ -2,9 +2,11 @@ import Link from "next/link";
 import { Mukta } from "next/font/google";
 import localFont from "next/font/local";
 import "../theme.css";
+import "../storefront-appearance.css";
+import { storefrontAppearanceProps } from "@/lib/storefrontAppearance";
 import { brand, defaultStorefrontLogos } from "@/lib/brand";
 import { notFound } from "next/navigation";
-import { getMarkets, getPolicyLinks, getSite, menuHref } from "@/lib/store";
+import { getMarkets, getPolicyLinks, getSite, getStorefrontAppearance, menuHref } from "@/lib/store";
 import { CartProvider } from "@/components/store/cart";
 import { FooterAbout } from "@/components/store/FooterAbout";
 import { FooterContact } from "@/components/store/FooterContact";
@@ -21,17 +23,17 @@ const display = localFont({ src: "../../../public/theme/fonts/Qasira.ttf", weigh
 export default async function MarketLayout({ children, params }: { children: React.ReactNode; params: Promise<{ market: string }> }) {
   const { market } = await params;
   const code = market.toLowerCase();
-  const [markets, site, policies] = await Promise.all([getMarkets(), getSite(), getPolicyLinks()]);
+  const [markets, site, policies, appearance] = await Promise.all([getMarkets(), getSite(), getPolicyLinks(), getStorefrontAppearance()]);
   const current = markets.find((m) => m.code.toLowerCase() === code);
   if (!current) notFound();
 
   return (
-    <CartProvider market={code}>
+    <CartProvider key={code} market={code}>
       <WishlistProvider>
       <SoldBadgeProvider badge={site.soldBadge}>
       <Tracker />
       <ConsentBanner />
-      <div className={`store sf theme ${body.variable} ${display.variable}`}>
+      <div className={`store sf theme ${body.variable} ${display.variable}`} {...storefrontAppearanceProps(appearance)}>
         <div className="announce">{site.announcement || <>Free shipping on orders over {current.shippingRates[0]?.freeOverAmount != null ? new Intl.NumberFormat("en", { style: "currency", currency: current.currency, maximumFractionDigits: 0 }).format(current.shippingRates[0].freeOverAmount / 100) : "—"} · Shipping to {current.name}</>}</div>
         <Header
           code={code}
@@ -60,8 +62,8 @@ export default async function MarketLayout({ children, params }: { children: Rea
             <div>Copyright © {new Date().getFullYear()} {site.storeName}. All rights reserved. · <CookieSettingsLink /> · Secure payments by Stripe · {current.taxInclusive ? "Prices include tax" : "Tax added at checkout"}</div>
           </div>
         </footer>
+        {site.popup?.enabled && site.popup.text && <SitePopup title={site.popup.title} text={site.popup.text} />}
       </div>
-      {site.popup?.enabled && site.popup.text && <SitePopup title={site.popup.title} text={site.popup.text} />}
       </SoldBadgeProvider>
       </WishlistProvider>
     </CartProvider>
