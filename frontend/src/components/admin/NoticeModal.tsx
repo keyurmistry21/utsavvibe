@@ -2,69 +2,110 @@
 
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
-import { toast } from "@/lib/toast";
+import { useApi } from "./hooks";
 import { Modal } from "./Modal";
 
-export type NoticeType = "reminder" | "pickup" | "delivered" | "invoice";
-export const NOTICES: { type: NoticeType; label: string; short: string; what: string }[] = [
-  { type: "reminder", label: "Order reminder", short: "Reminded", what: "reminds customers about an order that is waiting or pending" },
-  { type: "pickup", label: "Pickup ready", short: "Pickup mail", what: "tells customers their order is ready to collect" },
-  { type: "delivered", label: "Delivered", short: "Delivered mail", what: "tells customers their order has been delivered" },
-  { type: "invoice", label: "Invoice (PDF)", short: "Invoiced", what: "sends the invoice as a PDF attachment" },
-];
-type Pick = { id: string; number: number; email: string | null; sent?: Partial<Record<NoticeType, string>> };
+export type NoticeOrder = { id: string; number: number; email: string | null; sent?: Record<string, string> };
+type NoticeType = { id: string; name: string };
 type Result = { id: string; number: number | null; status: string; error?: string };
-const STATUS: Record<string, string> = { sent: "Sent", failed: "Failed", skipped: "Not sent (email is not set up)", no_email: "No email address", already_sent: "Already sent before", not_allowed: "Not allowed" };
+type Preview = { subject: string; html: string; to: string | null; attachment: string | null; missingLink?: boolean };
+const STATUS: Record<string, string> = {
+  sent: "Sent", failed: "Failed", skipped: "Skipped", no_email: "No email address",
+  already_sent: "Already sent or in progress", not_allowed: "Order unavailable", no_link: "No payment link",
+  pickup_unavailable: "Pickup requires an open order with physical items",
+};
 
-// Preview and send one kind of customer email to the chosen orders. The preview is the real email for the first order.
-export function NoticeModal({ type, orders, onClose, onDone }: { type: NoticeType; orders: Pick[]; onClose: () => void; onDone: () => void }) {
-  const meta = NOTICES.find((n) => n.type === type)!;
-  const first = orders.find((o) => o.email) ?? orders[0];
-  const [prev, setPrev] = useState<{ subject: string; html: string; to: string | null; attachment: string | null } | null>(null);
-  const [err, setErr] = useState("");
-  const [force, setForce] = useState(false);
+export function EmailFrame({ html, title }: { html: string; title: string }) {
+  return <iframe className="nt-frame" title={title} sandbox=""
+    srcDoc={`<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:">${html}`} />;
+}
+
+export function NoticeModal({ orders, onClose, onDone, initialType = "" }: {
+  orders: NoticeOrder[]; onClose: () => void; onDone: () => void; initialType?: string;
+}) {
+  const { data: types, error: typeError } = useApi<NoticeType[]>("/orders/notification-types");
+  const [type, setType] = useState(initialType);
+  const [preview, setPreview] = useState<{ type: string; value: Preview } | null>(null);
+  const [previewError, setPreviewError] = useState("");
+  const [sendError, setSendError] = useState("");
   const [busy, setBusy] = useState(false);
   const [results, setResults] = useState<Result[] | null>(null);
-  useEffect(() => { api<{ subject: string; html: string; to: string | null; attachment: string | null }>(`/orders/${first.id}/notice-preview?type=${type}`).then(setPrev).catch((e) => setErr(e.message)); }, [first.id, type]);
+  const first = orders.find((order) => order.email) ?? orders[0];
+  const prev = preview?.type === type ? preview.value : null;
 
-  const noEmail = orders.filter((o) => !o.email).length;
-  const already = orders.filter((o) => o.sent?.[type]).length;
-  const willSend = orders.filter((o) => o.email && (force || !o.sent?.[type])).length;
+  useEffect(() => {
+    if (!type) return;
+    let active = true;
+    api<Preview>(`/orders/${first.id}/notice-preview?${new URLSearchParams({ type })}`)
+      .then((value) => { if (active) setPreview({ type, value }); })
+      .catch((e) => { if (active) setPreviewError(e.message); });
+    return () => { active = false; };
+  }, [first.id, type]);
+
+  const recipients = orders.filter((order) => order.email);
+  const already = recipients.filter((order) => order.sent?.[type]).length;
+  const recipientCount = recipients.length;
+  const sendLabel = recipientCount > 0 && already === recipientCount ? "Send again" : "Send";
   const send = async () => {
-    setBusy(true); setErr("");
+    setBusy(true);
+    setSendError("");
     try {
-      const r = await api<{ results: Result[] }>("/orders/notify", { method: "POST", json: { ids: orders.map((o) => o.id), type, force }, toast: false });
-      setResults(r.results);
-      const sent = r.results.filter((x) => x.status === "sent").length;
-      if (sent) toast.success(`${meta.label} sent to ${sent} order${sent === 1 ? "" : "s"}`); else toast.info("Nothing was sent");
+      const out = await api<{ results: Result[] }>("/orders/notify", {
+        method: "POST", json: { ids: orders.map((order) => order.id), type }, toast: false,
+      });
+      setResults(out.results);
       onDone();
-    } catch (e) { setErr((e as Error).message); }
-    setBusy(false);
+    } catch (e) {
+      setSendError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
   };
-  const count = (s: string) => results?.filter((r) => r.status === s).length ?? 0;
 
   return (
-    <Modal title={`${meta.label} email`} onClose={onClose} wide dismissOnScrim={false}
-      footer={results ? <><span /><button className="primary" onClick={onClose}>Done</button></> : <><button onClick={onClose}>Cancel</button><button className="primary" disabled={busy || !willSend} onClick={send}>{busy ? "Sending…" : willSend ? `Send to ${willSend} customer${willSend === 1 ? "" : "s"}` : "Nothing to send"}</button></>}>
-      {err && <div className="error">{err}</div>}
-      {!results ? (
-        <>
-          <p style={{ marginTop: 0 }}>This email {meta.what}. Each customer gets their own order, and the store address shown is the one the order belongs to.</p>
-          <div className="nt-facts">
-            <span><b>{orders.length}</b> order{orders.length === 1 ? "" : "s"} selected</span>
-            {noEmail > 0 && <span className="warn">{noEmail} without an email address will be skipped</span>}
-            {already > 0 && <span className="warn">{already} already received this email</span>}
-          </div>
-          {already > 0 && <label className="check"><input type="checkbox" checked={force} onChange={(e) => setForce(e.target.checked)} />Send again to the {already} that already got it</label>}
-          {prev && <div className="nt-subject"><div><small>To</small>{orders.length === 1 ? prev.to ?? "no email address" : `${willSend} customers (preview for order #${first.number})`}</div><div><small>Subject</small>{prev.subject}</div>{prev.attachment && <div><small>Attachment</small>{prev.attachment}</div>}</div>}
-          {prev ? <iframe className="nt-frame" title="Email preview" sandbox="" srcDoc={prev.html} /> : !err && <p className="muted">Loading the preview…</p>}
-        </>
-      ) : (
-        <div className="nt-results">
-          <p style={{ marginTop: 0 }}><b>{count("sent")}</b> sent{count("already_sent") ? `, ${count("already_sent")} already had it` : ""}{count("no_email") ? `, ${count("no_email")} without an email` : ""}{count("failed") + count("skipped") ? `, ${count("failed") + count("skipped")} not sent` : ""}.</p>
-          <ul>{results.map((r) => <li key={r.id} className={r.status}><b>#{r.number ?? "?"}</b><span>{STATUS[r.status] ?? r.status}{r.error ? `: ${r.error}` : ""}</span></li>)}</ul>
+    <Modal title={orders.length === 1 ? `Email order #${first.number}` : "Email selected orders"}
+      onClose={onClose} wide dismissOnScrim={false} closeDisabled={busy}
+      footer={results ? <><span /><button className="primary" onClick={onClose}>Done</button></> : <>
+        <button onClick={onClose} disabled={busy}>Cancel</button>
+        <button className="primary" disabled={busy || !types || !prev || !recipientCount || (orders.length === 1 && prev.missingLink)} onClick={send}>
+          {busy ? "Sending…" : recipientCount > 0 ? `${sendLabel} to ${recipientCount} order${recipientCount === 1 ? "" : "s"}` : "Send email"}
+        </button>
+      </>}>
+      {(typeError || previewError || sendError) && <div className="error" role="alert">{typeError || previewError || sendError}</div>}
+      {results ? <div className="nt-results">
+        <p><b>{results.filter((result) => result.status === "sent").length}</b> of {results.length} sent.</p>
+        <ul>{results.map((result) => (
+          <li key={result.id} className={result.status}><b>#{result.number ?? orders.find((order) => order.id === result.id)?.number}</b>
+            <span>{STATUS[result.status] ?? result.status}{result.error && ` · ${result.error}`}</span></li>
+        ))}</ul>
+      </div> : <>
+        <label className="field">Email type
+          <select value={type} disabled={busy || !types} onChange={(e) => {
+            setType(e.target.value);
+            setPreview(null);
+            setPreviewError("");
+            setSendError("");
+          }}>
+            <option value="" disabled>{types ? "Choose an email type" : "Loading templates…"}</option>
+            {types?.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+          </select>
+        </label>
+        <div className="nt-facts">
+          <span><b>{orders.length}</b> order{orders.length === 1 ? "" : "s"} selected</span>
+          {recipients.length < orders.length && <span className="warn">{orders.length - recipients.length} without an email address</span>}
+          {already > 0 && <span className="warn">{already} already received this email</span>}
         </div>
-      )}
+        {type === "pickup_ready" && <p className="muted">Sending this email also marks eligible orders as ready for pickup.</p>}
+        {prev ? <>
+          <div className="nt-subject">
+            <div><small>{orders.length === 1 ? "To" : `Preview for order #${first.number}`}</small>{prev.to ?? "No email address"}</div>
+            <div><small>Subject</small>{prev.subject}</div>
+            {prev.attachment && <div><small>Attachment</small>{prev.attachment}</div>}
+          </div>
+          {prev.missingLink && <p className="warn">Order #{first.number} has no payment link.</p>}
+          <EmailFrame title="Email preview" html={prev.html} />
+        </> : type && !previewError && !typeError && <p className="muted">Loading preview…</p>}
+      </>}
     </Modal>
   );
 }

@@ -27,8 +27,9 @@ export function useApi<T>(path: string) {
 export const TagList = ({ tags }: { tags: string[] }) => <>{tags.map((t) => <span key={t} className="chip">{t}</span>)}</>;
 
 const tone: Record<string, string> = {
-  active: "good", paid: "good", fulfilled: "good",
-  draft: "", open: "warn", pending: "warn",
+  active: "good", paid: "good", fulfilled: "good", ready_for_pickup: "good",
+  draft: "", open: "warn", pending: "warn", unfulfilled: "warn", on_hold: "warn", due: "warn",
+  unpaid: "warn", partially_paid: "warn", partially_fulfilled: "warn", partially_refunded: "warn", expired: "bad", request_declined: "bad",
   cancelled: "bad", failed: "bad", refunded: "bad", archived: "", sent: "good", skipped: "warn",
 };
-export const Badge = ({ value }: { value: string }) => <span className={`badge ${tone[value] ?? ""}`}>{value}</span>;
+export const Badge = ({ value }: { value: string }) => <span className={`badge ${tone[value] ?? ""}`}>{value.replace(/_/g, " ")}</span>;

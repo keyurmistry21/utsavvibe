@@ -28,7 +28,7 @@ function parse(children: ReactNode): Opt[] {
 const SEARCH_FROM = 8; // lists longer than this get a search box (provinces, countries)
 
 // Custom dropdown: a field-style trigger plus a floating, keyboard-friendly list. Same props as <select> that this app uses.
-export function Select({ value, onChange, children, disabled, className = "", style, id, title, ...aria }: {
+export function Select({ value, onChange, children, disabled, className = "", style, id, title, fallbackLabel, ...aria }: {
   value?: string | number;
   onChange?: (e: ChangeEvt) => void;
   children: ReactNode;
@@ -37,6 +37,7 @@ export function Select({ value, onChange, children, disabled, className = "", st
   style?: CSSProperties;
   id?: string;
   title?: string;
+  fallbackLabel?: string;
   "aria-label"?: string;
   "aria-invalid"?: boolean;
   "aria-describedby"?: string;
@@ -138,7 +139,7 @@ export function Select({ value, onChange, children, disabled, className = "", st
     }
   };
 
-  const label = sel?.label ?? "";
+  const label = sel?.label ?? fallbackLabel ?? "";
   const placeholder = !sel || sel.value === "";
 
   return (
