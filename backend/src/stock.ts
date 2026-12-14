@@ -65,6 +65,16 @@ export async function marketOfLocation(db: Tx, loc: Loc): Promise<string | null>
   return markets.find((m) => { try { return (JSON.parse(m.countries) as string[]).includes(loc.country.toUpperCase()); } catch { return false; } })?.id ?? markets[0]?.id ?? null;
 }
 
+export async function activeLocationsForMarket(db: Tx, marketId: string, allowedIds?: string[] | null) {
+  const locations = await db.location.findMany({
+    where: { active: true, OR: [{ marketId }, { marketId: null }], ...(allowedIds && { id: { in: allowedIds } }) },
+    orderBy: [{ isDefault: "desc" }, { name: "asc" }],
+    select: { id: true, name: true, marketId: true, country: true },
+  });
+  const markets = await Promise.all(locations.map((location) => marketOfLocation(db, location)));
+  return locations.filter((_, index) => markets[index] === marketId).map(({ id, name }) => ({ id, name }));
+}
+
 async function locationsOfMarket(db: Tx, marketId: string) {
   const locs = await db.location.findMany({ where: { active: true }, select: { id: true, marketId: true, country: true } });
   const out: string[] = [];

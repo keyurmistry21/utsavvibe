@@ -14,11 +14,17 @@ export function ProductPage({ id }: { id?: string }) {
   const [err, setErr] = useState("");
   useEffect(() => {
     if (!id) return;
-    api<Product>(`/products/${id}`).then((p) => setForm(fromProduct(p))).catch((e) => setErr(e.message));
+    const controller = new AbortController();
+    setForm(null);
+    setErr("");
+    api<Product>(`/products/${id}`, { cache: "no-store", signal: controller.signal })
+      .then((p) => { if (!controller.signal.aborted) setForm(fromProduct(p)); })
+      .catch((e) => { if (!controller.signal.aborted) setErr(e.message); });
+    return () => controller.abort();
   }, [id]);
 
   const back = () => router.push("/admin/products");
-  if (err) return <div className="error">{err.includes("not found") ? "That product doesn't exist (it may have been deleted)." : err} <button className="link" onClick={back}>Back to products</button></div>;
+  if (err) return <div className="error">{err === "not found" ? "That product is unavailable." : err} <button className="link" onClick={back}>Back to products</button></div>;
   if (!form || !markets) return <p className="muted">Loading…</p>;
   return <ProductEditor key={form.id ?? "new"} markets={markets} initial={form} onDone={back} />;
 }

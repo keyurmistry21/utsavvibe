@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { z } from "zod";
 import { prisma, nextOrderNumber } from "../db.js";
-import { actor, requirePerm, assertMarketAllowed, assertLocationAllowed, scopeCodes, workingMarket } from "../auth.js";
+import { actor, requirePerm, assertMarketAllowed, assertLocationAllowed, scopeCodes, scopeLocations, ownOrdersId, workingMarket } from "../auth.js";
 import { priceTotals, taxRateFor, taxBreakdownFor } from "../money.js";
 import { canSell, takeStock, allocateSale, marketOfLocation, onHandAtLocation } from "../stock.js";
 import { findLocationCode, locationCodesMap } from "../locationCodes.js";
@@ -11,6 +11,7 @@ import { alertLowStock } from "../lowStock.js";
 import { createCheckoutSession } from "../checkout.js";
 import { stripe } from "../stripe.js";
 import { auditOrder } from "../audit.js";
+import { catalogAccess, assertCatalogMarket } from "../catalogAccess.js";
 
 // In-store sales: a signed-in salesperson scans a product QR, confirms the customer, and shows a one-off payment QR.
 // The product QR itself only opens a public product page; nothing here is reachable without a staff session.
@@ -27,6 +28,10 @@ posRouter.get("/lookup", async (req, res) => {
   const m = raw.match(/\/p\/([^/?#]+)/);
   const code = (m ? decodeURIComponent(m[1]) : raw).slice(0, 64);
   if (!code) throw bad("Scan a product code");
+  const { marketIds } = await catalogAccess(req);
+  const requestedMarket = String(req.query.market ?? "").toUpperCase();
+  const allowed = scopeCodes(req);
+  if (requestedMarket && allowed && !allowed.includes(requestedMarket)) throw bad("You cannot work in that market", 403);
   const located = await findLocationCode(code);
   if (located) {
     assertLocationAllowed(req, located.locationId);
@@ -34,6 +39,7 @@ posRouter.get("/lookup", async (req, res) => {
     await assertMarketAllowed(req, located.marketId);
   }
   const own = located ? null : await prisma.inventoryLevel.findFirst({ where: { OR: [{ sku: code }, { barcode: code }] }, include: { market: true } });
+  if (own) assertCatalogMarket(marketIds, own.marketId);
   const variantId = located?.variantId ?? own?.variantId;
   const v = await prisma.variant.findFirst({
     where: variantId ? { id: variantId } : { OR: [{ sku: code }, { barcode: code }] },
@@ -43,10 +49,9 @@ posRouter.get("/lookup", async (req, res) => {
   if (!v.qrActive) throw bad("This product's QR code has been switched off. Ask an admin.", 410);
   if (v.product.status !== "active") throw bad("This product is not on sale", 409);
 
-  const allowed = scopeCodes(req);
-  const wanted = own?.market.code ?? (String(req.query.market ?? "").toUpperCase() || workingMarket(actor(req)) || "");
+  const wanted = own?.market.code ?? (requestedMarket || workingMarket(actor(req)) || "");
   const pm = await prisma.productMarket.findMany({ where: { productId: v.productId }, include: { market: true } });
-  const sellable = pm.map((x) => x.market).filter((x) => x.active && (!allowed || allowed.includes(x.code)));
+  const sellable = pm.map((x) => x.market).filter((x) => x.active && (!marketIds || marketIds.includes(x.id)));
   const market = located ? sellable.find((x) => x.id === located.marketId) : sellable.find((x) => x.code === wanted) ?? sellable[0];
   if (!market) throw bad("This product isn't sold in a market you can work in", 403);
   const price = await prisma.variantPrice.findUnique({ where: { variantId_marketId: { variantId: v.id, marketId: market.id } } });
@@ -97,11 +102,12 @@ posRouter.post("/sale", async (req, res) => {
   if (d.clientRef) {
     // already synced (the till retried after a dropped connection): answer with the order that exists
     const done = await prisma.order.findUnique({ where: { clientRef: d.clientRef } });
+    if (done) await mine(req, done.id);
     if (done) return void res.status(200).json({ orderId: done.id, number: done.number, paid: done.paymentStatus === "paid", total: done.total, currency: done.currency, duplicate: true });
   }
   const market = await prisma.market.findFirst({ where: { id: d.marketId, active: true }, include: { regions: true } });
   if (!market) throw bad("unknown market");
-  await assertMarketAllowed(req, market.id);
+  assertCatalogMarket((await catalogAccess(req)).marketIds, market.id);
 
   if (d.locationId) assertLocationAllowed(req, d.locationId);
   const location = d.locationId
@@ -109,7 +115,7 @@ posRouter.post("/sale", async (req, res) => {
     : (await activePricingLocations(req)).find((candidate) => candidate.marketId === market.id);
   if (d.locationId && !location) throw bad("The selected location is no longer active", 409);
   const hasLocationPrice = location && await marketOfLocation(prisma, location) === market.id;
-  if (location && !hasLocationPrice && d.items.some((item) => item.expectedUnitPrice !== undefined))
+  if (location && !hasLocationPrice)
     throw bad("Choose a location in this sale’s market", 409);
 
   // merge repeated scans of the same variant, then price every line from the database
@@ -125,8 +131,8 @@ posRouter.post("/sale", async (req, res) => {
   const pricesByVariant = await locationPriceMap(market.id, hasLocationPrice ? [location.id] : [], [...want.keys()]);
   const lines: { variantId: string; title: string; quantity: number; unitPrice: number; taxable: boolean; physical: boolean; weightG: number; track: boolean; pricingLocationId?: string; pricingLocationName?: string }[] = [];
   for (const [variantId, quantity] of want) {
-    const v = await prisma.variant.findUnique({ where: { id: variantId }, include: { product: true, prices: { where: { marketId: market.id } }, levels: { where: { marketId: market.id } } } });
-    if (!v || !v.qrActive || v.product.status !== "active") throw bad("An item in the basket is not on sale any more", 409);
+    const v = await prisma.variant.findUnique({ where: { id: variantId }, include: { product: { include: { markets: { where: { marketId: market.id }, select: { marketId: true } } } }, prices: { where: { marketId: market.id } }, levels: { where: { marketId: market.id } } } });
+    if (!v || !v.qrActive || v.product.status !== "active" || !v.product.markets.length) throw bad("An item in the basket is not on sale any more", 409);
     const basePrice = v.prices[0]?.amount;
     const unitPrice = basePrice == null ? undefined : (location && pricesByVariant.get(variantId)?.[location.id]) ?? basePrice;
     const title = v.title === "Default" ? v.product.title : `${v.product.title} — ${v.title}`;
@@ -248,8 +254,11 @@ posRouter.post("/sale", async (req, res) => {
 async function mine(req: Parameters<typeof actor>[0], id: string) {
   const o = await prisma.order.findFirst({ where: { id, channel: "in_store" }, include });
   if (!o) throw bad("not found", 404);
-  const scope = scopeCodes(req);
-  if (scope && !scope.includes(o.market.code)) throw bad("not found", 404);
+  const { marketIds } = await catalogAccess(req);
+  const locations = scopeLocations(req);
+  const seller = ownOrdersId(req);
+  if ((marketIds && !marketIds.includes(o.marketId)) || (locations && (!o.locationId || !locations.includes(o.locationId)))
+    || (seller && o.salespersonId !== seller && o.createdById !== seller)) throw bad("not found", 404);
   return o;
 }
 
@@ -271,9 +280,12 @@ posRouter.post("/sale/:id/cancel", async (req, res) => {
 
 // Everything a till needs to sell cash while offline: every sellable variant with its code, price and stock in the staff member's market.
 posRouter.get("/catalog", async (req, res) => {
-  const allowed = scopeCodes(req);
-  const code = String(req.query.market ?? "").toUpperCase() || workingMarket(actor(req)) || "";
-  const market = await prisma.market.findFirst({ where: { active: true, ...(code ? { code } : {}), ...(allowed ? { code: code && allowed.includes(code) ? code : { in: allowed } } : {}) }, orderBy: { code: "asc" } });
+  const { marketIds } = await catalogAccess(req);
+  const code = String(req.query.market ?? "").toUpperCase();
+  const preferred = workingMarket(actor(req));
+  const where = { active: true, ...(marketIds && { id: { in: marketIds } }) };
+  let market = await prisma.market.findFirst({ where: { ...where, ...((code || preferred) && { code: code || preferred! }) }, orderBy: { code: "asc" } });
+  if (!market && !code && preferred) market = await prisma.market.findFirst({ where, orderBy: { code: "asc" } });
   if (!market) throw bad("Choose a market first", 403);
   const variants = await prisma.variant.findMany({
     where: { qrActive: true, product: { status: "active", markets: { some: { marketId: market.id } } }, prices: { some: { marketId: market.id } } },

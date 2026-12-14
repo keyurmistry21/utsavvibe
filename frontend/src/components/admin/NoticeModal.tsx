@@ -13,6 +13,7 @@ const STATUS: Record<string, string> = {
   sent: "Sent", failed: "Failed", skipped: "Skipped", no_email: "No email address",
   already_sent: "Already sent or in progress", not_allowed: "Order unavailable", no_link: "No payment link",
   pickup_unavailable: "Pickup requires an open order with physical items",
+  pickup_link_unavailable: "Booking link unavailable",
 };
 
 export function EmailFrame({ html, title }: { html: string; title: string }) {
@@ -95,6 +96,7 @@ export function NoticeModal({ orders, onClose, onDone, initialType = "" }: {
           {recipients.length < orders.length && <span className="warn">{orders.length - recipients.length} without an email address</span>}
           {already > 0 && <span className="warn">{already} already received this email</span>}
         </div>
+        {type === "pickup_booking_invitation" && <p className="muted">Each customer receives a private link to choose a pickup date and time for their own order.</p>}
         {type === "pickup_ready" && <p className="muted">Sending this email also marks eligible orders as ready for pickup.</p>}
         {prev ? <>
           <div className="nt-subject">

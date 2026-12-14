@@ -10,6 +10,14 @@ type Template = { id: string; name: string; subject: string; body: string };
 type TemplateOrder = EmailOrder & Pick<OrderForEmail,
   "createdAt" | "status" | "paymentStatus" | "paymentMethod" | "manualPaidAmount" | "tags" | "carrier" | "trackingNumber" | "trackingUrl" | "refundedAmount"
 > & { customer: (NonNullable<EmailOrder["customer"]> & { phone: string | null }) | null };
+export const pickupInvitationTemplate = "pickup_booking_invitation";
+export const pickupConfirmationTemplate = "pickup_booking_confirmation";
+export const usesPickupBookingLink = (template: Template) => template.id === pickupInvitationTemplate || /\{\{\s*pickup\.booking_link\s*\}\}/.test(template.body);
+export type PickupEmailDetails = {
+  bookingLink?: string; address?: string; date?: string; time?: string;
+  contact?: { name: string; email: string; phone: string };
+};
+
 const greeting = "Hi {{customer.first_name}},\n\n";
 const confirmationHeading = {
   "pre-booking": "Thank you for your pre-booking!",
@@ -50,6 +58,8 @@ ${confirmationStepsHtml}
   { id: "order_reminder", name: "Order Reminder", subject: "A reminder about order #{{order.number}}", body: greeting + "Here's a reminder about your order with {{store.name}}. Reply to this email if you have any questions." },
   { id: "payment_reminder", name: "Payment Reminder", subject: "Payment reminder for order #{{order.number}}", body: greeting + "This is a reminder about payment for your order. If you need help paying, reply to this email.\n\n{{payment.link}}" },
   { id: "pickup_ready", name: "Ready for Pickup", subject: "Order #{{order.number}} is ready for pickup", body: greeting + "Your order is packed and ready. Please bring this email or your order number when you come.\n\n{{pickup.address}}" },
+  { id: pickupInvitationTemplate, name: "Book a Pickup Appointment", subject: "Book a pickup time for order #{{order.number}}", body: greeting + "Choose an available date and time to collect your order. Review your contact details, then confirm your appointment." },
+  { id: pickupConfirmationTemplate, name: "Pickup Appointment Confirmed", subject: "Pickup appointment confirmed for order #{{order.number}}", body: greeting + "Your pickup appointment is confirmed. Please bring your order number when you collect your items.\n\n{{pickup.date}}\n{{pickup.time}}\n{{pickup.address}}" },
   { id: "pickup_reminder", name: "Pickup Reminder", subject: "Pickup reminder for order #{{order.number}}", body: greeting + "Your order is waiting for collection. Please bring your order number when you come.\n\n{{pickup.address}}" },
   { id: "order_shipped", name: "Order Shipped", subject: "Order #{{order.number}} has shipped", body: greeting + "Your order is on its way.\n\n{{shipping.tracking}}" },
   { id: "order_delivered", name: "Order Delivered", subject: "Order #{{order.number}} has been delivered", body: greeting + "Your order has been delivered. Please reply if there is anything we can help with." },
@@ -99,7 +109,7 @@ export const templateFields = [
   "customer.name", "customer.first_name", "customer.email", "customer.phone", "store.name", "store.instagram", "store.link",
   "order.number", "order.date", "order.status", "order.total", "order.currency", "order.products", "order.link",
   "payment.status", "payment.link", "shipping.address", "shipping.carrier", "shipping.tracking_number",
-  "shipping.tracking_url", "shipping.tracking", "pickup.address", "invoice.number", "refund.total",
+  "shipping.tracking_url", "shipping.tracking", "pickup.address", "pickup.booking_link", "pickup.date", "pickup.time", "invoice.number", "refund.total",
 ] as const;
 
 export const confirmationBlockFields = ["store.logo", "order.summary", "customer.details", "payment.details"] as const;
@@ -111,12 +121,14 @@ export function invalidTemplateField(source: string) {
   return Array.from(source.matchAll(placeholder)).map((match) => match[1]).find((key) => !supportedFields.has(key));
 }
 
-function renderEmail(order: TemplateOrder, template: Template, { place, paymentLink, orderLink, storeLink, preview, thumbnails = [] }: {
+function renderEmail(order: TemplateOrder, template: Template, { place, paymentLink, orderLink, storeLink, preview, pickup, thumbnails = [] }: {
   place: Place | null; paymentLink: string; orderLink: string; storeLink: string; preview: boolean;
+  pickup?: PickupEmailDetails;
   thumbnails?: Awaited<ReturnType<typeof loadConfirmationImages>>;
 }) {
   const fmt = (minor: number) => new Intl.NumberFormat("en", { style: "currency", currency: order.currency }).format(minor / 100);
-  const name = order.customer?.name || order.shippingName || "there";
+  const customer = pickup?.contact ?? order.customer;
+  const name = customer?.name || order.shippingName || "there";
   const tracking = [order.carrier, order.trackingNumber, order.trackingUrl].filter(Boolean).join("\n");
   const tags = parseJson<unknown>(order.tags, []);
   const preBooking = Array.isArray(tags) && tags.some((tag) => typeof tag === "string" && /^pre[ -]?book(?:ing|ed)?$/i.test(tag.trim()));
@@ -127,8 +139,8 @@ function renderEmail(order: TemplateOrder, template: Template, { place, paymentL
   const values: Record<TemplateField, string> = {
     "customer.name": name,
     "customer.first_name": name.trim().split(/\s+/)[0] || "there",
-    "customer.email": order.customer?.email ?? "",
-    "customer.phone": order.customer?.phone ?? "",
+    "customer.email": customer?.email ?? "",
+    "customer.phone": customer?.phone ?? "",
     "store.name": storeName(),
     "store.instagram": storeInstagram,
     "store.link": storeLink,
@@ -148,7 +160,10 @@ function renderEmail(order: TemplateOrder, template: Template, { place, paymentL
     "shipping.tracking_number": order.trackingNumber ?? "",
     "shipping.tracking_url": order.trackingUrl ?? "",
     "shipping.tracking": tracking,
-    "pickup.address": place ? [place.name, ...place.lines].join("\n") : "",
+    "pickup.address": pickup?.address ?? (place ? [place.name, ...place.lines].join("\n") : ""),
+    "pickup.booking_link": pickup?.bookingLink ?? "",
+    "pickup.date": pickup?.date ?? "",
+    "pickup.time": pickup?.time ?? "",
     "invoice.number": invoiceNumber(order),
     "refund.total": fmt(order.refundedAmount),
   };
@@ -181,7 +196,9 @@ function renderEmail(order: TemplateOrder, template: Template, { place, paymentL
   const message = formatted?.text ?? merge(template.body).trim();
   const address = addressLines(order).join("\n");
   const details = `Order #${order.number} · ${values["order.date"]}`;
-  const action = template.id === "payment_link" || template.id === "payment_reminder"
+  const bookingLabel = template.id === pickupConfirmationTemplate ? "View your pickup appointment" : "Book your pickup";
+  const action = pickup?.bookingLink ? { label: bookingLabel, url: pickup.bookingLink }
+    : template.id === "payment_link" || template.id === "payment_reminder"
     ? { label: "Pay securely", url: paymentLink }
     : template.id === "order_shipped" && order.trackingUrl
       ? { label: "Track your order", url: order.trackingUrl }
@@ -195,11 +212,11 @@ function renderEmail(order: TemplateOrder, template: Template, { place, paymentL
       + (address ? `<p><b>Shipping to</b><br>${esc(address).replace(/\n/g, "<br>")}</p>` : ""),
     cta: action && /^https?:\/\//i.test(action.url) ? action : undefined,
   });
-  const text = [message, details, textSummary(order), orderLink && `View your order: ${orderLink}`, storeName()].filter(Boolean).join("\n\n");
+  const text = [message, details, textSummary(order), pickup?.bookingLink && (bookingLabel + ": " + pickup.bookingLink), orderLink && `View your order: ${orderLink}`, storeName()].filter(Boolean).join("\n\n");
   return { subject, html, text, attachment, inlineAttachments: [] };
 }
 
-export async function renderOrderEmail(order: OrderForEmail, template: Template, preview = false) {
+export async function renderOrderEmail(order: OrderForEmail, template: Template, preview = false, pickup?: PickupEmailDetails) {
   const keys = Array.from((template.subject + "\n" + template.body).matchAll(placeholder), (match) => match[1]);
   const place = template.id === "invoice" || keys.includes("pickup.address") ? await pickupPlace(order) : null;
   const paymentLink = order.paymentLinkUrl || (preview && template.id === "payment_link" ? "https://checkout.stripe.com/c/pay/example" : "");
@@ -207,6 +224,7 @@ export async function renderOrderEmail(order: OrderForEmail, template: Template,
   const orderLink = site ? `${site}/${order.market.code.toLowerCase()}/order/${order.number}` : "";
   const { inlineAttachments, ...email } = renderEmail(order, template, {
     place, paymentLink, orderLink, storeLink: site ? `${site}/${order.market.code.toLowerCase()}` : "", preview,
+    pickup: preview ? samplePickupEmail(template, pickup) : pickup,
     thumbnails: template.id === "order_confirmation" ? await loadConfirmationImages(order.items) : undefined,
   });
   const attachments = preview ? [] : email.attachment
@@ -214,6 +232,12 @@ export async function renderOrderEmail(order: OrderForEmail, template: Template,
     : inlineAttachments;
   const products = order.items.map(({ title, quantity, unitPrice }) => ({ title, quantity, unitPrice, currency: order.currency }));
   return { ...email, attachments, products };
+}
+
+function samplePickupEmail(template: Template, pickup?: PickupEmailDetails): PickupEmailDetails | undefined {
+  const bookingLink = "https://example.test/ca/book-appointment#example";
+  if (template.id === pickupConfirmationTemplate) return { date: "Saturday, December 19, 2026", time: "10:00–10:15 a.m. EST", bookingLink };
+  if (usesPickupBookingLink(template)) return { ...pickup, bookingLink };
 }
 
 export function renderTemplatePreview(template: Template) {
@@ -251,6 +275,7 @@ export function renderTemplatePreview(template: Template) {
     orderLink: "https://example.test/orders/1001",
     storeLink: "https://example.test",
     preview: true,
+    pickup: samplePickupEmail(template),
   });
   return { to: customer.email, subject, html, attachment };
 }

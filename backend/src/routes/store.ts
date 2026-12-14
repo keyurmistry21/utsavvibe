@@ -15,7 +15,7 @@ import { expandTestimonialShortcodes, getHomeTestimonials } from "../testimonial
 import { sendMetaPurchase } from "../metaCapi.js";
 import { alertLowStock } from "../lowStock.js";
 import { discountFor, takeUse, releaseDiscount } from "../discounts.js";
-import { canSell, shouldDecrement, takeStock, onHand, onHandAtLocation, reservedUnits, allocateSale, marketOfLocation } from "../stock.js";
+import { activeLocationsForMarket, canSell, shouldDecrement, takeStock, onHand, onHandAtLocation, reservedUnits, allocateSale, marketOfLocation } from "../stock.js";
 import { stripe } from "../stripe.js";
 import { auditOrder } from "../audit.js";
 import { createCheckoutSession } from "../checkout.js";
@@ -578,6 +578,19 @@ storeRouter.post("/checkout", async (req, res) => {
     .parse(req.body);
   const q = await priceCart({ ...d, region: d.address.region });
   stockProblem(q.stock); // stop before any order or payment exists
+  const physicalLines = q.lines.filter((line) => line.physical);
+  const selectedLocations = new Map<string, string>();
+  for (const { pricingLocationId, pricingLocationName } of physicalLines) {
+    if (pricingLocationId && pricingLocationName) selectedLocations.set(pricingLocationId, pricingLocationName);
+  }
+  let pickupLocation: { id: string; name: string } | undefined;
+  if (selectedLocations.size === 1) {
+    const [[id, name]] = selectedLocations;
+    pickupLocation = { id, name };
+  } else if (selectedLocations.size === 0 && physicalLines.length) {
+    const locations = await activeLocationsForMarket(prisma, q.market.id);
+    if (locations.length === 1) pickupLocation = locations[0];
+  }
   if (q.market.regions.length && !q.region) throw bad("select your province/state");
   if (!JSON.parse(q.market.countries).includes(d.address.country)) throw bad(`${q.market.name} market does not ship to ${d.address.country}`);
   // card-testing / spam guard: a few unpaid checkouts per email per hour is plenty
@@ -613,6 +626,7 @@ storeRouter.post("/checkout", async (req, res) => {
         number: await nextOrderNumber(tx),
         customerId: customer.id,
         marketId: q.market.id,
+        ...(pickupLocation && { locationId: pickupLocation.id, locationName: pickupLocation.name }),
         currency: q.market.currency,
         subtotal: q.subtotal,
         tax: q.tax,
@@ -638,7 +652,7 @@ storeRouter.post("/checkout", async (req, res) => {
         const v = await tx.variant.findUnique({ where: { id: i.variantId }, include: { product: { select: { trackInventory: true } } } });
         if (v && shouldDecrement(v.product)) {
           await takeStock(tx, i.variantId, i.quantity, o.marketId);
-          await allocateSale(tx, i.variantId, i.quantity, q.market.id, i.pricingLocationName ? i.pricingLocationId : undefined);
+          await allocateSale(tx, i.variantId, i.quantity, q.market.id, i.pricingLocationName ? i.pricingLocationId : o.locationId);
         }
       }
     }
@@ -791,7 +805,7 @@ export async function stripeWebhook(req: Request, res: Response) {
           const order = await prisma.order.findUnique({ where: { id: orderId }, select: { id: true, number: true } });
           if (order) await auditOrder(undefined, order, "order_payment_expired");
         }
-      } else {
+      } else if (s.payment_status === "paid" || s.payment_status === "no_payment_required") {
         await settlePaidOrder(orderId, typeof s.payment_intent === "string" ? s.payment_intent : null);
       }
     }

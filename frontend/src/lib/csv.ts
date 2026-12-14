@@ -1,3 +1,16 @@
+import { csvCell } from "../../../shared/csv";
+
+export function downloadCSV(rows: (string | number)[][], filename: string) {
+  const contents = rows.map((row) => row.map(csvCell).join(",")).join("\r\n");
+  const file = new Blob(["\uFEFF", contents], { type: "text/csv;charset=utf-8" });
+  const url = URL.createObjectURL(file);
+  const link = Object.assign(document.createElement("a"), { href: url, download: filename });
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 // Minimal RFC 4180 parser (quoted fields, escaped quotes, newlines inside quotes).
 export function parseCSV(text: string): string[][] {
   const rows: string[][] = [];

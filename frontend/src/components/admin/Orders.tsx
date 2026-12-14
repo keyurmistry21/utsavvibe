@@ -12,6 +12,8 @@ import { Badge, TagList, useApi } from "./hooks";
 import { NoticeModal, type NoticeOrder } from "./NoticeModal";
 import { DateRangePicker } from "./DateRangePicker";
 import { OrderSearch } from "./OrderSearch";
+import { OrderBulkActions } from "./OrderBulkActions";
+import { OrderWhatsAppDialog } from "./OrderWhatsAppDialog";
 import { orderFilterParams, orderSearchFields, type OrderFilter, type OrderFilters } from "../../../../shared/orderSearchFilters";
 import { CompactListSort, ListSortHeading, type ListSort } from "./ListSort";
 
@@ -33,6 +35,8 @@ const singleValue = (filter?: OrderFilter) =>
 const noticeChips = [
   { id: "order_reminder", label: "Reminded" },
   { id: "pickup_ready", label: "Pickup mail" },
+  { id: "pickup_booking_invitation", label: "Booking invite" },
+  { id: "pickup_booking_confirmation", label: "Booking confirmed" },
   { id: "order_delivered", label: "Delivered mail" },
   { id: "invoice", label: "Invoiced" },
 ];
@@ -48,7 +52,10 @@ export function Orders() {
   const [sort, setSort] = useState<ListSort<OrderSort>>({ sort: "date", dir: "desc" });
   const [custom, setCustom] = useState({ from: ymd(new Date(Date.now() - 29 * 864e5)), to: today() });
   const [sel, setSel] = useState<Set<string>>(new Set());
+  const [showSelected, setShowSelected] = useState(false);
+  const clearSelection = () => { setSel(new Set()); setShowSelected(false); };
   const [notice, setNotice] = useState<NoticeOrder[] | null>(null);
+  const [whatsAppOrders, setWhatsAppOrders] = useState<Order[] | null>(null);
   const { can } = useCan();
   const { market } = useAdminMarket();
   const { location } = useAdminLocation();
@@ -60,7 +67,7 @@ export function Orders() {
     setFilters((current) => ({
       ...current, orderState: include(next.orderState), fulfillment: include(next.fulfillment), payment: include(next.payment),
     }));
-    setSel(new Set());
+    clearSelection();
   };
   useEffect(() => {
     const previousStatus = new URLSearchParams(window.location.search).get("status");
@@ -106,8 +113,11 @@ export function Orders() {
   const { data: sent, reload: reloadSent } = useApi<Record<string, Record<string, string>>>(`/orders/notices?ids=${ids}`);
   const noticeOrder = (o: Order): NoticeOrder => ({ id: o.id, number: o.number, email: o.customer?.email ?? null, sent: sent?.[o.id] });
   const eligible = (data ?? []).filter(({ status }) => status !== "draft");
-  const picked = eligible.filter(({ id }) => sel.has(id)).map(noticeOrder);
+  const picked = eligible.filter(({ id }) => sel.has(id));
   const allOn = eligible.length > 0 && picked.length === eligible.length;
+  const toggleAllOrders = () => allOn ? clearSelection() : setSel(new Set(eligible.map(({ id }) => id)));
+  const visibleOrders = showSelected && picked.length ? picked : data;
+  const refreshOrders = () => { reload(); reloadStats(); reloadSent(); };
   const paidOpen = fulfillment === "incomplete" && payment === "paid";
   const orderCount = stats?.orders ?? 0;
   const fulfilledCount = stats?.fulfilled ?? 0;
@@ -137,10 +147,10 @@ export function Orders() {
       <section className="iv-hero od-hero" aria-label="Sales summary">
         <div className="od-range" role="group" aria-label="Period">
           {periods.map(([key, label]) => <button key={key} className={range === key ? "on" : ""}
-            aria-pressed={range === key} onClick={() => { setRange(key); setSel(new Set()); }}>{label}</button>)}
+            aria-pressed={range === key} onClick={() => { setRange(key); clearSelection(); }}>{label}</button>)}
         </div>
         {range === "custom" && <div className="od-custom">
-          <DateRangePicker from={custom.from} to={custom.to} onChange={(from, to) => { setCustom({ from, to }); setSel(new Set()); }} />
+          <DateRangePicker from={custom.from} to={custom.to} onChange={(from, to) => { setCustom({ from, to }); clearSelection(); }} />
         </div>}
         <div className="iv-ring" role="img" aria-label={`${orderCount} orders, ${fulfilledCount} fulfilled, ${toFulfilCount} paid and awaiting fulfilment`}>
           <svg viewBox="0 0 120 120" aria-hidden="true">
@@ -177,51 +187,58 @@ export function Orders() {
         {views.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
       </Select>
       <OrderSearch query={query} filters={filters}
-        onQueryChange={(value) => { setQuery(value); setSel(new Set()); }}
-        onFilterChange={(key, filter) => { setFilters((current) => ({ ...current, [key]: filter })); setSel(new Set()); }}
-        onClear={() => { setFilters({}); setQuery(""); setSearch(""); setSel(new Set()); }} />
+        onQueryChange={(value) => { setQuery(value); clearSelection(); }}
+        onFilterChange={(key, filter) => { setFilters((current) => ({ ...current, [key]: filter })); clearSelection(); }}
+        onClear={() => { setFilters({}); setQuery(""); setSearch(""); clearSelection(); }} />
     </div>
 
     {error && <div className="error">{error}</div>}
 
-    {canEmail && picked.length > 0 && <div className="pl-bulk" role="toolbar" aria-label="Email the selected orders">
-      <label><input type="checkbox" checked={allOn} onChange={() => setSel(allOn ? new Set() : new Set(eligible.map(({ id }) => id)))} aria-label="Select all" /> {picked.length} selected</label>
-      <button onClick={() => setNotice(picked)}>Email selected orders</button>
-      <button className="link" onClick={() => setSel(new Set())}>Clear</button>
-    </div>}
+    {canEmail && <OrderBulkActions orders={picked} allSelected={allOn}
+      toggleAll={toggleAllOrders}
+      showSelected={showSelected} onShowSelected={setShowSelected}
+      onEmail={() => setNotice(picked.map(noticeOrder))}
+      onWhatsApp={() => setWhatsAppOrders(picked)}
+      onClear={clearSelection} onDone={refreshOrders}
+    />}
 
     <div className={`pl-list labelled-admin-list orders-list${canEmail ? " has-email-actions" : ""}`}>
       {!!data?.length && <>
         <CompactListSort options={orderSorts} value={sort} onChange={setSort} />
         <div className={`admin-list-head order-list-columns ${canEmail ? "has-chk" : ""}`}>
           <span className="list-sort-fields">
+            {canEmail && !!eligible.length && <input className="order-select-all" type="checkbox" aria-label="Select all listed orders"
+              checked={allOn} onChange={toggleAllOrders} />}
             <ListSortHeading label="Order ID" sort="number" value={sort} onChange={setSort} />
             <ListSortHeading label="Date" sort="date" value={sort} onChange={setSort} />
           </span>
-          <span>Customer / channel</span><span>Market / tags</span>
+          <span>Customer / channel</span><span>Market / location / tags</span>
           <ListSortHeading label="Payment status" sort="payment" value={sort} onChange={setSort} />
           <ListSortHeading label="Fulfilment status" sort="fulfillment" value={sort} onChange={setSort} />
           <ListSortHeading label="Order status" sort="status" value={sort} onChange={setSort} />
           <ListSortHeading label="Total" sort="total" value={sort} onChange={setSort} className="list-align-end" />
         </div>
       </>}
-      {data?.map((o) => {
+      {visibleOrders?.map((o) => {
         const rowTone = o.status === "cancelled" ? "out" : o.status === "fulfilled" ? "ok" : o.status === "draft" || o.archivedAt ? "arch" : "low";
         return <div key={o.id} className={`od-wrap ${sel.has(o.id) ? "sel" : ""}`}>
           {canEmail && o.status !== "draft" && <input type="checkbox" className="od-chk" checked={sel.has(o.id)}
-            onChange={() => setSel((current) => {
-              const next = new Set(current);
-              if (next.has(o.id)) next.delete(o.id); else next.add(o.id);
-              return next;
-            })} aria-label={`Select order #${o.number}`} />}
+            onChange={() => {
+              if (picked.length === 1 && sel.has(o.id)) setShowSelected(false);
+              setSel((current) => {
+                const next = new Set(current);
+                if (next.has(o.id)) next.delete(o.id); else next.add(o.id);
+                return next;
+              });
+            }} aria-label={`Select order #${o.number}`} />}
           <Link href={`/admin/orders/${o.id}`} className={`od-row order-list-columns ${rowTone} ${canEmail ? "has-chk" : ""}`}>
             <span className="od-num"><span className="list-field-label">Order ID / date</span><b>#{o.number}</b><small>{new Date(o.createdAt).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}</small></span>
             <span className="od-who"><span className="list-field-label">Customer / channel</span>
               <b>{o.customer?.name || o.customer?.email || "No customer"}{(o.riskLevel === "high" || o.riskLevel === "medium") && <span className={`badge ${o.riskLevel === "high" ? "bad" : "warn"}`} title={o.riskNote ?? ""}>{o.riskLevel === "high" ? "High risk" : "Review"}</span>}</b>
               <small>{[o.customer?.name ? o.customer.email : "", o.channel === "in_store" ? ["In-store", o.salespersonName].filter(Boolean).join(" · ") : "Online"].filter(Boolean).join(" · ")}</small>
             </span>
-            <span className="order-market"><span className="list-field-label">Market / tags</span><span className="od-where">
-              <span className="chip">{o.market.code}</span>{o.locationName && <span className="chip">{o.locationName}</span>}<TagList tags={o.tags} />
+            <span className="order-market"><span className="list-field-label">Market / location / tags</span><span className="od-where">
+              <span className="chip">{o.market.code}</span><span className="chip">{o.locationName ?? "Unassigned"}</span><TagList tags={o.tags} />
               {noticeChips.filter(({ id }) => sent?.[o.id]?.[id]).map(({ id, label }) => <span key={id} className="nt-chip" title={new Date(sent![o.id][id]).toLocaleString()}>{label}</span>)}
             </span></span>
             <span><span className="list-field-label">Payment</span><Badge value={o.displayPaymentStatus ?? o.paymentStatus} /></span>
@@ -239,5 +256,6 @@ export function Orders() {
       {!data && !error && <div className="iv-empty"><span>Loading orders…</span></div>}
     </div>
     {notice && <NoticeModal orders={notice} onClose={() => setNotice(null)} onDone={() => { reload(); reloadSent(); }} />}
+    {whatsAppOrders && <OrderWhatsAppDialog orders={whatsAppOrders} onClose={() => setWhatsAppOrders(null)} />}
   </>;
 }

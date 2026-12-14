@@ -15,6 +15,7 @@ export const orderSearchFields = {
     label: "Fulfilment status",
     options: [
       ["unfulfilled", "Unfulfilled"], ["fulfilled", "Fulfilled"], ["ready_for_pickup", "Ready for pickup"],
+      ["requested", "Fulfilment requested"], ["in_progress", "In progress"], ["delivered", "Delivered"],
       ["scheduled", "Scheduled"], ["on_hold", "On hold"], ["request_declined", "Request declined"],
       ["partially_fulfilled", "Partially fulfilled"], ["incomplete", "All incomplete"],
     ],

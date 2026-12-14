@@ -1,21 +1,24 @@
 import { csvCell } from "../csv.js";
+import { bulkOrderActivity } from "../bulkOrderActivity.js";
+import { listOrderWhatsAppTemplates } from "../orderWhatsAppTemplates.js";
 import { adminOrderStatuses, fulfillmentStages, orderFilterCondition } from "../adminOrderStatuses.js";
 import { orderFilterKeys, readOrderFilter } from "../../../shared/orderSearchFilters.js";
 import { invoicePdf, invoiceNumber, loadNoticeOrder, loadNoticeOrders, NOTICE_KIND, pickupPlace, type NoticeType } from "../notices.js";
 import { type StoredAttachment } from "../mail.js";
-import { getOrderEmailTemplate, listOrderEmailTemplates, renderOrderEmail } from "../orderEmailTemplates.js";
+import { getOrderEmailTemplate, listOrderEmailTemplates, pickupConfirmationTemplate, renderOrderEmail, usesPickupBookingLink, type PickupEmailDetails } from "../orderEmailTemplates.js";
 import { Router } from "express";
 import type { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { prisma, parseJson } from "../db.js";
 import { previewEmail, sendOrderConfirmation, sendOrderEmail } from "../orderEmails.js";
 import { releaseForOrder } from "../giftCards.js";
-import { actor, orderLimits, orderScopeParam, requirePerm, scopeCodes, scopeLocations } from "../auth.js";
+import { actor, assertMarketAllowed, orderLimits, orderScopeParam, requirePerm, scopeCodes, scopeLocations } from "../auth.js";
+import { createPickupLink, issuePickupLink, pickupBookingUrl } from "./pickupAppointments.js";
 import { emitOrder } from "../webhooks.js";
 import { audit, auditOrder } from "../audit.js";
 import { loadOrderTimeline } from "../orderTimeline.js";
 import { stripe } from "../stripe.js";
-import { adjustStock, adjustLocationStock, canSell, shouldDecrement, takeStock, allocateSale } from "../stock.js";
+import { activeLocationsForMarket, adjustStock, adjustLocationStock, canSell, shouldDecrement, takeStock, allocateSale, marketOfLocation } from "../stock.js";
 import { priceTotals, taxRateFor, taxBreakdownFor } from "../money.js";
 
 export const ordersRouter = Router();
@@ -95,8 +98,19 @@ ordersRouter.get("/", async (req, res) => {
 // Locations the signed-in staff member can filter by.
 ordersRouter.get("/locations", async (req, res) => {
   const scope = scopeLocations(req);
-  const rows = await prisma.location.findMany({ where: { active: true, ...(scope ? { id: { in: scope } } : {}) }, orderBy: [{ isDefault: "desc" }, { name: "asc" }], select: { id: true, name: true } });
-  res.json(rows);
+  const { marketId } = z.object({ marketId: z.string().min(1).optional() }).parse(req.query);
+  if (marketId) {
+    await assertMarketAllowed(req, marketId);
+    return void res.json(await activeLocationsForMarket(prisma, marketId, scope));
+  }
+  const rows = await prisma.location.findMany({
+    where: { active: true, ...(scope ? { id: { in: scope } } : {}) },
+    orderBy: [{ isDefault: "desc" }, { name: "asc" }],
+    select: { id: true, name: true, marketId: true, country: true },
+  });
+  res.json(await Promise.all(rows.map(async (location) => ({
+    id: location.id, name: location.name, marketId: await marketOfLocation(prisma, location),
+  }))));
 });
 
 // CSV of the orders the filters match (one row per order). Amounts are in the order's own currency, never mixed.
@@ -165,9 +179,16 @@ ordersRouter.get("/stats/summary", async (req, res) => {
 const templateId = z.string().min(1).max(100).regex(/^[a-z0-9_]+$/);
 const canonicalKind = (id: string) => Object.hasOwn(NOTICE_KIND, id) ? NOTICE_KIND[id as NoticeType] : id;
 
+ordersRouter.get("/whatsapp-templates", async (req, res) => {
+  requirePerm(req, "orders.manage");
+  res.setHeader("Cache-Control", "no-store");
+  res.json(await listOrderWhatsAppTemplates());
+});
+
 ordersRouter.get("/notification-types", async (req, res) => {
   requirePerm(req, "orders.manage");
-  res.json((await listOrderEmailTemplates()).map(({ id, name }) => ({ id, name })));
+  res.json((await listOrderEmailTemplates()).filter(({ id }) => id !== pickupConfirmationTemplate)
+    .map(({ id, name }) => ({ id, name })));
 });
 
 ordersRouter.get("/notices", async (req, res) => {
@@ -199,7 +220,8 @@ ordersRouter.post("/notify", async (req, res) => {
   // A manual send is intentional. Clients can still opt into first-send-only behavior.
   const d = z.object({ ids: z.array(z.string().min(1).max(100)).min(1).max(200), type: templateId, force: z.boolean().default(true) }).parse(req.body);
   const template = await getOrderEmailTemplate(canonicalKind(d.type));
-  if (!template) return void res.status(404).json({ error: "Template not found" });
+  if (!template || template.id === pickupConfirmationTemplate) return void res.status(404).json({ error: "Template not found" });
+  const bookingEmail = usesPickupBookingLink(template);
   const ids = [...new Set(d.ids)];
   const orders = await loadNoticeOrders({ ...orderWhere(req), id: { in: ids }, status: { not: "draft" } });
   const byId = new Map(orders.map((order) => [order.id, order]));
@@ -213,7 +235,16 @@ ordersRouter.post("/notify", async (req, res) => {
     if (pickupNotice && (order.status !== "open" || order.archivedAt || !order.items.some((item) => item.physical))) {
       return { id, number: order.number, status: "pickup_unavailable" };
     }
-    const result = await sendOrderEmail(order, template, d.force);
+    let pickup: PickupEmailDetails | undefined;
+    if (bookingEmail && order.customer?.email) {
+      try {
+        const invitation = await issuePickupLink(req, id);
+        pickup = { bookingLink: pickupBookingUrl(invitation.path), address: invitation.address };
+      } catch (error) {
+        return { id, number: order.number, status: "pickup_link_unavailable", error: (error as Error).message };
+      }
+    }
+    const result = await sendOrderEmail(order, template, d.force, pickup);
     if (pickupNotice && result.status === "sent") {
       try {
         const updated = await updatePickupReadiness(id, true);
@@ -337,6 +368,8 @@ ordersRouter.get("/:id/email-preview", async (req, res) => {
   res.json({ subject: m.subject, html: m.html });
 });
 
+ordersRouter.post("/:id/activity", bulkOrderActivity);
+
 ordersRouter.patch("/:id/archive", async (req, res) => {
   const { archived } = z.object({ archived: z.boolean() }).parse(req.body);
   const id = req.params.id;
@@ -431,6 +464,38 @@ ordersRouter.post("/:id/manual-payment", async (req, res) => {
   const order = await prisma.order.findUniqueOrThrow({ where: { id }, include });
   res.json(shape(order));
 });
+
+ordersRouter.patch("/:id/location", async (req, res) => {
+  const storeLocationId = z.string().min(1).max(100);
+  const { locationId, previousLocationId } = z.object({ locationId: storeLocationId, previousLocationId: storeLocationId.nullable().optional() }).parse(req.body);
+  const { id } = req.params;
+  const order = await prisma.order.findUnique({
+    where: { id }, select: { id: true, number: true, marketId: true, locationId: true, locationName: true },
+  });
+  if (!order) throw bad("Order not found", 404);
+  if (previousLocationId !== undefined && previousLocationId !== order.locationId) {
+    throw bad("The store location changed. Refresh the order and try again.", 409);
+  }
+  const locations = await activeLocationsForMarket(prisma, order.marketId, scopeLocations(req));
+  const location = locations.find((candidate) => candidate.id === locationId);
+  if (!location) throw bad("Choose an available store location for this market");
+  const updated = await prisma.order.updateMany({
+    where: { id, marketId: order.marketId, locationId: order.locationId, status: "open", archivedAt: null, items: { some: { physical: true } } },
+    data: {
+      locationId: location.id,
+      locationName: location.name,
+      ...(order.locationId && order.locationId !== location.id && { pickupReadyAt: null }),
+    },
+  });
+  if (!updated.count) throw bad("Only open pickup orders can change store location. Refresh the order and try again.", 409);
+  if (order.locationId !== location.id) {
+    await auditOrder(req, order, order.locationId ? "order_location_changed" : "order_location_assigned",
+      order.locationName ? `${order.locationName} to ${location.name}` : location.name);
+  }
+  res.json({ locationId: location.id, locationName: location.name });
+});
+
+ordersRouter.post("/:id/pickup-link", createPickupLink);
 
 ordersRouter.patch("/:id/pickup", async (req, res) => {
   requirePerm(req, "orders.manage");

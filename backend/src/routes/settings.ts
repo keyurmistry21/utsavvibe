@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { prisma, parseJson } from "../db.js";
 import { currentUser, requirePerm } from "../auth.js";
@@ -8,6 +9,7 @@ import { shipFromAddress } from "./locations.js";
 import { mailConfigured, sendMail } from "../mail.js";
 import { getSetting, putSetting } from "../appSettings.js";
 import { audit } from "../audit.js";
+import { createOrderWhatsAppTemplate, isBuiltInWhatsAppTemplate, listOrderWhatsAppTemplates, removeOrderWhatsAppTemplate, updateOrderWhatsAppTemplate, whatsAppTemplateId, whatsAppTemplateInput } from "../orderWhatsAppTemplates.js";
 import { loadStorefrontAppearance, saveStorefrontAppearance } from "../storefrontAppearance.js";
 
 export const settingsRouter = Router();
@@ -103,6 +105,37 @@ settingsRouter.delete("/notification-templates/:id", async (req, res) => {
     return void res.status(404).json({ error: "Template not found" });
   }
   await audit(req, "order_email_template_removed", id);
+  res.json({ ok: true });
+});
+
+settingsRouter.get("/whatsapp-notification-templates", async (req, res) => {
+  requirePerm(req, "settings.manage");
+  res.setHeader("Cache-Control", "no-store");
+  res.json(await listOrderWhatsAppTemplates());
+});
+
+settingsRouter.post("/whatsapp-notification-templates", async (req, res) => {
+  const data = whatsAppTemplateInput.parse(req.body);
+  const id = randomUUID();
+  await createOrderWhatsAppTemplate(id, data);
+  await audit(req, "order_whatsapp_template_created", data.name);
+  res.status(201).json({ id, ...data });
+});
+
+settingsRouter.put("/whatsapp-notification-templates/:id", async (req, res) => {
+  const id = whatsAppTemplateId.parse(req.params.id);
+  const data = whatsAppTemplateInput.parse(req.body);
+  if (!await updateOrderWhatsAppTemplate(id, data)) return void res.status(404).json({ error: "Template not found" });
+  await audit(req, "order_whatsapp_template_updated", data.name);
+  res.json({ id, ...data });
+});
+
+settingsRouter.delete("/whatsapp-notification-templates/:id", async (req, res) => {
+  const id = whatsAppTemplateId.parse(req.params.id);
+  if (!await removeOrderWhatsAppTemplate(id) && !isBuiltInWhatsAppTemplate(id)) {
+    return void res.status(404).json({ error: "Template not found" });
+  }
+  await audit(req, "order_whatsapp_template_removed", id);
   res.json({ ok: true });
 });
 

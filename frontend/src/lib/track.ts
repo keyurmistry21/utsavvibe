@@ -42,6 +42,7 @@ function marketOf(path: string) { return /^\/(uk|us|ca)(\/|$)/i.test(path) ? pat
 export function track(type: TrackType, extra: { seconds?: number; data?: Record<string, unknown> } = {}) {
   if (typeof window === "undefined") return;
   const path = location.pathname;
+  if (path.endsWith("/book-appointment")) return;
   const a = attribution();
   const body = JSON.stringify({ sid: sessionId(), type, path, title: document.title.slice(0, 190), market: marketOf(path), ...a, ...(extra.seconds != null ? { seconds: Math.round(extra.seconds) } : {}) });
   try { fetch("/api/store/track", { method: "POST", headers: { "content-type": "application/json" }, body, keepalive: true }).catch(() => {}); } catch { /* never break the page */ }

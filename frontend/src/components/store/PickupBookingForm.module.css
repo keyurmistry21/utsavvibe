@@ -1,0 +1,240 @@
+.page {
+  max-width: 1060px;
+  margin: 0 auto;
+  padding: clamp(16px, 3vw, 44px) 0;
+}
+
+.layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr);
+  gap: clamp(16px, 3vw, 36px);
+  align-items: start;
+}
+
+.summary,
+.panel {
+  border-radius: 18px;
+  padding: clamp(18px, 3vw, 36px);
+  overflow-wrap: anywhere;
+}
+
+.summary {
+  background: var(--th-cream, #fbf9f1);
+}
+
+.panel {
+  background: #fff;
+  border: 1px solid var(--line, #e9dfd1);
+}
+
+.panel a {
+  text-decoration: underline;
+}
+
+.summary h2,
+.panel h2 {
+  margin-top: 0;
+}
+
+.summary ul {
+  padding-inline-start: 20px;
+}
+
+.summary address {
+  font-style: normal;
+}
+
+.form {
+  display: grid;
+  gap: 8px;
+}
+
+.form label {
+  display: block;
+  margin-top: 6px;
+  font-weight: 650;
+}
+
+.form input {
+  width: 100%;
+  min-width: 0;
+  min-height: 46px;
+}
+
+.form button {
+  justify-self: start;
+}
+
+.calendar {
+  min-inline-size: 0;
+  margin: 0 0 6px;
+  padding: 8px clamp(4px, 2vw, 14px) 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+
+.calendar legend {
+  padding-inline: 6px;
+  font-weight: 650;
+}
+
+.calendarHeader {
+  display: grid;
+  grid-template-columns: 38px 1fr 38px;
+  align-items: center;
+  justify-items: center;
+  text-align: center;
+  margin-bottom: 6px;
+}
+
+.calendar .calendarDays {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  text-align: center;
+}
+
+.calendar .calendarDays :is(th, td) {
+  padding: 2px;
+  border: 0;
+  text-align: center;
+}
+
+.calendar .calendarDays th {
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.calendar button {
+  width: 100%;
+  min-width: 0;
+  min-height: 38px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  box-shadow: none;
+  line-height: 1;
+}
+
+.calendarHeader button {
+  font-size: 1.4rem;
+}
+
+.calendar .calendarDays button:enabled {
+  background: var(--th-cream, #fbf9f1);
+  border-color: var(--accent);
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.calendar .calendarDays button[aria-pressed="true"] {
+  background: var(--accent);
+  color: var(--store-on-accent, #fff);
+}
+
+.calendar button:focus-visible {
+  outline: 2px solid var(--accent-dark);
+  outline-offset: 1px;
+}
+
+.calendar .calendarDays button:disabled {
+  background: transparent;
+  color: var(--muted);
+  opacity: 0.65;
+}
+
+.timeSlots {
+  min-inline-size: 0;
+  margin: 0 0 8px;
+  padding: 0;
+  border: 0;
+}
+
+.timeSlots legend {
+  margin-bottom: 8px;
+  padding: 0;
+  font-weight: 650;
+}
+
+.timeGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 132px), 1fr));
+  grid-auto-rows: 1fr;
+  gap: 8px;
+}
+
+.timeSlots .timeGrid > button {
+  display: grid;
+  gap: 3px;
+  place-content: center;
+  width: 100%;
+  height: auto;
+  min-height: 46px;
+  margin: 0;
+  padding: 7px 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fff;
+  color: var(--ink);
+  font-size: 0.9rem;
+  line-height: 1.2;
+  text-align: center;
+  box-shadow: none;
+}
+
+.timeGrid button:enabled:hover,
+.timeGrid button[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--th-cream, #fbf9f1);
+}
+
+.timeGrid button[aria-pressed="true"] {
+  outline: 1px solid var(--accent);
+  font-weight: 700;
+}
+
+.timeGrid button:focus-visible {
+  outline: 2px solid var(--accent-dark);
+  outline-offset: 1px;
+}
+
+.timeGrid button:disabled {
+  background: #f5f3f0;
+  color: var(--muted);
+  opacity: 1;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.contacts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.confirmed {
+  font-size: 1.2em;
+  font-weight: 700;
+}
+
+.feedback {
+  color: #96321e;
+}
+
+@media (max-width: 700px) {
+  .layout {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 420px) {
+  .contacts {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+}

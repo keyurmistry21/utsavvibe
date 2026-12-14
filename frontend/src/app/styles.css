@@ -414,6 +414,18 @@ body:has(.sf) { background: #fff9f1; }
 .admin .pickvar .vp { min-width: 72px; text-align: right; font-weight: 550; }
 .admin .cardhead { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
 .admin .cardhead h3 { margin: 0; }
+.admin .order-items-card .cardhead { gap: 12px; margin-bottom: 12px; }
+.admin .order-items-lines { overflow-x: auto; }
+.admin .order-items-lines td:first-child { padding-inline-start: 0; overflow-wrap: anywhere; }
+.admin .order-items-lines td:last-child { padding-inline-end: 0; }
+.admin .order-items-lines td:not(:first-child) { white-space: nowrap; }
+.admin .order-items-card .totals { margin-top: 16px; gap: 8px; }
+.admin .order-items-card .totals > div { gap: 12px; }
+.admin .order-items-card .totals .grand { padding-top: 12px; }
+.admin .order-fulfilment-heading, .admin .order-fulfilment-actions, .admin .order-fulfilment-summary { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.admin .card .order-fulfilment-actions .order-fulfilment-menu { width: auto; }
+.admin .order-fulfilment-actions .sb-label.ph { color: inherit; }
+.admin .card > .order-fulfilment-summary { margin: 0 0 12px; gap: 14px; }
 .admin .cardactions { display: flex; gap: 8px; }
 .admin .emptyline { padding: 20px 0; text-align: center; }
 .admin .lineitem { display: grid; grid-template-columns: 40px 1fr 120px 84px 90px 24px; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--border); }
@@ -2662,6 +2674,23 @@ a.hm-chip:hover { transform: translateY(-1px); box-shadow: 0 4px 12px rgba(0,0,0
 }
 .admin .nt-send{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:4px 0 12px}.admin .nt-send button{height:34px}
 .admin .pl-bulk label,.admin .pl-bulk label *{color:#fff !important}
+.admin .order-bulk .selectbtn { width: auto; }
+.admin .order-whatsapp-recipients { list-style: none; padding: 0; margin: 16px 0 0; display: grid; gap: 8px; }
+.admin .order-whatsapp-recipients > li { padding: 12px; border: 1px solid var(--border); border-radius: 10px; }
+.admin .order-whatsapp-recipient { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 12px; }
+.admin .order-whatsapp-recipients details { margin-top: 10px; }
+.admin .order-whatsapp-number { margin-block: 12px 0; }
+.admin .order-whatsapp-recipients summary { cursor: pointer; }
+.admin .whatsapp-message-preview { margin-top: 8px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.admin .order-bulk .sb-label.ph { color: inherit; }
+.admin .order-bulk .sb-chev { stroke: currentColor; }
+.admin .order-bulk .order-bulk-view { margin-inline-start: auto; }
+.admin .orders-list .admin-list-head.has-chk { position: relative; }
+.admin .orders-list .order-select-all { position: absolute; left: 16px; top: 50%; margin: 0; transform: translateY(-50%); }
+.admin .bulk-print-document + .bulk-print-document { margin-top: 24px; }
+@media print {
+  .admin .bulk-print-document + .bulk-print-document { break-before: page; margin-top: 0; }
+}
 .admin .nt-subject small{width:96px}
 .admin fieldset.cd-fs{min-width:0;margin:0 0 16px}.admin fieldset.cd-fs:disabled input,.admin fieldset.cd-fs:disabled textarea{background:#f6f6f6;color:#666}
 .admin fieldset.pe-fs{border:0;padding:0;margin:0;min-width:0}

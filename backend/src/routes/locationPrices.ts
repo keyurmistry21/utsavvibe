@@ -5,6 +5,7 @@ import { assertLocationAllowed, assertMarketAllowed, scopeCodes } from "../auth.
 import { prisma } from "../db.js";
 import { activePricingLocations, saveLocationPrice } from "../locationPrices.js";
 import { marketOfLocation } from "../stock.js";
+import { catalogAccess, catalogProductWhere } from "../catalogAccess.js";
 
 export const locationPricesRouter = Router();
 
@@ -21,9 +22,10 @@ const priceInput = z.strictObject({
 });
 
 locationPricesRouter.get("/:productId", async (req, res) => {
+  const { marketIds } = await catalogAccess(req);
   const [product, locations] = await Promise.all([
-    prisma.product.findUnique({
-      where: { id: req.params.productId },
+    prisma.product.findFirst({
+      where: { id: req.params.productId, ...catalogProductWhere(marketIds) },
       select: {
         markets: { select: { market: { select: { id: true, code: true, currency: true, active: true } } } },
         variants: {

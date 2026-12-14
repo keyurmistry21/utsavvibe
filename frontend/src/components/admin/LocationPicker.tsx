@@ -7,7 +7,7 @@ import { Select } from "../Select";
 export function LocationPicker() {
   const { location, locations, setLocation, single } = useAdminLocation();
   if (single) return <div className="mktpick" title="Your location"><label>Working at</label><div className="readonly locked"><span>{locations[0].name}</span></div></div>;
-  if (locations.length < 2) return null;
+  if (!locations.length) return null;
   return (
     <div className="mktpick">
       <label htmlFor="adm-loc">Working at</label>

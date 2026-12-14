@@ -1,6 +1,7 @@
 "use client";
 
 import { toast } from "@/lib/toast";
+import { useCan } from "@/lib/perms";
 import Link from "next/link";
 import { useDirty, useUnsavedGuard } from "./unsaved";
 import { useRouter } from "next/navigation";
@@ -13,6 +14,7 @@ import { FieldError, useValidation } from "./validation";
 import { AddressModal } from "./AddressModal";
 import { CustomerPicker } from "./CustomerPicker";
 import { Modal } from "./Modal";
+import { MarketLocationFields } from "./MarketLocationFields";
 import { NewCustomerSheet } from "./NewCustomerSheet";
 import { ProductPicker, type Picked } from "./ProductPicker";
 import { ArrowLeft, Plus } from "../Icons";
@@ -34,9 +36,15 @@ export function DraftEditor({ id }: { id?: string }) {
 
 function DraftEditorInner({ id, onDiscard }: { id?: string; onDiscard: () => void }) {
   const router = useRouter();
+  const { can } = useCan();
+  const canEdit = can("orders.manage") || can("orders.create");
   const [markets, setMarkets] = useState<Market[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
   const [marketId, setMarketId] = useState("");
+  const [savedMarketId, setSavedMarketId] = useState("");
+  const [savedLocation, setSavedLocation] = useState<{ id: string; name: string } | null>(null);
+  const [locationId, setLocationId] = useState("");
+  const [locationResult, setLocationResult] = useState<{ marketId: string; locations: { id: string; name: string }[]; error?: string } | null>(null);
   const { market: prefMarket, allowed: allowedMarkets } = useAdminMarket(); // new orders start in the staff member's working market
   const [customer, setCustomer] = useState<Picked_ | null>(null);
   const [addr, setAddr] = useState<Address>(blankAddress());
@@ -59,6 +67,9 @@ function DraftEditorInner({ id, onDiscard }: { id?: string; onDiscard: () => voi
   const [saving, setSaving] = useState(false);
 
   const market = markets.find((m) => m.id === marketId);
+  const availableLocations = locationResult?.marketId === marketId ? locationResult : null;
+  const locationOptions = availableLocations?.locations ?? [];
+  const selectedLocationId = locationId || (marketId !== savedMarketId && locationOptions.length === 1 ? locationOptions[0].id : "");
   const regionName = market?.regions.find((r) => r.code === addr.region)?.name;
 
   useEffect(() => {
@@ -71,11 +82,25 @@ function DraftEditorInner({ id, onDiscard }: { id?: string; onDiscard: () => voi
     }).catch((e) => setErr(e.message));
   }, [id]);
 
+  useEffect(() => {
+    if (!marketId) return;
+    const controller = new AbortController();
+    api<{ id: string; name: string }[]>(`/drafts/locations?marketId=${encodeURIComponent(marketId)}`, { signal: controller.signal, toast: false })
+      .then((locations) => setLocationResult({ marketId, locations }))
+      .catch((error) => {
+        if (!controller.signal.aborted) setLocationResult({ marketId, locations: [], error: error.message });
+      });
+    return () => controller.abort();
+  }, [marketId]);
+
   // editing an existing draft: prefill
   useEffect(() => {
     if (!id) return;
     api<Order>(`/orders/${id}`).then((o) => {
       setMarketId(o.market.id);
+      setSavedMarketId(o.market.id);
+      setLocationId(o.locationId ?? "");
+      setSavedLocation(o.locationId ? { id: o.locationId, name: o.locationName ?? "Saved location" } : null);
       setCustomer(o.customer ? { id: o.customer.id, name: o.customer.name, email: o.customer.email, phone: o.customer.phone ?? null, taxExempt: !!o.customer.taxExempt } : null);
       setAddr(addressFrom(o.shippingAddress as Record<string, string>));
       setLines(o.items.map((i) => ({ variantId: i.variantId ?? undefined, title: i.title, quantity: i.quantity, price: toMajor(i.unitPrice), taxable: i.taxable, physical: i.physical, weightG: i.weightG })));
@@ -92,13 +117,17 @@ function DraftEditorInner({ id, onDiscard }: { id?: string; onDiscard: () => voi
 
   // delivery country decides the market while nothing has been priced yet
   useEffect(() => {
-    if (!addr.country || lines.length) return;
+    if (id || !addr.country || lines.length) return;
     const m = markets.find((x) => x.countries.includes(addr.country));
-    if (m && m.id !== marketId) setMarketId(m.id);
+    if (m && m.id !== marketId) {
+      setMarketId(m.id);
+      setLocationId("");
+    }
   }, [addr.country, markets]);
 
   const body = () => ({
     marketId,
+    locationId: selectedLocationId === (savedLocation?.id ?? "") ? undefined : selectedLocationId || null,
     customerId: customer?.id ?? null,
     items: lines.map((l) => (l.variantId ? { variantId: l.variantId, quantity: l.quantity, unitPrice: toMinor(l.price) } : { title: l.title, quantity: l.quantity, unitPrice: toMinor(l.price), taxable: l.taxable ?? true, physical: l.physical ?? true, weightG: l.weightG ?? 0 })),
     address: hasAddress(addr) || addr.country ? Object.fromEntries(Object.entries(addr).map(([k, v]) => [k, v || undefined]).filter(([k, v]) => v || k === "line1" || k === "city" || k === "postcode" || k === "country")) : { line1: "", city: "", postcode: "", country: "" },
@@ -130,9 +159,23 @@ function DraftEditorInner({ id, onDiscard }: { id?: string; onDiscard: () => voi
   };
 
   const changeMarket = (next: string) => {
-    if (next === marketId) return;
+    const target = markets.find((candidate) => candidate.id === next);
+    if (!canEdit || !target || next === marketId) return;
     if (lines.length && !confirm("Changing the market clears the items, because prices differ per market. Continue?")) return;
-    setMarketId(next); setLines([]); setShipRateId(""); setCustomShip("");
+    setMarketId(next);
+    setLocationId(next === savedMarketId ? savedLocation?.id ?? "" : "");
+    setLines([]);
+    setShipRateId("");
+    setCustomShip("");
+    if (market?.currency !== target.currency) {
+      setDiscount("");
+      setDiscountNote("");
+    }
+    if (addr.country && !target.countries.includes(addr.country)) {
+      setAddr({ ...blankAddress(), firstName: addr.firstName, lastName: addr.lastName, company: addr.company, phone: addr.phone });
+    } else if (addr.region && !target.regions.some((region) => region.code === addr.region)) {
+      setAddr({ ...addr, region: "" });
+    }
   };
 
   const imageFor = (variantId: string) => products.find((p) => p.variants.some((v) => v.id === variantId))?.images?.[0]?.thumbUrl;
@@ -171,8 +214,14 @@ function DraftEditorInner({ id, onDiscard }: { id?: string; onDiscard: () => voi
   const cval = useValidation(CE);
   const openCustom = () => { cval.reset(); setCustom(blankCustom()); };
 
-  const { dirty } = useDirty({ marketId, c: customer?.id ?? null, addr, lines, discount, discountNote, notes, tags, shipRateId, customShip }, markets.length > 0 && !!marketId);
+  const { dirty } = useDirty({ marketId, locationId, c: customer?.id ?? null, addr, lines, discount, discountNote, notes, tags, shipRateId, customShip }, markets.length > 0 && !!marketId);
+  const locationReady = !!availableLocations && !availableLocations.error && (!locationOptions.length || !!selectedLocationId);
   const save = async (): Promise<boolean> => {
+    if (!canEdit) return false;
+    if (!locationReady) {
+      setErr(availableLocations?.error ?? "Choose a store location before saving.");
+      return false;
+    }
     if (L.discount) setShowDiscount(true);
     if (L.ship) setShowShip(true);
     if (!val.submit()) { setErr("Some fields need attention. They are highlighted below."); return false; }
@@ -190,7 +239,7 @@ function DraftEditorInner({ id, onDiscard }: { id?: string; onDiscard: () => voi
   };
   const { guard, allow } = useUnsavedGuard(dirty && newCust === null, save);
 
-  const canSave = !!marketId && lines.length > 0 && !saving;
+  const canSave = canEdit && !!marketId && lines.length > 0 && !saving && locationReady;
   const cur = market?.currency ?? "USD";
   const localSubtotal = lines.reduce((s, l) => s + toMinor(l.price) * l.quantity, 0);
   const has = lines.length > 0;
@@ -325,13 +374,17 @@ function DraftEditorInner({ id, onDiscard }: { id?: string; onDiscard: () => voi
             )}
           </div>
 
-          <div className="sidesec">
-            <div className="sidehead"><span>Market</span></div>
-            <Select value={marketId} disabled={!!id} onChange={(e) => changeMarket(e.target.value)}>
-              {markets.map((m) => <option key={m.id} value={m.id}>{m.name} ({m.currency})</option>)}
-            </Select>
-            <div className="muted">Sets currency, tax and shipping.{id ? " Locked on saved drafts." : ""}</div>
-          </div>
+          <MarketLocationFields
+            markets={markets} marketId={marketId}
+            onMarketChange={canEdit && (!id || savedMarketId) ? changeMarket : undefined}
+            marketHint="Sets currency, tax and shipping."
+            locations={savedLocation && marketId === savedMarketId && !locationOptions.some(({ id }) => id === savedLocation.id)
+              ? [savedLocation, ...locationOptions] : locationOptions}
+            locationId={selectedLocationId}
+            onLocationChange={canEdit && locationOptions.length ? setLocationId : undefined}
+            locationPlaceholder={locationOptions.length ? "Select a store location" : availableLocations ? "No locations available" : "Loading locations"}
+            locationError={availableLocations?.error}
+          />
 
           <div className="sidesec">
             <div className="sidehead"><span>Tags</span></div>

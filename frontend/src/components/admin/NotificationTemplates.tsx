@@ -45,6 +45,8 @@ function TemplateEditor({ template, fields, close, saved }: { template: Template
       {template.id === "order_confirmation" && <p className="muted">
         Edit the copy, headings, and button labels directly in the HTML. The summary, contact, and payment placeholders insert the details for each order. Keep the <code>data-order-section</code> attributes for conditional sections.
       </p>}
+      {template.id === "pickup_booking_invitation" && <p className="muted">The Book your pickup button uses the private link generated for each order. You can also insert <code>{"{{pickup.booking_link}}"}</code> in the message.</p>}
+      {template.id === "pickup_booking_confirmation" && <p className="muted">Sent automatically after booking. Use <code>{"{{pickup.date}}"}</code>, <code>{"{{pickup.time}}"}</code>, and <code>{"{{pickup.address}}"}</code> for the booked appointment.</p>}
       <details className="notification-details">
         <summary>Available placeholders</summary>
         <p>Copy a placeholder into the subject or message to insert its value for each order.</p>

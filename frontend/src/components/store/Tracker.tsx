@@ -12,6 +12,10 @@ const PIXEL_ID = process.env.NEXT_PUBLIC_META_PIXEL_ID; // numeric Meta Pixel id
 // Mounted once in the storefront layout: page views, product views, and active time per page.
 export function Tracker() {
   const path = usePathname();
+  return path.endsWith("/book-appointment") ? null : <StoreTracker path={path} />;
+}
+
+function StoreTracker({ path }: { path: string }) {
   const [ok, setOk] = useState(false); // visitor accepted third-party tools
   useEffect(() => {
     setOk(getConsent() === "all");

@@ -104,7 +104,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   const searchRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    auth<AdminUser>("/me").then((u) => { setUser(u); try { localStorage.setItem("uv_me_cache", JSON.stringify(u)); } catch { /* private mode */ } }).catch((e) => {
+    auth<AdminUser>("/me", { cache: "no-store" }).then((u) => { setUser(u); try { localStorage.setItem("uv_me_cache", JSON.stringify(u)); } catch { /* private mode */ } }).catch((e) => {
       // No connection (not a 401): the in-store till may keep working offline with the last signed-in user. Everything is re-checked by the API when sales sync.
       if (e instanceof TypeError && location.pathname.startsWith("/admin/sell")) { try { const c = localStorage.getItem("uv_me_cache"); if (c) return setUser(JSON.parse(c) as AdminUser); } catch { /* fall through */ } }
       setUser(null);
@@ -123,6 +123,35 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
       window.removeEventListener("keydown", key);
     };
   }, []);
+
+  const userId = user?.id;
+  useEffect(() => {
+    if (!userId) return;
+    const controller = new AbortController();
+    let refreshing = false;
+    const refresh = async () => {
+      if (refreshing || !navigator.onLine || document.visibilityState !== "visible") return;
+      refreshing = true;
+      try {
+        const next = await auth<AdminUser>("/me", { cache: "no-store", signal: controller.signal });
+        if (controller.signal.aborted || next.id !== userId) return;
+        setUser((current) => current?.id === userId && JSON.stringify(current) !== JSON.stringify(next) ? next : current);
+        try { localStorage.setItem("uv_me_cache", JSON.stringify(next)); } catch { /* private mode */ }
+      } catch { /* A 401 is handled by the unauthorized event. */ }
+      finally { refreshing = false; }
+    };
+    window.addEventListener("focus", refresh);
+    window.addEventListener("online", refresh);
+    document.addEventListener("visibilitychange", refresh);
+    const timer = window.setInterval(refresh, 30_000);
+    return () => {
+      controller.abort();
+      window.clearInterval(timer);
+      window.removeEventListener("focus", refresh);
+      window.removeEventListener("online", refresh);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [userId]);
 
   useEffect(() => { setMenu(false); setQs(location.search); }, [path]);
 
@@ -145,7 +174,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
   return (
     <PermsProvider value={user}>
-    <AdminMarketProvider user={user}>
+    <AdminMarketProvider key={JSON.stringify([user.id, user.allowedMarkets, user.allowedLocations, user.permissions, user.denied])} user={user}>
     <AdminLocationProvider user={user}>
     <div className="admin">
       <header className="mbar">

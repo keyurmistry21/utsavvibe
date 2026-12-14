@@ -253,6 +253,7 @@ model Order {
   notes           String @db.Text
   createdAt       DateTime    @default(now())
   items           OrderItem[]
+  pickupAppointment PickupAppointment?
 
   @@index([recoveryToken])
   @@index([channel, createdAt])
@@ -344,6 +345,61 @@ model Location {
   createdAt DateTime @default(now())
   prices    LocationPrice[]
   variantCodes VariantLocationCode[]
+  pickupSlots PickupSlot[]
+  pickupAvailability PickupAvailability[]
+}
+
+model PickupAvailability {
+  id          String   @id @default(cuid())
+  locationId  String
+  location    Location @relation(fields: [locationId], references: [id], onDelete: Restrict)
+  date        String   @db.Char(10)
+  opensAt     String   @db.Char(5)
+  closesAt    String   @db.Char(5)
+  timeZone    String   @db.VarChar(80)
+  interval    Int
+  capacity    Int
+  slots       PickupSlot[]
+
+  @@index([locationId, date])
+}
+
+model PickupSlot {
+  id          String   @id @default(cuid())
+  locationId  String
+  location    Location @relation(fields: [locationId], references: [id], onDelete: Restrict)
+  startsAt    DateTime
+  endsAt      DateTime
+  timeZone    String   @db.VarChar(80)
+  closedAt    DateTime?
+  availabilityId String?
+  availability PickupAvailability? @relation(fields: [availabilityId], references: [id], onDelete: SetNull)
+  capacity Int @default(1)
+  appointments PickupAppointment[]
+
+  @@index([locationId, startsAt])
+}
+
+model PickupAppointment {
+  id          String   @id @default(cuid())
+  orderId     String   @unique
+  order       Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  locationId  String?
+  tokenHash   String   @unique @db.Char(64)
+  expiresAt   DateTime
+  slotId      String?
+  slot        PickupSlot? @relation(fields: [slotId], references: [id], onDelete: Restrict)
+  name        String   @default("")
+  email       String   @default("")
+  phone       String   @default("")
+  startsAt    DateTime?
+  endsAt      DateTime?
+  timeZone    String?  @db.VarChar(80)
+  address     String   @db.Text
+  cancelledAt DateTime?
+
+  @@index([slotId])
+  @@index([locationId, startsAt])
 }
 
 // Store policies (refund, privacy, ...). One row per fixed key; empty content = not published.
