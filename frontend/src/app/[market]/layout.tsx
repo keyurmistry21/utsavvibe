@@ -52,6 +52,7 @@ export default async function MarketLayout({ children, params }: { children: Rea
               <ul className="sf-footnav">
                 {site.footerMenu.map((m, i) => <li key={`m${i}`}><Link href={menuHref(code, m.url)}>{m.label}</Link></li>)}
                 <li><Link href={`/${code}/track-order`}>Track your order</Link></li>
+                <li><Link href={`/${code}/book-appointment`}>Book a pickup appointment</Link></li>
                 {policies.map((p) => <li key={p.key}><Link href={`/${code}/policies/${p.key}`}>{p.title}</Link></li>)}
               </ul>
             </div>

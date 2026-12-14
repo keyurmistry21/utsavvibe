@@ -1,0 +1,47 @@
+.fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 235px), 1fr));
+  gap: 0 16px;
+  margin-top: 12px;
+}
+
+.appointmentFilters {
+  margin-bottom: 16px;
+}
+
+.table {
+  overflow-x: auto;
+  overflow-wrap: anywhere;
+}
+
+.table td {
+  vertical-align: top;
+}
+
+.scheduleHeader {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px 16px;
+  margin-bottom: 10px;
+}
+
+.scheduleHeader h3 {
+  margin: 0;
+}
+
+.scheduleHeader button {
+  width: min(100%, 230px);
+}
+
+.capacity {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.capacity input {
+  width: 80px;
+}

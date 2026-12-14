@@ -19,8 +19,10 @@ import { activePricingLocations, resolveLocationPrice, saveLocationPrice, type L
 import { locationPricesRouter } from "./locationPrices.js";
 import { generateProductMetaDescription } from "../productMetaDescription.js";
 import { rateLimit } from "../rateLimit.js";
+import { catalogAccess, catalogProductWhere, assertCatalogMarket } from "../catalogAccess.js";
 
 export const productsRouter = Router();
+productsRouter.use((_req, res, next) => { res.setHeader("Cache-Control", "private, no-store"); next(); });
 productsRouter.use("/location-prices", locationPricesRouter);
 
 const metaDescriptionInput = z.object({
@@ -171,24 +173,38 @@ const shape = (p: any) => ({
   })),
 });
 
-// shape() plus how many units each variant has at each location.
-async function shapeFull(p: any, req: Request) {
-  const out = shape(p);
+type CatalogProduct = Prisma.ProductGetPayload<{ include: typeof include }>;
+
+function shapeForMarkets(product: CatalogProduct, marketIds: string[] | null) {
+  if (!marketIds) return shape(product);
+  return shape({
+    ...product,
+    markets: product.markets.filter(({ marketId }) => marketIds.includes(marketId)),
+    variants: product.variants.map((variant) => {
+      const levels = variant.levels.filter(({ marketId }) => marketIds.includes(marketId));
+      return { ...variant, levels, inventory: levels.reduce((sum, level) => sum + level.quantity, 0),
+        prices: variant.prices.filter(({ marketId }) => marketIds.includes(marketId)),
+        marketPackaging: variant.marketPackaging.filter(({ marketId }) => marketIds.includes(marketId)) };
+    }),
+  });
+}
+
+// shape() plus how many units each variant has at each authorized location.
+async function shapeFull(p: CatalogProduct, req: Request, authorized?: Awaited<ReturnType<typeof catalogAccess>>) {
+  const access = authorized ?? await catalogAccess(req);
+  const out = shapeForMarkets(p, access.marketIds);
   const ids = out.variants.map((v: any) => v.id);
   const rows = await prisma.locationStock.findMany({ where: { variantId: { in: ids } } });
   const locs = await prisma.location.findMany({ where: { active: true }, select: { id: true, marketId: true, country: true } });
   const marketOf = new Map<string, string | null>();
   for (const l of locs) marketOf.set(l.id, await marketOfLocation(prisma, l));
-  const scope = scopeCodes(req);
-  const packagingMarkets = scope ? new Set((await prisma.market.findMany({
-    where: { code: { in: scope } }, select: { id: true },
-  })).map(({ id }) => id)) : null;
-  const allowedLocations = scopeLocations(req);
+  const packagingMarkets = access.marketIds ? new Set(access.marketIds) : null;
+  const allowedLocations = access.locationIds;
   const overrides = await prisma.locationPrice.findMany({
     where: {
       variantId: { in: ids },
       locationId: { in: locs.filter(({ id }) => !allowedLocations || allowedLocations.includes(id)).map(({ id }) => id) },
-      market: { active: true, ...(scope ? { code: { in: scope } } : {}) },
+      market: { active: true },
       marketId: { in: out.marketIds },
     },
     select: { variantId: true, locationId: true, marketId: true, amount: true, compareAt: true },
@@ -213,10 +229,12 @@ async function shapeFull(p: any, req: Request) {
       .filter(({ marketId, lengthIn, weightG }) => (lengthIn != null || weightG != null) && (!packagingMarkets || packagingMarkets.has(marketId)))
       .map(({ variantId, marketId, ...packaging }) => [marketId, packaging]));
     const mine = rows.filter((r) => r.variantId === v.id);
-    v.locationStock = Object.fromEntries(mine.map((r) => [r.locationId, r.quantity]));
+    const visible = access.marketIds || allowedLocations
+      ? mine.filter((row) => allowedCodeLocations.some(({ id }) => id === row.locationId)) : mine;
+    v.locationStock = Object.fromEntries(visible.map((r) => [r.locationId, r.quantity]));
     // units counted for a market but not at any of its locations (they still count as in stock)
     v.unassigned = {} as Record<string, number>;
-    for (const [mid, st] of Object.entries(v.stock ?? {}) as [string, { quantity: number }][]) {
+    for (const [mid, st] of Object.entries(allowedLocations ? {} : v.stock ?? {}) as [string, { quantity: number }][]) {
       const hasLocs = [...marketOf.values()].includes(mid);
       if (!hasLocs) continue;
       const placed = mine.filter((r) => marketOf.get(r.locationId) === mid).reduce((a, r) => a + r.quantity, 0);
@@ -232,10 +250,10 @@ async function shapeFull(p: any, req: Request) {
  * Anything the form sends for another market is ignored: on edit the stored prices, stock and regions of those markets are kept as they are.
  */
 async function confineToMarkets(req: Request, d: z.infer<typeof productInput>, productId?: string) {
-  const scope = scopeCodes(req);
-  if (!scope) return;
+  const { marketIds } = await catalogAccess(req);
+  if (!marketIds) return;
   const deny = (m: string) => Object.assign(new Error(m), { status: 403 });
-  const mine = new Set((await prisma.market.findMany({ where: { code: { in: scope } }, select: { id: true } })).map((m) => m.id));
+  const mine = new Set(marketIds);
   const asked = d.marketIds.filter((m) => mine.has(m));
   if (!productId) {
     if (asked.length !== d.marketIds.length) throw deny("An admin hasn't given you access to that market.");
@@ -438,9 +456,17 @@ async function applyStock(d: z.infer<typeof productInput>, productId: string, em
       if (sent.locationStock && next) {
         // quantities typed per location: each market's count becomes the sum over its locations (markets without a location keep their own count)
         const locs = await tx.location.findMany({ where: { active: true }, select: { id: true, marketId: true, country: true } });
+        const existing = new Map((await tx.locationStock.findMany({ where: { variantId: v.id } })).map(({ locationId, quantity }) => [locationId, quantity]));
         const sums = new Map<string, number>();
-        for (const l of locs) { const q = sent.locationStock[l.id]; const mid = await marketOfLocation(tx, l); if (q !== undefined && mid) sums.set(mid, (sums.get(mid) ?? 0) + q); }
-        for (const [mid, sum] of sums) if (next[mid]) next[mid] = { ...next[mid], quantity: sum };
+        const changedMarkets = new Set<string>();
+        for (const loc of locs) {
+          const marketId = await marketOfLocation(tx, loc);
+          if (!marketId) continue;
+          const quantity = sent.locationStock[loc.id];
+          if (quantity !== undefined) changedMarkets.add(marketId);
+          sums.set(marketId, (sums.get(marketId) ?? 0) + (quantity ?? existing.get(loc.id) ?? 0));
+        }
+        for (const marketId of changedMarkets) if (next[marketId]) next[marketId] = { ...next[marketId], quantity: sums.get(marketId)! };
       }
       if (next) {
         await setLevels(tx, v.id, next);
@@ -487,7 +513,7 @@ productsRouter.get("/prices/list", async (req, res) => {
   const q = String(req.query.q ?? "").trim();
   const market = await prisma.market.findFirst({ where: { id: marketId, active: true } });
   if (!market) return void res.status(404).json({ error: "Market not found." });
-  await assertMarketAllowed(req, marketId);
+  assertCatalogMarket((await catalogAccess(req)).marketIds, marketId);
   if (locationId) await assertPriceListLocation(req, prisma, marketId, locationId);
 
   const products = await prisma.product.findMany({
@@ -535,7 +561,7 @@ productsRouter.put("/prices/list", async (req, res) => {
   }).parse(req.body);
   const market = await prisma.market.findFirst({ where: { id: marketId, active: true }, select: { id: true } });
   if (!market) return void res.status(404).json({ error: "Market not found." });
-  await assertMarketAllowed(req, marketId);
+  assertCatalogMarket((await catalogAccess(req)).marketIds, marketId);
   if (!locationId && rows.some(({ amount }) => amount === null)) {
     return void res.status(400).json({ error: "A market selling price cannot be blank." });
   }
@@ -575,10 +601,11 @@ productsRouter.put("/prices/list", async (req, res) => {
 
 // Markets for the stock fields of the product form and the scan screen.
 // Stock locations with the market and region (state/province) each one is in, for the product form's stock grid.
-productsRouter.get("/stock/locations", async (_req, res) => {
-  const locs = await prisma.location.findMany({ where: { active: true }, orderBy: [{ isDefault: "desc" }, { name: "asc" }] });
-  const out = [];
-  for (const l of locs) out.push({ id: l.id, name: l.name, marketId: await marketOfLocation(prisma, l), regionCode: l.regionCode });
+productsRouter.get("/stock/locations", async (req, res) => {
+  const { marketIds } = await catalogAccess(req);
+  const locs = await activePricingLocations(req);
+  const out = locs.filter(({ marketId }) => !marketIds || (marketId && marketIds.includes(marketId)))
+    .map(({ id, name, marketId, regionCode }) => ({ id, name, marketId, regionCode }));
   res.json(out);
 });
 
@@ -594,8 +621,9 @@ productsRouter.get("/pricing/locations", async (req, res) => {
   ));
 });
 
-productsRouter.get("/stock/markets", async (_req, res) => {
-  res.json((await prisma.market.findMany({ where: { active: true }, orderBy: { code: "asc" } })).map((m) => ({ id: m.id, code: m.code, name: m.name })));
+productsRouter.get("/stock/markets", async (req, res) => {
+  const { marketIds } = await catalogAccess(req);
+  res.json((await prisma.market.findMany({ where: { active: true, ...(marketIds && { id: { in: marketIds } }) }, orderBy: { code: "asc" } })).map((m) => ({ id: m.id, code: m.code, name: m.name })));
 });
 
 // Scan: look a code (SKU, barcode, or a /p/<code> QR link) up and add or remove units at one location.
@@ -639,19 +667,21 @@ productsRouter.post("/stock/scan", async (req, res) => {
 // Switch a variant's printed QR on or off (lost label, withdrawn item). Off = /p/<code> and in-store sales stop resolving it.
 productsRouter.put("/variants/:id/qr", async (req, res) => {
   const { active } = z.object({ active: z.boolean() }).parse(req.body);
-  const v = await prisma.variant.update({ where: { id: req.params.id }, data: { qrActive: active }, select: { id: true, qrActive: true } }).catch(() => null);
+  const { marketIds } = await catalogAccess(req);
+  const v = await prisma.variant.update({ where: { id: req.params.id, ...(marketIds && { product: catalogProductWhere(marketIds) }) }, data: { qrActive: active }, select: { id: true, qrActive: true } }).catch(() => null);
   if (!v) return void res.status(404).json({ error: "not found" });
   res.json(v);
 });
 
 productsRouter.get("/", async (req, res) => {
   const { status, tag, q } = req.query as Record<string, string | undefined>;
+  const { marketIds } = await catalogAccess(req);
   const products = await prisma.product.findMany({
-    where: { ...(status ? { status } : {}), ...(q ? { title: { contains: q } } : {}), ...(tag ? { tags: { contains: JSON.stringify(tag) } } : {}) },
+    where: { ...catalogProductWhere(marketIds), ...(status ? { status } : {}), ...(q ? { title: { contains: q } } : {}), ...(tag ? { tags: { contains: JSON.stringify(tag) } } : {}) },
     include,
     orderBy: { createdAt: "desc" },
   });
-  res.json(products.map(shape));
+  res.json(products.map((product) => shapeForMarkets(product, marketIds)));
 });
 
 // ---- list page (paged), stats, bulk actions, export ----
@@ -667,10 +697,10 @@ const listQuery = z.object({
 });
 const LOW_STOCK = 5;
 
-function productWhere(q: z.infer<typeof listQuery>) {
+function productWhere(q: z.infer<typeof listQuery>, marketIds: string[] | null) {
   const text = q.q;
   return {
-    ...(q.market ? { markets: { some: { market: { code: q.market.toUpperCase() } } } } : {}),
+    ...(q.market ? { markets: { some: { market: { code: q.market.toUpperCase() }, ...(marketIds && { marketId: { in: marketIds } }) } } } : catalogProductWhere(marketIds)),
     ...(q.status !== "all" ? { status: q.status } : {}),
     ...(text ? { OR: [{ title: { contains: text } }, { vendor: { contains: text } }, { productType: { contains: text } }, { tags: { contains: text } }, { variants: { some: { sku: { contains: text } } } }] } : {}),
     ...(q.filter === "out_of_stock" ? { variants: { none: { inventory: { gt: 0 } } } } : {}),
@@ -680,13 +710,14 @@ function productWhere(q: z.infer<typeof listQuery>) {
 
 const listInclude = {
   images: { orderBy: { position: "asc" as const }, take: 1 },
-  variants: { select: { inventory: true, prices: { select: { amount: true, marketId: true, compareAt: true } } } },
+  variants: { select: { inventory: true, levels: { select: { marketId: true, quantity: true } }, prices: { select: { amount: true, marketId: true, compareAt: true } } } },
   markets: { include: { market: { select: { code: true, currency: true } } } },
 };
 
-function summarize(p: Prisma.ProductGetPayload<{ include: typeof listInclude }>) {
+function summarize(p: Prisma.ProductGetPayload<{ include: typeof listInclude }>, marketIds: string[] | null) {
+  const markets = marketIds ? p.markets.filter(({ marketId }) => marketIds.includes(marketId)) : p.markets;
   const prices: Record<string, { currency: string; min: number; compareAt: number | null }> = {};
-  for (const m of p.markets) {
+  for (const m of markets) {
     const rows = p.variants.flatMap((variant) => variant.prices.filter((price) => price.marketId === m.marketId));
     if (!rows.length) continue;
     const min = Math.min(...rows.map(({ amount }) => amount));
@@ -698,9 +729,11 @@ function summarize(p: Prisma.ProductGetPayload<{ include: typeof listInclude }>)
     id: p.id, title: p.title, handle: p.handle, status: p.status, vendor: p.vendor, productType: p.productType,
     tags: parseJson<string[]>(p.tags, []), createdAt: p.createdAt, updatedAt: p.updatedAt,
     thumbUrl: p.images[0] ? imageUrls(p.images[0].id).thumbUrl : null,
-    inventory: p.variants.reduce((s: number, v: any) => s + v.inventory, 0),
+    inventory: p.variants.reduce((total, variant) => total + (marketIds
+      ? variant.levels.filter(({ marketId }) => marketIds.includes(marketId)).reduce((sum, level) => sum + level.quantity, 0)
+      : variant.inventory), 0),
     variantCount: p.variants.length,
-    markets: p.markets.map((m: any) => m.market.code).sort(),
+    markets: markets.map((market) => market.market.code).sort(),
     prices,
   };
 }
@@ -708,13 +741,22 @@ function summarize(p: Prisma.ProductGetPayload<{ include: typeof listInclude }>)
 // Every product id matching the list filters (not just the visible page), so "select all N" can act on all of them.
 productsRouter.get("/ids", async (req, res) => {
   const q = listQuery.parse({ ...req.query, limit: 1, offset: 0 });
-  const rows = await prisma.product.findMany({ where: productWhere(q), select: { id: true }, take: 5001 });
+  const { marketIds } = await catalogAccess(req);
+  const rows = await prisma.product.findMany({ where: productWhere(q, marketIds), select: { id: true }, take: 5001 });
   res.json({ ids: rows.slice(0, 5000).map((r) => r.id), capped: rows.length > 5000 });
 });
 
 productsRouter.get("/list", async (req, res) => {
   const q = listQuery.parse(req.query);
-  const where = productWhere(q);
+  const { marketIds } = await catalogAccess(req);
+  const where = productWhere(q, marketIds);
+  if (q.sort === "inventory" && marketIds) {
+    const rows = await prisma.product.findMany({ where, include: listInclude });
+    const direction = q.dir === "asc" ? 1 : -1;
+    const matches = rows.map((row) => summarize(row, marketIds))
+      .sort((a, b) => direction * (a.inventory - b.inventory || a.id.localeCompare(b.id)));
+    return void res.json({ items: matches.slice(q.offset, q.offset + q.limit), total: matches.length });
+  }
   if (q.sort === "inventory") {
     const [stock, withoutVariants] = await Promise.all([
       prisma.variant.groupBy({ by: ["productId"], where: { product: where }, _sum: { inventory: true } }),
@@ -729,7 +771,7 @@ productsRouter.get("/list", async (req, res) => {
     const ids = totals.slice(q.offset, q.offset + q.limit).map(({ id }) => id);
     const rows = await prisma.product.findMany({ where: { AND: [where, { id: { in: ids } }] }, include: listInclude });
     const byId = new Map(rows.map((row) => [row.id, row]));
-    return void res.json({ items: ids.flatMap((id) => { const row = byId.get(id); return row ? [summarize(row)] : []; }), total: totals.length });
+    return void res.json({ items: ids.flatMap((id) => { const row = byId.get(id); return row ? [summarize(row, marketIds)] : []; }), total: totals.length });
   }
   const fields = { title: "title", created: "createdAt", updated: "updatedAt", status: "status" } as const;
   const orderBy = [{ [fields[q.sort]]: q.dir }, { id: q.dir }];
@@ -737,13 +779,14 @@ productsRouter.get("/list", async (req, res) => {
     prisma.product.findMany({ where, orderBy, take: q.limit, skip: q.offset, include: listInclude }),
     prisma.product.count({ where }),
   ]);
-  res.json({ items: rows.map(summarize), total });
+  res.json({ items: rows.map((row) => summarize(row, marketIds)), total });
 });
 
 productsRouter.get("/stats", async (req, res) => {
   // counts follow the market picked at the top of the admin
   const m = String(req.query.market ?? "").trim().toUpperCase();
-  const base = m ? { markets: { some: { market: { code: m } } } } : {};
+  const { marketIds } = await catalogAccess(req);
+  const base = productWhere(listQuery.parse({ market: m }), marketIds);
   const [total, active, draft, archived, out] = await Promise.all([
     prisma.product.count({ where: base }),
     prisma.product.count({ where: { ...base, status: "active" } }),
@@ -757,12 +800,15 @@ productsRouter.get("/stats", async (req, res) => {
 productsRouter.post("/bulk", async (req, res) => {
   const { ids, action } = z.object({ ids: z.array(z.string()).min(1).max(5000), action: z.enum(["activate", "draft", "archive", "delete"]) }).parse(req.body);
   if (action === "delete") requirePerm(req, "products.delete");
+  const { marketIds } = await catalogAccess(req);
+  const where = { id: { in: ids }, ...catalogProductWhere(marketIds) };
   if (action !== "delete") {
-    const r = await prisma.product.updateMany({ where: { id: { in: ids } }, data: { status: action === "activate" ? "active" : action === "draft" ? "draft" : "archived" } });
+    const r = await prisma.product.updateMany({ where, data: { status: action === "activate" ? "active" : action === "draft" ? "draft" : "archived" } });
     return void res.json({ updated: r.count, deleted: 0, archived: 0 });
   }
   let deleted = 0, archived = 0;
-  for (const id of ids) {
+  const products = await prisma.product.findMany({ where, select: { id: true } });
+  for (const { id } of products) {
     // products that were ever ordered are archived instead, so order history stays intact
     if (await prisma.orderItem.count({ where: { variant: { productId: id } } })) {
       await prisma.product.update({ where: { id }, data: { status: "archived" } }).catch(() => {});
@@ -783,11 +829,12 @@ productsRouter.post("/bulk-market", async (req, res) => {
   if (d.marketId === d.fromMarketId) throw Object.assign(new Error("Pick a different market to copy prices from"), { status: 400 });
   const [to, from] = await Promise.all([prisma.market.findUnique({ where: { id: d.marketId } }), prisma.market.findUnique({ where: { id: d.fromMarketId } })]);
   if (!to || !from) throw Object.assign(new Error("market not found"), { status: 404 });
-  const scope = scopeCodes(req);
-  if (scope && !scope.includes(to.code)) throw Object.assign(new Error("You cannot work in that market"), { status: 403 });
+  const { marketIds } = await catalogAccess(req);
+  assertCatalogMarket(marketIds, to.id);
+  assertCatalogMarket(marketIds, from.id);
   let added = 0, already = 0, skipped = 0;
   for (let i = 0; i < d.ids.length; i += 50) {
-    const products = await prisma.product.findMany({ where: { id: { in: d.ids.slice(i, i + 50) } }, include: { markets: true, variants: { include: { prices: true } } } });
+    const products = await prisma.product.findMany({ where: { id: { in: d.ids.slice(i, i + 50) }, ...catalogProductWhere(marketIds) }, include: { markets: true, variants: { include: { prices: true } } } });
     for (const p of products) {
       if (p.markets.some((m) => m.marketId === d.marketId)) { already++; continue; }
       const rows = p.variants.map((v) => ({ v, src: v.prices.find((x) => x.marketId === d.fromMarketId) }));
@@ -808,16 +855,19 @@ productsRouter.get("/export", async (req, res) => {
   requirePerm(req, "products.export");
   const ids = String(req.query.ids ?? "").split(",").filter(Boolean);
   const q = listQuery.parse({ ...req.query, limit: 100, offset: 0 });
+  const { marketIds } = await catalogAccess(req);
   const [products, markets] = await Promise.all([
-    prisma.product.findMany({ where: ids.length ? { id: { in: ids } } : productWhere(q), orderBy: { createdAt: "asc" }, take: 10000, include: { variants: { include: { prices: true } }, markets: true } }),
-    prisma.market.findMany({ orderBy: { code: "asc" } }),
+    prisma.product.findMany({ where: ids.length ? { id: { in: ids }, ...catalogProductWhere(marketIds) } : productWhere(q, marketIds),
+      orderBy: { createdAt: "asc" }, take: 10000, include: { variants: { include: { prices: true, levels: true } }, markets: true } }),
+    prisma.market.findMany({ where: marketIds ? { id: { in: marketIds } } : undefined, orderBy: { code: "asc" } }),
   ]);
   const header = ["Handle", "Title", "Status", "Vendor", "Type", "Tags", "Variant", "Options", "SKU", "Inventory", ...markets.flatMap((m) => [`Price ${m.code} (${m.currency})`]), "Markets", "Notes"];
   const lines = products.flatMap((p) =>
     p.variants.map((v) => {
       const price = (mid: string) => v.prices.find((x) => x.marketId === mid);
       const money = (n?: number | null) => (n == null ? "" : (n / 100).toFixed(2));
-      return [p.handle, p.title, p.status, p.vendor, p.productType, parseJson<string[]>(p.tags, []).join(", "), v.title, Object.entries(parseJson<Record<string, string>>(v.options, {})).map(([k, x]) => `${k}=${x}`).join("; "), v.sku, v.inventory, ...markets.flatMap((m) => [money(price(m.id)?.amount)]), p.markets.map((pm) => markets.find((m) => m.id === pm.marketId)?.code).filter(Boolean).join(", "), p.notes].map(csvCell).join(",");
+      const inventory = marketIds ? v.levels.filter(({ marketId }) => marketIds.includes(marketId)).reduce((sum, row) => sum + row.quantity, 0) : v.inventory;
+      return [p.handle, p.title, p.status, p.vendor, p.productType, parseJson<string[]>(p.tags, []).join(", "), v.title, Object.entries(parseJson<Record<string, string>>(v.options, {})).map(([k, x]) => `${k}=${x}`).join("; "), v.sku, inventory, ...markets.flatMap((m) => [money(price(m.id)?.amount)]), p.markets.map((pm) => markets.find((m) => m.id === pm.marketId)?.code).filter(Boolean).join(", "), p.notes].map(csvCell).join(",");
     }),
   );
   res.setHeader("content-type", "text/csv; charset=utf-8");
@@ -913,8 +963,9 @@ productsRouter.post("/codes/taken", async (req, res) => {
 });
 
 // Tags already used on other products and collections available for direct assignment.
-productsRouter.get("/options/meta", async (_req, res) => {
-  const rows = await prisma.product.findMany({ select: { tags: true } });
+productsRouter.get("/options/meta", async (req, res) => {
+  const { marketIds } = await catalogAccess(req);
+  const rows = await prisma.product.findMany({ where: catalogProductWhere(marketIds), select: { tags: true } });
   const tags = [...new Set(rows.flatMap((r) => parseJson<string[]>(r.tags, [])))].sort((a, b) => a.localeCompare(b));
   const collections = await prisma.collection.findMany({ select: { id: true, title: true, kind: true }, orderBy: { title: "asc" } });
   res.json({ tags, collections });
@@ -922,13 +973,24 @@ productsRouter.get("/options/meta", async (_req, res) => {
 
 productsRouter.get("/:id", async (req, res) => {
   // by id or by URL handle (the admin address uses the handle)
-  const p = await prisma.product.findFirst({ where: { OR: [{ id: req.params.id }, { handle: req.params.id }] }, include });
-  if (!p) return void res.status(404).json({ error: "not found" });
-  res.json(await shapeFull(p, req));
+  const access = await catalogAccess(req);
+  const p = await prisma.product.findFirst({
+    where: { ...catalogProductWhere(access.marketIds), OR: [{ id: req.params.id }, { handle: req.params.id }] }, include,
+  });
+  if (!p) return void res.status(404).json({ error: "Product not found in your assigned markets and locations" });
+  res.json(await shapeFull(p, req, access));
 });
+
+async function requireCatalogProduct(req: Request, id: string) {
+  const { marketIds } = await catalogAccess(req);
+  if (marketIds && !(await prisma.product.findFirst({
+    where: { id, ...catalogProductWhere(marketIds) }, select: { id: true },
+  }))) throw Object.assign(new Error("Product not found in your assigned markets and locations"), { status: 404 });
+}
 
 productsRouter.post("/", async (req, res) => {
   const d = productInput.parse(req.body);
+  for (const variant of d.variants) for (const locationId of Object.keys(variant.locationStock ?? {})) assertLocationAllowed(req, locationId);
   await confineToMarkets(req, d);
   assertPrices(d);
   await assertLocationCodes(d);
@@ -965,6 +1027,7 @@ productsRouter.post("/", async (req, res) => {
 // Duplicate: a draft copy with the same options, prices, markets, images and collections. SKUs, barcodes and stock start empty
 // (they must be unique / counted fresh), so nothing is sold twice by accident.
 productsRouter.post("/:id/duplicate", async (req, res) => {
+  await requireCatalogProduct(req, req.params.id);
   const src = await prisma.product.findUnique({ where: { id: req.params.id }, include: { variants: { include: { prices: true, marketPackaging: true } }, markets: true, images: { orderBy: { position: "asc" } }, collections: true } });
   if (!src) throw Object.assign(new Error("not found"), { status: 404 });
   const imageMap = new Map<string, string>(); // old image id -> new image id
@@ -1012,7 +1075,9 @@ productsRouter.post("/:id/duplicate", async (req, res) => {
 // Full replace of variants/prices: simple and predictable for an admin form.
 // Variants that already have order items are kept by id so order history stays valid.
 productsRouter.put("/:id", async (req, res) => {
+  await requireCatalogProduct(req, req.params.id);
   const d = productInput.parse(req.body);
+  for (const variant of d.variants) for (const locationId of Object.keys(variant.locationStock ?? {})) assertLocationAllowed(req, locationId);
   await confineToMarkets(req, d, req.params.id);
   assertPrices(d);
   await assertLocationCodes(d, req.params.id);
@@ -1095,6 +1160,7 @@ productsRouter.put("/:id", async (req, res) => {
 });
 
 productsRouter.delete("/:id", async (req, res) => {
+  await requireCatalogProduct(req, req.params.id);
   requirePerm(req, "products.delete");
   const used = await prisma.orderItem.count({ where: { variant: { productId: req.params.id } } });
   if (used) {
@@ -1112,6 +1178,7 @@ const MAX_IMAGES = 10;
 
 // Raw binary body (not multipart): the file is the request body, alt text in a header.
 productsRouter.post("/:id/images", raw({ type: () => true, limit: "12mb" }), async (req, res) => {
+  await requireCatalogProduct(req, req.params.id);
   const productId = req.params.id as string;
   if (!(await prisma.product.findUnique({ where: { id: productId }, select: { id: true } }))) return void res.status(404).json({ error: "not found" });
   if (!Buffer.isBuffer(req.body) || !req.body.length) return void res.status(400).json({ error: "empty upload" });
@@ -1133,6 +1200,7 @@ productsRouter.post("/:id/images", raw({ type: () => true, limit: "12mb" }), asy
 });
 
 productsRouter.put("/:id/images/order", async (req, res) => {
+  await requireCatalogProduct(req, req.params.id);
   const { ids } = z.object({ ids: z.array(z.string()) }).parse(req.body);
   const own = await prisma.productImage.findMany({ where: { productId: req.params.id }, select: { id: true } });
   if (ids.length !== own.length || !ids.every((i) => own.some((o) => o.id === i))) return void res.status(400).json({ error: "ids must list every image of this product" });
@@ -1141,6 +1209,7 @@ productsRouter.put("/:id/images/order", async (req, res) => {
 });
 
 productsRouter.patch("/:id/images/:imageId", async (req, res) => {
+  await requireCatalogProduct(req, req.params.id);
   const { alt } = z.object({ alt: z.string().max(190) }).parse(req.body);
   const r = await prisma.productImage.updateMany({ where: { id: req.params.imageId, productId: req.params.id }, data: { alt } });
   if (!r.count) return void res.status(404).json({ error: "not found" });
@@ -1148,6 +1217,7 @@ productsRouter.patch("/:id/images/:imageId", async (req, res) => {
 });
 
 productsRouter.delete("/:id/images/:imageId", async (req, res) => {
+  await requireCatalogProduct(req, req.params.id);
   const img = await prisma.productImage.findFirst({ where: { id: req.params.imageId, productId: req.params.id } });
   if (!img) return void res.status(404).json({ error: "not found" });
   await prisma.productImage.delete({ where: { id: img.id } });

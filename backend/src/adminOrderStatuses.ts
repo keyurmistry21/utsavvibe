@@ -1,7 +1,7 @@
 import type { Order, Prisma } from "@prisma/client";
 import type { OrderFilter, OrderFilterKey } from "../../shared/orderSearchFilters.js";
 
-export const fulfillmentStages = ["unfulfilled", "scheduled", "on_hold", "request_declined", "partially_fulfilled"] as const;
+export const fulfillmentStages = ["unfulfilled", "scheduled", "on_hold", "request_declined", "partially_fulfilled", "requested", "in_progress"] as const;
 
 type StatusFields = Pick<Order,
   "status" | "archivedAt" | "pickupReadyAt" | "fulfillmentStage" | "paymentStatus" | "paymentDueAt" |
@@ -10,7 +10,7 @@ type StatusFields = Pick<Order,
 
 export function adminOrderStatuses(order: StatusFields) {
   const orderStatus = order.archivedAt ? "archived" : order.status === "fulfilled" ? "open" : order.status;
-  const fulfillmentStatus = order.status === "fulfilled" ? "fulfilled"
+  const fulfillmentStatus = order.status === "fulfilled" ? (order.fulfillmentStage === "delivered" ? "delivered" : "fulfilled")
     : order.status !== "open" ? "unfulfilled"
     : order.pickupReadyAt ? "ready_for_pickup"
     : order.fulfillmentStage ?? "unfulfilled";
@@ -33,6 +33,7 @@ export function orderStatusFilter(status: string): Prisma.OrderWhereInput {
 
 export function fulfillmentStatusFilter(status: string): Prisma.OrderWhereInput {
   if (status === "fulfilled") return { status: "fulfilled" };
+  if (status === "delivered") return { status: "fulfilled", fulfillmentStage: "delivered" };
   if (status === "incomplete") return { status: "open", archivedAt: null };
   if (status === "ready_for_pickup") return { status: "open", pickupReadyAt: { not: null } };
   if (status === "unfulfilled") return { OR: [

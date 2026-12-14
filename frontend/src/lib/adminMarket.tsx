@@ -3,7 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
 import { api, auth, type AdminUser, type Market } from "./api";
 
-type Ctx = { market: string | null; markets: Pick<Market, "code" | "name" | "currency">[]; allowed: string[] | null; setMarket: (code: string | null) => void };
+type Ctx = { market: string | null; markets: Pick<Market, "id" | "code" | "name" | "currency">[]; allowed: string[] | null; setMarket: (code: string | null) => void };
 const C = createContext<Ctx>({ market: null, markets: [], allowed: null, setMarket: () => {} });
 export const useAdminMarket = () => useContext(C);
 

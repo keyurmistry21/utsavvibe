@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import QRCode from "qrcode";
 import { api, money, toMinor } from "@/lib/api";
+import { useCan } from "@/lib/perms";
 import { FieldError, useValidation } from "./validation";
 import { downloadCatalog, dropQueued, findInCatalog, flushQueue, getCatalog, getQueue, isOffline, newRef, queueSale, type QueuedSale } from "@/lib/offlinePos";
 import * as v from "@/lib/validators";
@@ -23,6 +24,7 @@ type Status = { paymentStatus: string; status: string };
  * then take card (a one-off Stripe payment QR the customer scans) or cash. The server sets price, tax and stock.
  */
 export function Sell({ code: initial }: { code?: string }) {
+  const { user } = useCan();
   const [code, setCode] = useState("");
   const [basket, setBasket] = useState<Line[]>([]);
   const [err, setErr] = useState("");
@@ -57,14 +59,21 @@ export function Sell({ code: initial }: { code?: string }) {
   // offline support: remember the catalogue, keep a queue of cash sales, sync when the connection is back
   useEffect(() => {
     setOnline(navigator.onLine); refreshQueue();
-    const c = getCatalog(); if (c) setCatInfo(`${c.items.length} items saved ${new Date(c.savedAt).toLocaleString()}`);
+    const controller = new AbortController();
+    const c = getCatalog(user); if (c) setCatInfo(`${c.items.length} items saved ${new Date(c.savedAt).toLocaleString()}`);
+    const reloadCatalog = () => {
+      if (!user) return;
+      downloadCatalog(user, controller.signal).then((cat) => {
+        if (!controller.signal.aborted) setCatInfo(`${cat.items.length} items saved ${new Date(cat.savedAt).toLocaleString()}`);
+      }).catch(() => {});
+    };
     const sync = async () => { if (!getQueue().length) return; await flushQueue(); refreshQueue(); };
-    const up = () => { setOnline(true); sync(); }, down = () => setOnline(false);
+    const up = () => { setOnline(true); reloadCatalog(); sync(); }, down = () => setOnline(false);
     window.addEventListener("online", up); window.addEventListener("offline", down);
     const t = setInterval(sync, 30_000);
-    if (navigator.onLine) { downloadCatalog().then((cat) => setCatInfo(`${cat.items.length} items saved ${new Date(cat.savedAt).toLocaleString()}`)).catch(() => {}); sync(); }
+    if (navigator.onLine) { reloadCatalog(); sync(); }
     if ("serviceWorker" in navigator) navigator.serviceWorker.register("/pos-sw.js", { scope: "/admin/sell" }).catch(() => {});
-    return () => { window.removeEventListener("online", up); window.removeEventListener("offline", down); clearInterval(t); };
+    return () => { controller.abort(); window.removeEventListener("online", up); window.removeEventListener("offline", down); clearInterval(t); };
   }, []);
 
   const addToBasket = (item: Found) => {
@@ -103,8 +112,8 @@ export function Sell({ code: initial }: { code?: string }) {
     } catch (e) {
       if (isOffline(e)) {
         // no connection: use the saved catalogue (price and stock as of the last download)
-        const hit = findInCatalog(c);
-        const cat = getCatalog();
+        const cat = getCatalog(user);
+        const hit = cat ? findInCatalog(c, cat) : null;
         if (!hit || !cat) return setErr(cat ? `No product with the code "${c}" in the saved catalogue.` : "You're offline and no catalogue is saved on this device yet. Open this screen once with internet.");
         addToBasket({ ...hit, market: cat.market, locations: cat.locations });
       } else setErr((e as Error).message);

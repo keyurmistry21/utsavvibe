@@ -6,7 +6,7 @@ import { Select } from "../Select";
 import { Modal } from "./Modal";
 
 const stages = [
-  ["unfulfilled", "Unfulfilled"], ["scheduled", "Scheduled"], ["on_hold", "On hold"],
+  ["unfulfilled", "Unfulfilled"], ["requested", "Fulfilment requested"], ["in_progress", "In progress"], ["scheduled", "Scheduled"], ["on_hold", "On hold"],
   ["request_declined", "Request declined"], ["partially_fulfilled", "Partially fulfilled"],
 ] as const;
 

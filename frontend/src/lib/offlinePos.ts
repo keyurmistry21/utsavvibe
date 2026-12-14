@@ -1,6 +1,6 @@
 // Offline till: a downloaded catalogue to look items up without internet, and a queue of cash sales that sync when it returns.
 // Everything lives in this browser (localStorage). The server re-prices and re-checks stock when a queued sale arrives, so an old price can't cheat the till.
-import { api } from "./api";
+import { api, type AdminUser } from "./api";
 
 export type CatItem = { variantId: string; title: string; variant: string; options: Record<string, string>; sku: string | null; codes: string[]; locationCodes?: Record<string, { sku: string | null; barcode: string | null; stock: number }>; scannedLocationId?: string; continueSelling?: boolean; imageId: string | null; price: number; locationPrices?: Record<string, number>; stock: number; tracked: boolean; canSell: boolean };
 export type Catalog = { savedAt: string; market: { id: string; code: string; currency: string; name: string; taxInclusive: boolean }; locations: { id: string; name: string; isDefault: boolean }[]; items: CatItem[] };
@@ -14,15 +14,22 @@ export const newRef = () => `off${Date.now().toString(36)}${Array.from(crypto.ge
 /** A failed fetch (no connection) is a TypeError; a server answer, even an error, is not. */
 export const isOffline = (e: unknown) => e instanceof TypeError || (typeof navigator !== "undefined" && !navigator.onLine);
 
-export const getCatalog = () => read<Catalog | null>(CAT, null);
-export async function downloadCatalog(market?: string): Promise<Catalog> {
-  const c = await api<Catalog>(`/pos/catalog${market ? `?market=${market}` : ""}`);
-  write(CAT, c);
-  return c;
+type SavedCatalog = { accessKey: string; catalog: Catalog };
+const catalogAccessKey = (user: AdminUser) => JSON.stringify([user.id, user.allowedMarkets, user.allowedLocations]);
+
+export function getCatalog(user: AdminUser | null) {
+  if (!user) return null;
+  const saved = read<SavedCatalog | null>(CAT, null);
+  return saved?.accessKey === catalogAccessKey(user) ? saved.catalog : null;
 }
-export function findInCatalog(raw: string): CatItem | null {
-  const cat = getCatalog();
-  if (!cat) return null;
+
+export async function downloadCatalog(user: AdminUser, signal: AbortSignal): Promise<Catalog> {
+  const catalog = await api<Catalog>("/pos/catalog", { cache: "no-store", signal });
+  if (!signal.aborted) write(CAT, { accessKey: catalogAccessKey(user), catalog });
+  return catalog;
+}
+
+export function findInCatalog(raw: string, cat: Catalog): CatItem | null {
   const m = raw.match(/\/p\/([^/?#]+)/);
   const code = (m ? decodeURIComponent(m[1]) : raw).trim().toLowerCase();
   for (const item of cat.items) {

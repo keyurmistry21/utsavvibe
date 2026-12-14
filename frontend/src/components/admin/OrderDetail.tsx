@@ -4,19 +4,62 @@ import { useCan } from "@/lib/perms";
 import { toast } from "@/lib/toast";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, money, type Order, type Product } from "@/lib/api";
 import { carriers, trackingUrl } from "@/lib/carriers";
-import { Badge } from "./hooks";
+import { Badge, useApi } from "./hooks";
 import { OrderEmails } from "./OrderEmails";
+import { OrderWhatsAppDialog } from "./OrderWhatsAppDialog";
+import { MarketLocationFields } from "./MarketLocationFields";
 import { OrderTimeline } from "./OrderTimeline";
 import { OrderWorkflow } from "./OrderWorkflow";
+import { PickupBookingLink } from "./PickupBookingLink";
 import { NoticeModal, type NoticeOrder } from "./NoticeModal";
 import { ShippingLabel } from "./ShippingLabel";
 import { RefundCard } from "./RefundCard";
 import { External } from "../Icons";
 import { Select } from "../Select";
 import { ProductPicker } from "./ProductPicker";
+
+function OrderStoreLocation({ order, onSaved }: { order: Order; onSaved: () => Promise<unknown> }) {
+  const { data: locations, error } = useApi<{ id: string; name: string }[]>(`/orders/locations?marketId=${encodeURIComponent(order.market.id)}`);
+  const [locationId, setLocationId] = useState(order.locationId ?? "");
+  const currentLocationId = order.locationId ?? null;
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState("");
+  const save = async () => {
+    setSaving(true);
+    setSaveError("");
+    try {
+      await api(`/orders/${order.id}/location`, {
+        method: "PATCH", json: { locationId, previousLocationId: currentLocationId }, toast: false,
+      });
+      await onSaved();
+    } catch (error) {
+      setSaveError((error as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const locationOptions = locations ?? [];
+  const savedLocation = currentLocationId && !locationOptions.some(({ id }) => id === currentLocationId)
+    ? { id: currentLocationId, name: order.locationName ?? "Saved store location" } : null;
+
+  return <div className="card">
+    <MarketLocationFields
+      markets={[order.market]} marketId={order.market.id}
+      marketHint="Sets currency, tax and shipping."
+      locations={savedLocation ? [savedLocation, ...locationOptions] : locationOptions}
+      locationId={locationId} onLocationChange={!saving && locationOptions.length ? setLocationId : undefined}
+      locationPlaceholder={locationOptions.length ? "Unassigned" : locations ? "No locations available" : "Loading locations"}
+      locationError={error || saveError}
+    />
+    <button disabled={saving || !locationId || locationId === currentLocationId} onClick={save}>
+      {saving ? "Saving..." : currentLocationId ? "Save location" : "Assign location"}
+    </button>
+  </div>;
+}
 
 export function OrderDetail({ id }: { id: string }) {
   const router = useRouter();
@@ -31,7 +74,10 @@ export function OrderDetail({ id }: { id: string }) {
   const [notify, setNotify] = useState(true);
   const [emailTick, setEmailTick] = useState(0);
   const [pickupBusy, setPickupBusy] = useState(false);
+  const [fulfilmentBusy, setFulfilmentBusy] = useState(false);
+  const trackingInput = useRef<HTMLInputElement>(null);
   const [pickupNotice, setPickupNotice] = useState<NoticeOrder | null>(null);
+  const [whatsAppOpen, setWhatsAppOpen] = useState(false);
   const [picker, setPicker] = useState<Product[] | null>(null); // catalog while the "Add product" dialog is open
 
   const load = (preserveTracking = false) =>
@@ -43,14 +89,28 @@ export function OrderDetail({ id }: { id: string }) {
     }).catch((e) => setErr(e.message));
   useEffect(() => { load(); }, [id]);
 
-  const run = async (fn: () => Promise<unknown>, ok = "") => {
+  const run = async (fn: () => Promise<unknown>, ok = "", preserveTracking = false) => {
     setErr(""); setMsg("");
-    try { await fn(); if (ok) setMsg(ok); await load(); setEmailTick((t) => t + 1); } catch (e) { setErr((e as Error).message); }
+    try { await fn(); if (ok) setMsg(ok); await load(preserveTracking); setEmailTick((t) => t + 1); } catch (e) { setErr((e as Error).message); }
   };
   const patch = (body: object, ok?: string) => run(() => api(`/orders/${id}`, { method: "PATCH", json: body }), ok);
-  const onEmailSent = () => {
+  const reloadOrderActivity = () => {
     void load(true);
     setEmailTick((tick) => tick + 1);
+  };
+
+  const changeFulfilment = async (action: "delivered" | "cancel_fulfilment") => {
+    if (action === "cancel_fulfilment" &&
+      !confirm("Return this order to unfulfilled? Tracking, labels, and payment will stay on the order.")) return;
+    if (action === "delivered" && o?.status === "open" &&
+      !confirm(o.riskLevel === "high"
+        ? "This order is flagged high risk. Mark it as fulfilled and delivered?"
+        : "This order is still open. Mark it as fulfilled and delivered?")) return;
+    setFulfilmentBusy(true);
+    await run(() => api(`/orders/${id}/activity`, {
+      method: "POST", json: { action, expectedStatus: o?.status }, toast: false,
+    }), action === "delivered" ? "Marked as delivered" : "Fulfilment cancelled", true);
+    setFulfilmentBusy(false);
   };
 
   const setPickupReady = async (ready: boolean) => {
@@ -78,7 +138,15 @@ export function OrderDetail({ id }: { id: string }) {
   const region = o.market.regions?.find((r) => r.code === addr.region)?.name ?? addr.region;
   const isDraft = o.status === "draft";
   const paid = o.paymentStatus === "paid";
+  const canManage = can("orders.manage");
+  const fulfilled = o.status === "fulfilled";
+  const showFulfilmentActions = o.status === "open" || fulfilled;
   const activeOpen = o.status === "open" && !o.archivedAt;
+  const deliveryDisabledReason = !canManage ? "You need permission to manage orders"
+    : o.fulfillmentStatus === "delivered" ? "Order already marked as delivered"
+    : !fulfilled && o.archivedAt ? "Unarchive the order before fulfilling it"
+    : !fulfilled && !paid ? "Collect payment before marking this order as delivered"
+    : undefined;
   const pickupAvailable = activeOpen && o.items.some((item) => item.physical);
   const pickupReady = pickupAvailable ? o.pickupReadyAt : null;
   const noticeOrder = { id, number: o.number, email: o.customer?.email ?? null };
@@ -97,9 +165,12 @@ export function OrderDetail({ id }: { id: string }) {
           <h2 style={{ display: "inline", marginRight: 12 }}>#{o.number}</h2>
           <Badge value={o.orderStatus ?? o.status} /> <Badge value={o.fulfillmentStatus ?? o.displayStatus ?? o.status} /> <Badge value={o.displayPaymentStatus ?? o.paymentStatus} />
           <div className="muted">{new Date(o.createdAt).toLocaleString()} · {o.market.name}{o.paymentMethod ? ` · ${paid ? "paid by " : ""}${o.paymentMethod.replace("_", " ")}` : ""}</div>
+          <div className="muted"><b>Store location</b> {o.locationName ?? "Unassigned"}</div>
         </div>
         <span className="headtools">
-          {isDraft && <Link href={`/admin/orders/${id}/edit`} className="btn-link primary">Edit draft</Link>}
+          {!isDraft && canManage && <button onClick={() => setWhatsAppOpen(true)}>WhatsApp reminder</button>}
+          {isDraft && (can("orders.manage") || can("orders.create")) &&
+            <Link href={`/admin/orders/${id}/edit`} className="btn-link primary">Edit draft</Link>}
           {!isDraft && can("orders.manage") && <button onClick={() => run(() => api(`/orders/${id}/archive`, { method: "PATCH", json: { archived: !o.archivedAt } }))}>
             {o.archivedAt ? "Unarchive order" : "Archive order"}
           </button>}
@@ -117,13 +188,44 @@ export function OrderDetail({ id }: { id: string }) {
 
       <div className="cols">
         <div>
-          <div className="card">
-            <h3>Items</h3>
-            <table>
-              <tbody>
-                {o.items.map((i) => <tr key={i.id}><td>{i.title}{!!i.fulfilledQuantity && o.status !== "fulfilled" && <div className="muted">{i.fulfilledQuantity} of {i.quantity} fulfilled</div>}</td><td>{money(i.unitPrice, o.currency)} × {i.quantity}</td><td style={{ textAlign: "right" }}>{money(i.unitPrice * i.quantity, o.currency)}</td>{editable && <td style={{ textAlign: "right", width: 1 }}>{o.items.length > 1 && <button className="btn-link" onClick={() => confirm(`Remove ${i.title} from this order?`) && run(() => api(`/orders/${id}/items/${i.id}`, { method: "DELETE" }), "Item removed")}>Remove</button>}</td>}</tr>)}
-              </tbody>
-            </table>
+          <div className="card order-items-card">
+            <div className="cardhead">
+              <div className="order-fulfilment-heading">
+                <h3>Items</h3>
+                {showFulfilmentActions && <Badge value={o.fulfillmentStatus ?? o.status} />}
+              </div>
+              {showFulfilmentActions && <div className="order-fulfilment-actions" role="group" aria-label="Fulfilment actions">
+                <Select className="order-fulfilment-menu" value="" fallbackLabel="More actions"
+                  aria-label="More fulfilment actions" disabled={fulfilmentBusy}
+                  onChange={(event) => {
+                    if (event.target.value === "slip") {
+                      window.open(`/admin/orders/${id}/label?type=slip`, "_blank", "noopener,noreferrer");
+                    } else void changeFulfilment("cancel_fulfilment");
+                  }}>
+                  <option value="slip">Print packing slip</option>
+                  {canManage && fulfilled && <option value="cancel">Cancel fulfilment</option>}
+                </Select>
+                <span title={deliveryDisabledReason}>
+                  <button disabled={fulfilmentBusy || !!deliveryDisabledReason}
+                    onClick={() => void changeFulfilment("delivered")}>Mark as delivered</button>
+                </span>
+                {canManage && <button className="primary" onClick={() => {
+                  trackingInput.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+                  trackingInput.current?.focus({ preventScroll: true });
+                }}>{o.trackingNumber ? "Edit tracking" : "Add tracking"}</button>}
+              </div>}
+            </div>
+            {fulfilled && (o.shippedAt || o.locationName) && <p className="muted order-fulfilment-summary">
+              {o.shippedAt && <span>Fulfilled {new Date(o.shippedAt).toLocaleDateString()}</span>}
+              {o.locationName && <span>{o.locationName}</span>}
+            </p>}
+            <div className="order-items-lines">
+              <table>
+                <tbody>
+                  {o.items.map((i) => <tr key={i.id}><td>{i.title}{!!i.fulfilledQuantity && o.status !== "fulfilled" && <div className="muted">{i.fulfilledQuantity} of {i.quantity} fulfilled</div>}</td><td>{money(i.unitPrice, o.currency)} × {i.quantity}</td><td style={{ textAlign: "right" }}>{money(i.unitPrice * i.quantity, o.currency)}</td>{editable && <td style={{ textAlign: "right", width: 1 }}>{o.items.length > 1 && <button className="btn-link" onClick={() => confirm(`Remove ${i.title} from this order?`) && run(() => api(`/orders/${id}/items/${i.id}`, { method: "DELETE" }), "Item removed")}>Remove</button>}</td>}</tr>)}
+                </tbody>
+              </table>
+            </div>
             {editable && <p style={{ marginTop: 8 }}><button onClick={() => api<Product[]>("/products").then(setPicker).catch((e) => setErr(e.message))}>Add product</button></p>}
             {picker && <ProductPicker products={picker} market={o.market} inOrder={new Set(o.items.map((i) => i.variantId).filter(Boolean) as string[])} onClose={() => setPicker(null)} onAdd={(items) => { setPicker(null); run(async () => { for (const it of items) await api(`/orders/${id}/items`, { method: "POST", json: { variantId: it.variantId, quantity: 1 } }); }, `${items.length} product${items.length > 1 ? "s" : ""} added`); }} />}
             <div className="totals">
@@ -148,6 +250,7 @@ export function OrderDetail({ id }: { id: string }) {
               {pickupReady && <button disabled={pickupBusy || !noticeOrder.email} title={noticeOrder.email ? undefined : "This order has no customer email address"}
                 onClick={() => openPickupEmail(noticeOrder)}>Send pickup email</button>}
             </div>}
+            {canManage && !o.shippedAt && <PickupBookingLink key={o.id + ":" + o.locationId} orderId={o.id} hasLocation={!!o.locationId} />}
           </section>}
 
           {isDraft ? (
@@ -180,7 +283,8 @@ export function OrderDetail({ id }: { id: string }) {
                 </div>
               )}
               <p style={{ marginTop: 12 }}>
-                <Link href={`/admin/orders/${id}/edit`} className="btn-link">Edit draft</Link>{" "}
+                {(can("orders.manage") || can("orders.create")) &&
+                  <Link href={`/admin/orders/${id}/edit`} className="btn-link">Edit draft</Link>}{" "}
                 <button onClick={() => confirm("Delete this draft?") && run(async () => { await api(`/drafts/${id}`, { method: "DELETE" }); router.push("/admin/orders?status=draft"); })}>Delete draft</button>
               </p>
             </div>
@@ -193,7 +297,7 @@ export function OrderDetail({ id }: { id: string }) {
                     <option value="">Select…</option>{carriers.map((c) => <option key={c.name}>{c.name}</option>)}
                   </Select>
                 </div>
-                <div className="field"><label>Tracking number</label><input value={ship.trackingNumber} onChange={(e) => setShip({ ...ship, trackingNumber: e.target.value })} /></div>
+                <div className="field"><label htmlFor="order-tracking-number">Tracking number</label><input id="order-tracking-number" ref={trackingInput} value={ship.trackingNumber} onChange={(e) => setShip({ ...ship, trackingNumber: e.target.value })} /></div>
                 <div className="field"><label>Package weight (g)</label><input type="number" min={0} value={ship.weight} onChange={(e) => setShip({ ...ship, weight: e.target.value })} /></div>
               </div>
               {o.trackingNumber && trackingUrl(o.carrier, o.trackingNumber) && <p><a className="lnk" href={trackingUrl(o.carrier, o.trackingNumber)!} target="_blank" rel="noreferrer">Track package<External /></a></p>}
@@ -223,12 +327,30 @@ export function OrderDetail({ id }: { id: string }) {
           {!isDraft && can("orders.refund") && <RefundCard order={o} onDone={() => run(async () => {}, "Refund recorded")} />}
 
           {pickupNotice && <NoticeModal orders={[pickupNotice]} initialType="pickup_ready" onClose={() => setPickupNotice(null)}
-            onDone={onEmailSent} />}
+            onDone={reloadOrderActivity} />}
 
-          <OrderEmails order={noticeOrder} paid={paid} draft={isDraft} tick={emailTick} onChanged={onEmailSent} />
+          <OrderEmails order={noticeOrder} paid={paid} draft={isDraft} tick={emailTick} onChanged={reloadOrderActivity} />
         </div>
 
-        <div>
+        <aside>
+          {pickupAvailable && can("orders.manage") ? (
+            <OrderStoreLocation key={`${o.id}:${o.locationId ?? ""}`} order={o} onSaved={async () => {
+              setMsg("Store location saved.");
+              await load(true);
+              setEmailTick((tick) => tick + 1);
+            }} />
+          ) : (
+            <div className="card">
+              <MarketLocationFields
+                markets={[o.market]} marketId={o.market.id}
+                marketHint="Sets currency, tax and shipping."
+                locations={o.locationName ? [{ id: o.locationId ?? o.locationName, name: o.locationName }] : []}
+                locationId={o.locationName ? o.locationId ?? o.locationName : ""} locationPlaceholder="Unassigned"
+              />
+              {isDraft && (can("orders.manage") || can("orders.create")) &&
+                <Link href={`/admin/orders/${id}/edit`} className="btn-link">Edit draft</Link>}
+            </div>
+          )}
           <div className="card">
             <h3>Customer</h3>
             <div>{o.customer?.name}</div>
@@ -252,9 +374,10 @@ export function OrderDetail({ id }: { id: string }) {
             </div>
             {isDraft && <p className="muted">Edit notes and tags in the draft editor.</p>}
           </div>
-        </div>
+        </aside>
       </div>
       <OrderTimeline key={id} orderId={id} tick={emailTick} />
+      {whatsAppOpen && <OrderWhatsAppDialog orders={[o]} onClose={() => setWhatsAppOpen(false)} />}
     </>
   );
 }

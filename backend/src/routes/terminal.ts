@@ -3,7 +3,8 @@ import { z } from "zod";
 import { prisma } from "../db.js";
 import { stripe } from "../stripe.js";
 import { audit } from "../audit.js";
-import { assertMarketAllowed } from "../auth.js";
+import { ownOrdersId, scopeLocations } from "../auth.js";
+import { catalogAccess } from "../catalogAccess.js";
 import { settlePaidOrder } from "./store.js";
 
 // Stripe Terminal: take card payments in person on a Stripe card reader (or Stripe's simulated reader in test mode).
@@ -22,8 +23,16 @@ terminalRouter.post("/connection-token", async (_req, res) => {
   res.json({ secret: t.secret });
 });
 
-async function posOrder(id: string) {
-  const o = await prisma.order.findFirst({ where: { id, channel: "in_store" }, include: { items: true, market: true } });
+async function posOrder(req: Parameters<typeof ownOrdersId>[0], id: string) {
+  const { marketIds } = await catalogAccess(req);
+  const locations = scopeLocations(req);
+  const seller = ownOrdersId(req);
+  const o = await prisma.order.findFirst({ where: {
+    id, channel: "in_store",
+    ...(marketIds && { marketId: { in: marketIds } }),
+    ...(locations && { locationId: { in: locations } }),
+    ...(seller && { OR: [{ createdById: seller }, { salespersonId: seller }] }),
+  }, include: { items: true, market: true } });
   if (!o) throw bad("not found", 404);
   return o;
 }
@@ -31,8 +40,7 @@ async function posOrder(id: string) {
 // PaymentIntent for the card reader, amount and currency taken from our order (never from the browser).
 terminalRouter.post("/payment-intent", async (req, res) => {
   const { orderId } = z.object({ orderId: z.string() }).parse(req.body);
-  const o = await posOrder(orderId);
-  await assertMarketAllowed(req, o.marketId);
+  const o = await posOrder(req, orderId);
   if (o.status !== "draft" || o.paymentStatus !== "pending") throw bad("This sale is not waiting for payment", 409);
   if (o.total < 50) throw bad("Card payments need at least 0.50");
   // card_present is what the Terminal SDK needs; the SDK's typings in this version don't list it, so the params go in untyped
@@ -45,8 +53,7 @@ terminalRouter.post("/payment-intent", async (req, res) => {
 // After the reader says it worked: check with Stripe (never trust the browser) and mark the order paid.
 terminalRouter.post("/confirm", async (req, res) => {
   const { orderId } = z.object({ orderId: z.string() }).parse(req.body);
-  const o = await posOrder(orderId);
-  await assertMarketAllowed(req, o.marketId);
+  const o = await posOrder(req, orderId);
   if (o.paymentStatus === "paid") return void res.json({ paid: true, number: o.number });
   if (!o.stripePaymentIntentId) throw bad("No card payment was started for this sale", 409);
   const pi = await stripe().paymentIntents.retrieve(o.stripePaymentIntentId);
@@ -59,7 +66,7 @@ terminalRouter.post("/confirm", async (req, res) => {
 // Customer walked away or the card was declined: stop the reader payment and close the sale.
 terminalRouter.post("/cancel", async (req, res) => {
   const { orderId } = z.object({ orderId: z.string() }).parse(req.body);
-  const o = await posOrder(orderId);
+  const o = await posOrder(req, orderId);
   if (o.paymentStatus === "paid") throw bad("This sale is already paid", 409);
   if (o.stripePaymentIntentId) await stripe().paymentIntents.cancel(o.stripePaymentIntentId).catch(() => {});
   await prisma.order.update({ where: { id: o.id }, data: { status: "cancelled", paymentStatus: "failed" } });

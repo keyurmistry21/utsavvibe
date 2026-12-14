@@ -1,14 +1,15 @@
 import { Router } from "express";
 import type { Request } from "express";
-import { assertMarketAllowed, orderScopeParam, actor } from "../auth.js";
+import { assertLocationAllowed, assertMarketAllowed, orderScopeParam, actor, scopeLocations } from "../auth.js";
 import { auditOrder } from "../audit.js";
 import { z } from "zod";
-import { prisma, nextOrderNumber } from "../db.js";
+import { prisma, nextOrderNumber, parseJson } from "../db.js";
 import { priceTotals, pickShipping, taxRateFor, taxBreakdownFor } from "../money.js";
-import { canSell, shouldDecrement, takeStock, allocateSale } from "../stock.js";
+import { activeLocationsForMarket, canSell, shouldDecrement, takeStock, allocateSale, marketOfLocation } from "../stock.js";
 import { createCheckoutSession } from "../checkout.js";
 import { stripe } from "../stripe.js";
 import { sendOrderConfirmation, sendPaymentLinkEmail } from "../orderEmails.js";
+import { catalogAccess, assertCatalogMarket } from "../catalogAccess.js";
 
 // Draft orders: staff-created orders (phone/WhatsApp/wholesale). Become real orders once paid.
 export const draftsRouter = Router();
@@ -17,6 +18,7 @@ const bad = (msg: string, status = 400) => Object.assign(new Error(msg), { statu
 
 const draftInput = z.object({
   marketId: z.string(),
+  locationId: z.string().min(1).max(100).nullable().optional(),
   // staff can save a draft with only products; customer and address are needed before collecting payment
   customerId: z.string().nullable().optional(),
   // catalog item (variantId, price optional override) or custom item (title + price, no stock tracking)
@@ -63,16 +65,17 @@ type DraftInput = z.infer<typeof draftInput>;
 async function build(d: DraftInput, req: Request) {
   const market = await prisma.market.findUnique({ where: { id: d.marketId }, include: { shippingRates: true, regions: true } });
   if (!market) throw bad("unknown market");
-  await assertMarketAllowed(req, market.id); // staff may only create orders in markets an admin allowed
+  const { marketIds } = await catalogAccess(req);
+  assertCatalogMarket(marketIds, market.id);
   const lines = [];
   for (const it of d.items) {
     if (!it.variantId) {
       lines.push({ variantId: null as string | null, title: it.title!, quantity: it.quantity, unitPrice: it.unitPrice!, taxable: it.taxable ?? true, physical: it.physical ?? true, weightG: it.weightG ?? 0 });
       continue;
     }
-    const v = await prisma.variant.findUnique({ where: { id: it.variantId }, include: { product: true, prices: { where: { marketId: market.id } } } });
+    const v = await prisma.variant.findUnique({ where: { id: it.variantId }, include: { product: { include: { markets: { where: { marketId: market.id }, select: { marketId: true } } } }, prices: { where: { marketId: market.id } } } });
     if (v?.product.isGiftCard) throw Object.assign(new Error("Gift cards can't be added to draft orders. Create one under Gift cards instead."), { status: 400 });
-    if (!v) throw bad("item not found");
+    if (!v || (marketIds && !v.product.markets.length)) throw bad("Item not found in your assigned market", 404);
     const unitPrice = it.unitPrice ?? v.prices[0]?.amount;
     if (unitPrice == null) throw bad(`"${v.product.title}" has no price in ${market.name}. Set a custom price.`);
     lines.push({
@@ -98,11 +101,31 @@ async function build(d: DraftInput, req: Request) {
   return { market, customer, taxRateBps, lines, subtotal, shipping, shippingRateName: ship.rate?.name ?? "Shipping", ...t };
 }
 
+async function draftLocation(req: Request, marketId: string, locationId: string | null | undefined) {
+  if (locationId === undefined) return {};
+  if (locationId === null) return { locationId: null, locationName: null };
+  assertLocationAllowed(req, locationId);
+  const location = await prisma.location.findFirst({
+    where: { id: locationId, active: true },
+    select: { id: true, name: true, marketId: true, country: true },
+  });
+  if (!location || await marketOfLocation(prisma, location) !== marketId) {
+    throw bad("Choose an available store location for this market");
+  }
+  return { locationId: location.id, locationName: location.name };
+}
+
 // Name printed on the label: the address contact if given, else the customer.
 const shipName = (d: DraftInput, customerName?: string | null) => `${d.address.firstName ?? ""} ${d.address.lastName ?? ""}`.trim() || customerName || "";
 
 const include = { items: true, customer: true, market: { include: { regions: true } } } as const;
 draftsRouter.param("id", orderScopeParam);
+
+draftsRouter.get("/locations", async (req, res) => {
+  const { marketId } = z.object({ marketId: z.string().min(1) }).parse(req.query);
+  await assertMarketAllowed(req, marketId);
+  res.json(await activeLocationsForMarket(prisma, marketId, scopeLocations(req)));
+});
 
 draftsRouter.post("/quote", async (req, res) => {
   const d = draftInput.parse(req.body);
@@ -113,6 +136,7 @@ draftsRouter.post("/quote", async (req, res) => {
 draftsRouter.post("/", async (req, res) => {
   const d = draftInput.parse(req.body);
   const b = await build(d, req);
+  const location = await draftLocation(req, b.market.id, d.locationId);
   const order = await prisma.$transaction(async (tx) => {
     return tx.order.create({
       data: {
@@ -121,6 +145,7 @@ draftsRouter.post("/", async (req, res) => {
         status: "draft",
         customerId: b.customer?.id ?? null,
         marketId: b.market.id,
+        ...location,
         currency: b.market.currency,
         subtotal: b.subtotal,
         discount: b.discount,
@@ -149,38 +174,68 @@ async function getDraft(id: string) {
 }
 
 draftsRouter.put("/:id", async (req, res) => {
-  await getDraft(req.params.id);
+  const draft = await getDraft(req.params.id);
   const d = draftInput.parse(req.body);
   const b = await build(d, req);
-  const order = await prisma.$transaction(async (tx) => {
-    await tx.orderItem.deleteMany({ where: { orderId: req.params.id } });
-    return tx.order.update({
-      where: { id: req.params.id },
-      data: {
-        customerId: b.customer?.id ?? null,
-        marketId: b.market.id,
-        currency: b.market.currency,
-        subtotal: b.subtotal,
-        discount: b.discount,
-        discountNote: d.discountNote || null,
-        tax: b.tax,
-        taxBreakdown: taxBreakdownFor(b.market, d.address.region || undefined, b.tax),
-        shipping: b.shipping,
-        total: b.total,
-        shippingName: shipName(d, b.customer?.name),
-        shippingAddress: JSON.stringify(d.address),
-        notes: d.notes,
-        tags: JSON.stringify(d.tags),
-        // prices changed, so any earlier payment link is stale
-        paymentLinkUrl: null,
-        stripeSessionId: null,
-        items: { create: b.lines },
-      },
-      include,
-    });
+  const marketChanged = draft.marketId !== b.market.id;
+  if (marketChanged) {
+    if (!b.market.active) throw bad("Choose an active market");
+    if (d.address.country && !parseJson<string[]>(b.market.countries, []).includes(d.address.country)) {
+      throw bad("Choose an address in the new market");
+    }
+    if (d.address.region && !b.market.regions.some((region) => region.code === d.address.region?.toUpperCase())) {
+      throw bad("Choose a state or province in the new market");
+    }
+  }
+  const locationId = d.locationId === undefined && marketChanged ? null : d.locationId;
+  const location = await draftLocation(req, b.market.id, locationId);
+  if (draft.stripeSessionId) await expireDraftSession(draft.stripeSessionId);
+  const order = await prisma.order.update({
+    where: {
+      id: draft.id, status: "draft", paymentStatus: "pending", marketId: draft.marketId,
+      OR: [{ stripeSessionId: draft.stripeSessionId }, { stripeSessionId: null }],
+    },
+    data: {
+      customerId: b.customer?.id ?? null,
+      marketId: b.market.id,
+      ...location,
+      currency: b.market.currency,
+      subtotal: b.subtotal,
+      discount: b.discount,
+      discountNote: d.discountNote || null,
+      tax: b.tax,
+      taxBreakdown: taxBreakdownFor(b.market, d.address.region || undefined, b.tax),
+      shipping: b.shipping,
+      total: b.total,
+      shippingName: shipName(d, b.customer?.name),
+      shippingAddress: JSON.stringify(d.address),
+      notes: d.notes,
+      tags: JSON.stringify(d.tags),
+      // prices changed, so any earlier payment link is stale
+      paymentLinkUrl: null,
+      stripeSessionId: null,
+      items: { deleteMany: {}, create: b.lines },
+    },
+    include,
+  }).catch((error) => {
+    if (error.code === "P2025") throw bad("The draft changed. Refresh it before saving.", 409);
+    throw error;
   });
+  if (marketChanged) await auditOrder(req, order, "order_market_changed", `${draft.market.name} to ${b.market.name}`);
   res.json(order);
 });
+
+async function expireDraftSession(sessionId: string) {
+  const sessions = stripe().checkout.sessions;
+  try {
+    await sessions.expire(sessionId);
+  } catch {
+    const session = await sessions.retrieve(sessionId).catch(() => null);
+    if (session?.status !== "expired") {
+      throw bad("The existing payment link could not be closed. Check its payment status before saving.", 409);
+    }
+  }
+}
 
 // Create a Stripe-hosted payment link the staff member can send to the customer.
 // Tax depends on the destination, so regions must be known before money changes hands.
@@ -193,7 +248,7 @@ function assertReady(o: Awaited<ReturnType<typeof getDraft>>, needEmail: boolean
 draftsRouter.post("/:id/payment-link", async (req, res) => {
   const o = await getDraft(req.params.id);
   assertReady(o, true);
-  if (o.stripeSessionId) await stripe().checkout.sessions.expire(o.stripeSessionId).catch(() => {});
+  if (o.stripeSessionId) await expireDraftSession(o.stripeSessionId);
   const session = await createCheckoutSession({
     orderId: o.id,
     orderNumber: o.number,
@@ -210,7 +265,17 @@ draftsRouter.post("/:id/payment-link", async (req, res) => {
     email: o.customer!.email!,
     expiresInHours: 24,
   });
-  await prisma.order.update({ where: { id: o.id }, data: { paymentLinkUrl: session.url, stripeSessionId: session.id, paymentExpiredAt: null } });
+  const linked = await prisma.order.updateMany({
+    where: {
+      id: o.id, status: "draft", paymentStatus: "pending", marketId: o.marketId,
+      OR: [{ stripeSessionId: o.stripeSessionId }, { stripeSessionId: null }],
+    },
+    data: { paymentLinkUrl: session.url, stripeSessionId: session.id, paymentExpiredAt: null },
+  });
+  if (!linked.count) {
+    await expireDraftSession(session.id);
+    throw bad("The draft changed. Refresh it before creating a payment link.", 409);
+  }
   await auditOrder(req, o, "order_payment_link_created");
   res.json({ url: session.url, expiresInHours: 24 });
 });
@@ -226,7 +291,14 @@ async function convertDraft(id: string, paid: { method: "cash" | "bank_transfer"
       if (!v || !canSell(v.product, v.inventory, i.quantity)) throw bad(`insufficient stock for ${i.title}`, 409);
       if (shouldDecrement(v.product)) { await takeStock(tx, i.variantId, i.quantity, o.marketId); await allocateSale(tx, i.variantId, i.quantity, o.marketId, o.locationId); }
     }
-    return tx.order.update({ where: { id: o.id }, data: paid ? { status: "open", paymentStatus: "paid", paymentMethod: paid.method } : { status: "open", paymentStatus: "pending" }, include });
+    return tx.order.update({
+      where: { id: o.id, status: "draft", paymentStatus: "pending", marketId: o.marketId },
+      data: paid ? { status: "open", paymentStatus: "paid", paymentMethod: paid.method } : { status: "open", paymentStatus: "pending" },
+      include,
+    }).catch((error) => {
+      if (error.code === "P2025") throw bad("The draft changed. Refresh it before creating the order.", 409);
+      throw error;
+    });
   });
   if (paid && o.stripeSessionId) await stripe().checkout.sessions.expire(o.stripeSessionId).catch(() => {});
   return order;
