@@ -62,6 +62,18 @@ Dev emails land in the local inbox at http://localhost:8026 (Mailpit). For real 
 ### Stripe
 Add `STRIPE_SECRET_KEY` / `STRIPE_WEBHOOK_SECRET` to `backend/.env` when ready (without them checkout shows "STRIPE_SECRET_KEY not set"). Local webhook: `stripe listen --forward-to localhost:4000/api/webhooks/stripe`. Other optional keys (Instagram, Meta, SMS, card reader) are listed at the bottom of `backend/.env.example`.
 
+## Staging deployment
+
+The `Deploy staging` workflow typechecks pushes to `main`, then deploys over SSH using the GitHub environment `staging`. It can also be started manually.
+
+In **Settings → Environments → staging**, configure these environment secrets (repository Actions secrets are also supported):
+
+- `STAGING_SSH_KEY`: the private SSH key authorized for the server's `deploy` account.
+- `STAGING_HOST`: the staging server's SSH hostname or IP address.
+- `STAGING_KNOWN_HOSTS`: the server's `known_hosts` entry, verified against its SSH host key through a trusted channel.
+
+The server must restrict this key to running `~/deploy.sh` via an SSH forced command. The workflow does not send a remote command. Missing secrets stop deployment with a configuration error; no secret values are printed. After configuring the secrets and merging workflow changes, start a new workflow run.
+
 ## Rules
 - Money = integer minor units (pence/cents).
 - Prices are manual per variant per market; tax + shipping are per market.
