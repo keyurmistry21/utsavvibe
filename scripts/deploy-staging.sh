@@ -10,6 +10,9 @@ npm ci
 npm run db:push
 npm -w frontend run build
 
+# staging-only setting: where the admin links to the fake inbox (backend/.env is not in git)
+grep -q '^MAILPIT_URL=' backend/.env || echo 'MAILPIT_URL=https://mail.staging.utsavvibe.com' >> backend/.env
+
 # starts the apps if pm2 has none (first run, reboot, fresh daemon), restarts them otherwise
 pm2 startOrRestart ecosystem.config.cjs --update-env
 pm2 save
