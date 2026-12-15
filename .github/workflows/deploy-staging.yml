@@ -38,6 +38,10 @@ jobs:
           SSH_HOST: ${{ secrets.STAGING_HOST }}
           KNOWN_HOSTS: ${{ secrets.STAGING_KNOWN_HOSTS }}
         run: |
+          if [ -z "$SSH_KEY" ] || [ -z "$SSH_HOST" ] || [ -z "$KNOWN_HOSTS" ]; then
+            echo "::warning::Deploy skipped: set the repo secrets STAGING_SSH_KEY, STAGING_HOST and STAGING_KNOWN_HOSTS (step 13b of the staging guide)."
+            exit 0
+          fi
           install -m 700 -d ~/.ssh
           printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key && chmod 600 ~/.ssh/deploy_key
           printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
