@@ -17,7 +17,7 @@ pm2 status
 
 # wait up to 60s for the API, then the site; print the app logs if either never answers
 wait_for() { for _ in $(seq 1 30); do curl -fsS -o /dev/null "$1" && return 0; sleep 2; done; return 1; }
-if wait_for http://127.0.0.1:4000/api/store/markets && wait_for http://127.0.0.1:5173/uk; then
+if wait_for http://127.0.0.1:4000/api/store/markets && wait_for http://127.0.0.1:5173/; then
   echo "api ok, web ok"
 else
   echo "---- health check failed: last app logs ----"
