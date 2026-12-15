@@ -45,7 +45,7 @@ settingsRouter.put("/ship-from", async (req, res) => {
 });
 
 settingsRouter.get("/email-status", (_req, res) => {
-  res.json({ configured: mailConfigured(), from: process.env.MAIL_FROM ?? null, host: process.env.SMTP_HOST ?? null, dev: /^(localhost|127\.0\.0\.1)$/.test(process.env.SMTP_HOST ?? "") });
+  res.json({ configured: mailConfigured(), from: process.env.MAIL_FROM ?? null, host: process.env.SMTP_HOST ?? null, dev: /^(localhost|127\.0\.0\.1)$/.test(process.env.SMTP_HOST ?? ""), inboxUrl: process.env.MAILPIT_URL || "http://localhost:8026" });
 });
 
 // Only to the signed-in admin's own address, so this can't be used to send mail to strangers.

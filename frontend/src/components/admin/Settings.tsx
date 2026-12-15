@@ -86,7 +86,7 @@ export function Appearance() {
 }
 
 export function EmailSettings() {
-  const [st, setSt] = useState<{ configured: boolean; from: string | null; host: string | null; dev: boolean } | null>(null);
+  const [st, setSt] = useState<{ configured: boolean; from: string | null; host: string | null; dev: boolean; inboxUrl?: string } | null>(null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   useEffect(() => { api<NonNullable<typeof st>>("/settings/email-status").then(setSt).catch(() => {}); }, []);
@@ -102,7 +102,7 @@ export function EmailSettings() {
       {!st ? <p className="muted">Checking…</p> : st.configured ? (
         <>
           <p>Order confirmations and payment links are sent from <b>{st.from ?? "the default sender"}</b> via <b>{st.host}</b>.</p>
-          {st.dev && <p className="muted">This is the local test setup: emails are caught by a fake inbox and never reach real customers. Open it at <a className="lnk" href="http://localhost:8026" target="_blank" rel="noreferrer">localhost:8026</a>.</p>}
+          {st.dev && <p className="muted">This is a test setup: emails are caught by a fake inbox and never reach real customers. Open it at <a className="lnk" href={st.inboxUrl ?? "http://localhost:8026"} target="_blank" rel="noreferrer">{(st.inboxUrl ?? "http://localhost:8026").replace(/^https?:\/\//, "")}</a>.</p>}
           {msg && <div className={msg.ok ? "okmsg" : "error"}>{msg.text}</div>}
           <button disabled={busy} onClick={test}>{busy ? "Sending…" : "Send a test email to me"}</button>
         </>
