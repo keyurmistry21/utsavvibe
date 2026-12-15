@@ -268,7 +268,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
             ))}
           </div>
         </nav>
-        <main className={`content ${path === "/admin" ? "is-home" : ""}`}><div className="inner">{needs && !can(needs) ? <NoAccess /> : children}</div></main>
+        <main className={`content ${path === "/admin" ? "is-home" : ""} ${path.startsWith("/admin/reports") ? "is-reports" : ""}`}><div className="inner">{needs && !can(needs) ? <NoAccess /> : children}</div></main>
       </div>
       <ToastHost />
     </div>
