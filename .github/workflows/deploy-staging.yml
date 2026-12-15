@@ -30,6 +30,7 @@ jobs:
   deploy:
     needs: check
     runs-on: ubuntu-latest
+    environment: staging
     timeout-minutes: 20
     steps:
       - name: Deploy over SSH
@@ -38,6 +39,16 @@ jobs:
           SSH_HOST: ${{ secrets.STAGING_HOST }}
           KNOWN_HOSTS: ${{ secrets.STAGING_KNOWN_HOSTS }}
         run: |
+          missing=0
+          for name in SSH_KEY SSH_HOST KNOWN_HOSTS; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Missing deployment input $name. Configure STAGING_SSH_KEY, STAGING_HOST, and STAGING_KNOWN_HOSTS in the staging environment or repository Actions secrets."
+              missing=1
+            fi
+          done
+          if [ "$missing" -ne 0 ]; then
+            exit 1
+          fi
           install -m 700 -d ~/.ssh
           printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key && chmod 600 ~/.ssh/deploy_key
           printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
