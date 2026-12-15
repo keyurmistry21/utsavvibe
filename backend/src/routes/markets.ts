@@ -66,3 +66,18 @@ marketsRouter.put("/:id", async (req, res) => {
   });
   res.json(shape(m));
 });
+
+// Delete a market. Prices, stock, packaging and product listings of that market go with it (cascade).
+// A market that has orders can't be deleted (order history keeps its currency and tax): set it inactive instead.
+marketsRouter.delete("/:id", async (req, res) => {
+  if (scopeCodes(req)) return void res.status(403).json({ error: "An admin hasn't given you access to delete markets." });
+  const cur = await prisma.market.findUnique({ where: { id: req.params.id }, select: { id: true, name: true } });
+  if (!cur) return void res.status(404).json({ error: "Market not found." });
+  const orders = await prisma.order.count({ where: { marketId: cur.id } });
+  if (orders) return void res.status(409).json({ error: `${cur.name} has ${orders} order${orders === 1 ? "" : "s"}, so it can't be deleted. Untick "Active" to stop selling there instead.` });
+  await prisma.$transaction(async (tx) => {
+    await tx.location.updateMany({ where: { marketId: cur.id }, data: { marketId: null, regionCode: null } });
+    await tx.market.delete({ where: { id: cur.id } });
+  });
+  res.json({ ok: true });
+});

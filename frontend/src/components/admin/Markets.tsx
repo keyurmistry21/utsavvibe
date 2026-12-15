@@ -18,7 +18,7 @@ const blankMarket = (): Draft => ({
   shippingRates: [{ name: "Standard", amount: 0, freeOverAmount: null, minDays: null, maxDays: null }],
 });
 
-function MarketEditor({ initial, onDone }: { initial: Draft; onDone: () => void }) {
+function MarketEditor({ initial, onDone, canDelete }: { initial: Draft; onDone: () => void; canDelete: boolean }) {
   const [m, setM] = useState(initial);
   const [err, setErr] = useState("");
   const setRegion = (i: number, patch: Partial<Region>) => setM({ ...m, regions: m.regions.map((r, j) => (j === i ? { ...r, ...patch } : r)) });
@@ -67,6 +67,18 @@ function MarketEditor({ initial, onDone }: { initial: Draft; onDone: () => void 
     }
   };
   const { guard, allow } = useUnsavedGuard(dirty, save);
+  const remove = async () => {
+    if (!confirm(`Delete the ${m.name} market?\n\nIts prices, stock counts and product listings for this market are removed too. This can't be undone.`)) return;
+    setErr("");
+    try {
+      await api(`/markets/${m.id}`, { method: "DELETE" });
+      allow();
+      toast.success("Market deleted");
+      onDone();
+    } catch (e) {
+      setErr((e as Error).message);
+    }
+  };
   const cancel = () => { if (dirty && !confirm("Discard your changes?")) return; allow(); onDone(); };
   const discard = () => { if (!confirm("Discard your changes and go back to the saved version?")) return; setM(initial); setErr(""); val.reset(); toast.info("Changes discarded"); };
 
@@ -115,7 +127,7 @@ function MarketEditor({ initial, onDone }: { initial: Draft; onDone: () => void 
       <button onClick={() => setM({ ...m, shippingRates: [...m.shippingRates, { name: "", amount: 0, freeOverAmount: null, minDays: null, maxDays: null }] })}><Plus />Add rate</button>
       <FieldError k="rates" msg={val.err("rates")} />
       {err && <div className="error">{err}</div>}
-      <p><button className="primary" onClick={save}>Save market</button> {dirty ? <button onClick={discard}>Discard</button> : <button onClick={cancel}>Back</button>}</p>
+      <p><button className="primary" onClick={save}>Save market</button> {dirty ? <button onClick={discard}>Discard</button> : <button onClick={cancel}>Back</button>}{m.id && canDelete && <button className="danger" style={{ float: "right" }} onClick={remove}>Delete market</button>}</p>
     </div>
   );
 }
@@ -152,7 +164,7 @@ export function Markets() {
         {!limited && <button className="primary" onClick={() => setEditing(blankMarket())}>Add market</button>}
       </div>
       {error && <div className="error">{error}</div>}
-      {editing && <MarketEditor key={editing.id ?? "new"} initial={editing} onDone={done} />}
+      {editing && <MarketEditor key={editing.id ?? "new"} initial={editing} onDone={done} canDelete={!limited} />}
       {!editing && (
         <>
           <Banner title="Markets summary" ring={{ value: list.length, label: "markets", segs: [{ cls: "ok", n: activeN }, { cls: "arch", n: list.length - activeN }] }} stats={[

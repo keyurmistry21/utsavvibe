@@ -5,6 +5,7 @@ Custom ecommerce platform replacing Shopify. Sells in three markets (UK/GBP, US/
 - `backend/`  Express 5 + TypeScript + Prisma + MySQL 8 + Stripe. See `backend/CLAUDE.md`.
 - `frontend/` Next.js 16 App Router: SSR storefront `/[market]`, client-rendered admin `/admin`. See `frontend/CLAUDE.md`.
 - Project skills: `.claude/skills/backend`, `.claude/skills/frontend` (recipes for adding endpoints, permissions, admin and settings pages, forms, validation, testing).
+- Per-feature skills: `.claude/skills/admin-*` (dashboard: orders, draft-orders, products, product-codes-labels-import, collections, inventory, customers, gift-cards, discounts, sell-pos, shipping-labels, analytics, expenses, markets, online-store, marketing, reviews, staff-roles, settings) and `.claude/skills/store-*` (storefront: catalog, cart-checkout, account-tracking, content-pages, celebrations, wishlist-reviews, seo-analytics-consent, theme-styling). Load the matching one before editing a feature.
 
 ## What exists (feature map)
 - Storefront (`/[market]`): catalog, collections (`/collections/<handle>`), product pages, cart (with gift card codes), Stripe Checkout, order confirmation, blog (`/blog`), CMS pages (`/pages/<handle>`), policies (`/policies/<key>`), header/footer menus, announcement bar, SEO.
