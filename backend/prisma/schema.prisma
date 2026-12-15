@@ -669,11 +669,21 @@ model TrackEvent {
   medium      String   @default("") @db.VarChar(100)
   campaign    String   @default("") @db.VarChar(100)
   durationSec Int?     // page_leave: seconds the page was visible and active
+  // Where the visit came from: resolved from the IP at arrival with an offline database; the IP itself is never stored.
+  country     String   @default("") @db.VarChar(2)
+  region      String   @default("") @db.VarChar(60)
+  city        String   @default("") @db.VarChar(80)
+  lat         Float?   // rounded to 0.1 degree (about 11 km)
+  lng         Float?
+  device      String   @default("") @db.VarChar(10) // mobile | tablet | desktop
+  productId   String   @default("") @db.VarChar(40) // view_item, add_to_cart, wishlist_add: the product this event is about
+  qty         Int?     // add_to_cart: units
   createdAt   DateTime @default(now())
 
   @@index([createdAt])
   @@index([sessionId])
   @@index([type, createdAt])
+  @@index([productId, type])
 }
 
 // One refund against an order: money handed back (Stripe or manually) and, optionally, items returned to stock.

@@ -1,6 +1,7 @@
 import { Router, raw } from "express";
 import type { Request, Response } from "express";
 import { z } from "zod";
+import { geoOf, deviceOf } from "../geo.js";
 import { Prisma } from "@prisma/client";
 import Stripe from "stripe";
 import { prisma, parseJson, nextOrderNumber } from "../db.js";
@@ -93,10 +94,10 @@ storeRouter.post("/order-status", async (req, res) => {
   });
 });
 
-// Visitor tracking beacon (doc §8): anonymous events, no IP or user agent stored. Bad input is dropped silently.
+// Visitor tracking beacon (doc §8): anonymous events. The IP is only used to look up country/city (offline) and the user agent only to tell mobile from desktop; neither is stored.
 const trackInput = z.object({
   sid: z.string().regex(/^[a-z0-9]{8,40}$/i),
-  type: z.enum(["page_view", "view_item", "add_to_cart", "begin_checkout", "purchase", "page_leave"]),
+  type: z.enum(["page_view", "view_item", "add_to_cart", "begin_checkout", "purchase", "page_leave", "wishlist_add"]),
   path: z.string().max(300).startsWith("/"),
   title: z.string().max(190).default(""),
   market: z.string().max(8).default(""),
@@ -104,13 +105,34 @@ const trackInput = z.object({
   medium: z.string().max(100).default(""),
   campaign: z.string().max(100).default(""),
   seconds: z.number().int().min(0).max(4 * 3600).optional(),
+  variant: z.string().max(40).optional(), // add_to_cart: the variant added
+  pid: z.string().max(40).optional(), // wishlist_add: the product
+  qty: z.number().int().min(1).max(999).optional(),
 });
+const handleCache = new Map<string, { id: string; at: number }>();
+async function productIdFor(x: z.infer<typeof trackInput>, path: string) {
+  if (x.pid) return x.pid;
+  if (x.variant) return (await prisma.variant.findUnique({ where: { id: x.variant }, select: { productId: true } }))?.productId ?? "";
+  if (x.type === "view_item") {
+    const handle = path.match(/\/products\/([^/]+)$/)?.[1];
+    if (!handle) return "";
+    const hit = handleCache.get(handle);
+    if (hit && Date.now() - hit.at < 5 * 60_000) return hit.id;
+    const id = (await prisma.product.findUnique({ where: { handle }, select: { id: true } }))?.id ?? "";
+    handleCache.set(handle, { id, at: Date.now() });
+    return id;
+  }
+  return "";
+}
 storeRouter.post("/track", async (req, res) => {
   const d = trackInput.safeParse(req.body);
   if (d.success) {
     const x = d.data;
     // keep the path only (query strings can carry emails or tokens)
-    await prisma.trackEvent.create({ data: { sessionId: x.sid, type: x.type, path: x.path.split(/[?#]/)[0], title: x.title, market: x.market.toUpperCase(), source: x.source.toLowerCase(), medium: x.medium.toLowerCase(), campaign: x.campaign.toLowerCase(), durationSec: x.seconds ?? null } }).catch(() => {});
+    const path = x.path.split(/[?#]/)[0];
+    const geo = x.type === "page_leave" ? { country: "", region: "", city: "", lat: null, lng: null } : geoOf(req);
+    const productId = await productIdFor(x, path).catch(() => "");
+    await prisma.trackEvent.create({ data: { sessionId: x.sid, type: x.type, path, title: x.title, market: x.market.toUpperCase(), source: x.source.toLowerCase(), medium: x.medium.toLowerCase(), campaign: x.campaign.toLowerCase(), durationSec: x.seconds ?? null, ...geo, device: deviceOf(req), productId, qty: x.qty ?? null } }).catch(() => {});
   }
   res.status(204).end();
 });

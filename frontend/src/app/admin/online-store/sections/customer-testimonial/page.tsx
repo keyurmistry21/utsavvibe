@@ -1,5 +1,5 @@
-import { TestimonialGroups } from "@/components/admin/TestimonialGroups";
+import { redirect } from "next/navigation";
 
 export default function Page() {
-  return <TestimonialGroups />;
+  redirect("/admin/online-store/sections?tab=testimonials");
 }

@@ -88,7 +88,7 @@ export function QuickView({ product: p, market, initialVariantId, onClose }: { p
               }
               add({ variantId: v.id, title: v.title === "Default" ? p.title : `${p.title} — ${v.title}`, image: v.imageUrl ?? p.images[0]?.thumbUrl, pricingLocation: cartLocation });
               setAdded(true);
-              track("add_to_cart", { data: { currency: p.currency, value: displayedPrice / 100, items: [{ item_id: v.id, item_name: p.title, price: displayedPrice / 100, quantity: 1 }] } });
+              track("add_to_cart", { variant: v.id, qty: 1, data: { currency: p.currency, value: displayedPrice / 100, items: [{ item_id: v.id, item_name: p.title, price: displayedPrice / 100, quantity: 1 }] } });
             }}>{gone ? "Sold out" : full ? "All in your cart" : added ? "Added ✓" : "Add to cart"}</button>
             {note && <span className="error" role="alert">{note}</span>}
             <WishButton id={p.id} title={p.title} />

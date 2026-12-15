@@ -152,7 +152,7 @@ export function AddToCart({ product, market, initialVariantId, scanned }: { prod
       adding.current = false;
     }
     add({ variantId: v.id, title: v.title === "Default" ? product.title : `${product.title} — ${v.title}`, image: v.imageUrl ?? product.images[0]?.thumbUrl, pricingLocation: cartLocation }, qty);
-    track("add_to_cart", { data: { currency: product.currency, value: (displayedPrice * qty) / 100, items: [{ item_id: v.id, item_name: product.title, price: displayedPrice / 100, quantity: qty }] } });
+    track("add_to_cart", { variant: v.id, qty, data: { currency: product.currency, value: (displayedPrice * qty) / 100, items: [{ item_id: v.id, item_name: product.title, price: displayedPrice / 100, quantity: qty }] } });
     setDone(true);
     setQty((q) => Math.max(1, Math.min(q, room - q))); // what is left to add now
     fly();

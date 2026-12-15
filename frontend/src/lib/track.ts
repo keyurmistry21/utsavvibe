@@ -1,6 +1,6 @@
-// Storefront visitor tracking (doc §8). Anonymous: a random per-visit id in sessionStorage, no cookies, no IP stored.
+// Storefront visitor tracking (doc §8). Anonymous: a random per-visit id in sessionStorage, no cookies. The server turns the IP into country/city on arrival and never stores the IP.
 // Events go to our own API (admin "Sales insights and traffic") and, when NEXT_PUBLIC_GA_ID is set, to Google Analytics 4.
-export type TrackType = "page_view" | "view_item" | "add_to_cart" | "begin_checkout" | "purchase" | "page_leave";
+export type TrackType = "page_view" | "view_item" | "add_to_cart" | "begin_checkout" | "purchase" | "page_leave" | "wishlist_add";
 type Attr = { source: string; medium: string; campaign: string };
 type Gtag = (...a: unknown[]) => void;
 
@@ -39,17 +39,17 @@ function attribution(): Attr {
 
 function marketOf(path: string) { return /^\/(uk|us|ca)(\/|$)/i.test(path) ? path.split("/")[1].toUpperCase() : ""; }
 
-export function track(type: TrackType, extra: { seconds?: number; data?: Record<string, unknown> } = {}) {
+export function track(type: TrackType, extra: { seconds?: number; variant?: string; pid?: string; qty?: number; data?: Record<string, unknown> } = {}) {
   if (typeof window === "undefined") return;
   const path = location.pathname;
   if (path.endsWith("/book-appointment")) return;
   const a = attribution();
-  const body = JSON.stringify({ sid: sessionId(), type, path, title: document.title.slice(0, 190), market: marketOf(path), ...a, ...(extra.seconds != null ? { seconds: Math.round(extra.seconds) } : {}) });
+  const body = JSON.stringify({ sid: sessionId(), type, path, title: document.title.slice(0, 190), market: marketOf(path), ...a, ...(extra.seconds != null ? { seconds: Math.round(extra.seconds) } : {}), ...(extra.variant ? { variant: extra.variant } : {}), ...(extra.pid ? { pid: extra.pid } : {}), ...(extra.qty ? { qty: extra.qty } : {}) });
   try { fetch("/api/store/track", { method: "POST", headers: { "content-type": "application/json" }, body, keepalive: true }).catch(() => {}); } catch { /* never break the page */ }
   const gt = (window as unknown as { gtag?: Gtag }).gtag;
   if (gt && type !== "page_leave") gt("event", type, { ...extra.data, page_path: path });
   // Meta Pixel (only present when the visitor accepted): same funnel under Meta's standard event names
   const fb = (window as unknown as { fbq?: (...a: unknown[]) => void }).fbq;
-  const META: Partial<Record<TrackType, string>> = { view_item: "ViewContent", add_to_cart: "AddToCart", begin_checkout: "InitiateCheckout", purchase: "Purchase" };
+  const META: Partial<Record<TrackType, string>> = { view_item: "ViewContent", add_to_cart: "AddToCart", begin_checkout: "InitiateCheckout", purchase: "Purchase", wishlist_add: "AddToWishlist" };
   if (fb && META[type]) fb("track", META[type], { currency: extra.data?.currency, value: extra.data?.value }, type === "purchase" && extra.data?.transaction_id ? { eventID: `order-${extra.data.transaction_id}` } : undefined);
 }

@@ -15,6 +15,7 @@ export const icons = {
   user: "M12 12a4 4 0 100-8 4 4 0 000 8zM5 21a7 7 0 0114 0",
   back: "M15 5l-7 7 7 7",
   analytics: "M4 20V10M10 20V4M16 20v-8M22 20H2",
+  reports: "M21 12A9 9 0 1112 3v9zM15 3.5A9 9 0 0120.5 9H15z",
   settings: "M12 15a3 3 0 100-6 3 3 0 000 6zM19.4 15a1.7 1.7 0 00.3 1.8l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.8-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 11-4 0v-.1a1.7 1.7 0 00-1.1-1.5 1.7 1.7 0 00-1.8.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.8 1.7 1.7 0 00-1.5-1H3a2 2 0 110-4h.1a1.7 1.7 0 001.5-1.1 1.7 1.7 0 00-.3-1.8l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.8.3H9a1.7 1.7 0 001-1.5V3a2 2 0 114 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.8-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.8V9a1.7 1.7 0 001.5 1H21a2 2 0 110 4h-.1a1.7 1.7 0 00-1.5 1z",
   out: "M9 4H5v16h4M16 8l4 4-4 4M20 12H9",
   megaphone: "M3 11v3l14 5V6zM17 9a3 3 0 010 6M6 14l1 6h3l-1-5",
@@ -41,6 +42,7 @@ export const links = [
   { href: "/admin/marketing", label: "Marketing", icon: icons.megaphone, perm: "marketing.view" },
   { href: "/admin/campaigns", label: "Campaigns", icon: icons.mail, perm: "marketing.view" },
   { href: "/admin/analytics", label: "Earnings", icon: icons.analytics, perm: "analytics.view" },
+  { href: "/admin/reports", label: "Reports", icon: icons.reports, perm: "analytics.view" },
   { href: "/admin/online-store", label: "Online Store", icon: icons.store, perm: "online_store.view" },
 ] as const;
 
@@ -61,7 +63,7 @@ export const actions = [
   { label: "Blog posts", href: "/admin/online-store/blog" },
   { label: "Add blog post", href: "/admin/online-store/blog?new=1" },
   { label: "Add page", href: "/admin/online-store/pages?new=1" },
-  { label: "FAQ groups and shortcodes", href: "/admin/online-store/sections/faq" },
+  { label: "Page sections (FAQ and testimonials, shortcodes)", href: "/admin/online-store/sections" },
   { label: "Online store preferences (menus, home page SEO)", href: "/admin/online-store/preferences" },
   { label: "Add market", href: "/admin/markets?new=1" },
   { label: "Open orders to fulfil", href: "/admin/orders?status=open" },
@@ -69,6 +71,7 @@ export const actions = [
   { label: "Abandoned checkout emails", href: "/admin/marketing" },
   { label: "Add expense", href: "/admin/expenses" },
   { label: "Earnings, profit and yearly revenue (filter by month, year, date range)", href: "/admin/analytics" },
+  { label: "Reports (visitor locations, pages, most viewed, liked, sold, abandoned carts, sold out)", href: "/admin/reports" },
   { label: "Settings", href: "/admin/settings/general" },
   { label: "Checkout and tax (automatic tax, fraud screening)", href: "/admin/settings/checkout" },
   { label: "Apps and API (API keys, webhooks)", href: "/admin/settings/apps" },

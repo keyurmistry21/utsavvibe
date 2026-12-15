@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
+import { track } from "@/lib/track";
 
 // Saved products, kept on this device (no account needed). Product ids are the same in every market.
 const KEY = "wishlist:v1";
@@ -11,7 +12,10 @@ export function WishlistProvider({ children }: { children: React.ReactNode }) {
   const [ids, setIds] = useState<string[]>([]);
   useEffect(() => { try { setIds(JSON.parse(localStorage.getItem(KEY) ?? "[]")); } catch {} }, []);
   const save = (n: string[]) => { try { localStorage.setItem(KEY, JSON.stringify(n)); } catch {} };
-  const toggle = useCallback((id: string) => setIds((cur) => { const n = cur.includes(id) ? cur.filter((x) => x !== id) : [id, ...cur].slice(0, 100); save(n); return n; }), []);
+  const toggle = useCallback((id: string) => {
+    if (!ids.includes(id)) track("wishlist_add", { pid: id }); // liked: counted in Reports, once per tap (not from inside the state updater)
+    setIds((cur) => { const n = cur.includes(id) ? cur.filter((x) => x !== id) : [id, ...cur].slice(0, 100); save(n); return n; });
+  }, [ids]);
   return <C.Provider value={{ ids, has: (id) => ids.includes(id), toggle }}>{children}</C.Provider>;
 }
 

@@ -1,5 +1,5 @@
-import { FaqGroups } from "@/components/admin/FaqGroups";
+import { redirect } from "next/navigation";
 
 export default function Page() {
-  return <FaqGroups />;
+  redirect("/admin/online-store/sections?tab=faq");
 }

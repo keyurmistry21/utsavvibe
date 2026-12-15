@@ -9,7 +9,7 @@ const dayEnd = (s: string) => new Date(`${s}T23:59:59.999Z`);
 const isDate = (s: unknown): s is string => typeof s === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s) && !isNaN(dayStart(s).getTime());
 
 // Range = ?from=YYYY-MM-DD&to=YYYY-MM-DD (inclusive, UTC days), else the last ?days=N. `market` limits sales to that market and expenses to its currency.
-function range(q: Record<string, unknown>) {
+export function range(q: Record<string, unknown>) {
   if (isDate(q.from) && isDate(q.to)) {
     const from = dayStart(q.from), to = dayEnd(q.to);
     if (from > to) throw Object.assign(new Error("The start date is after the end date"), { status: 400 });
@@ -128,7 +128,7 @@ function limitWhere(req: Parameters<typeof scopeCodes>[0]) {
   return { AND: [...orderLimits(req), ...pick] };
 }
 
-async function scopeWhere(req: Parameters<typeof scopeCodes>[0], marketCode: string | null) {
+export async function scopeWhere(req: Parameters<typeof scopeCodes>[0], marketCode: string | null) {
   const scope = scopeCodes(req);
   if (scope && marketCode && !scope.includes(marketCode)) throw Object.assign(new Error("An admin hasn't given you access to that market."), { status: 403 });
   return { ...(marketCode ? { market: { code: marketCode } } : scope ? { market: { code: { in: scope } } } : {}), ...limitWhere(req) };

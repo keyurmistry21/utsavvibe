@@ -25,6 +25,7 @@ import { giftCardsRouter } from "./routes/giftCards.js";
 import { shippingLabelsRouter } from "./routes/shippingLabels.js";
 import { expensesRouter } from "./routes/expenses.js";
 import { analyticsRouter } from "./routes/analytics.js";
+import { reportsRouter } from "./routes/reports.js";
 import { posRouter } from "./routes/pos.js";
 import { discountsRouter } from "./routes/discounts.js";
 import { redirectsRouter } from "./routes/redirects.js";
@@ -80,6 +81,7 @@ app.use("/api/admin/integrations/webhooks", guard({ write: ["integrations.manage
 app.use("/api/admin/integrations", guard({ read: ["marketing.view", "integrations.manage"], write: ["integrations.manage"] }), integrationsRouter);
 app.use("/api/admin/expenses", guard({ read: ["expenses.view"], write: ["expenses.manage"] }), expensesRouter);
 app.use("/api/admin/analytics", guard({ write: ["analytics.view"] }), analyticsRouter);
+app.use("/api/admin/reports", guard({ read: ["analytics.view"], write: ["analytics.view"] }), reportsRouter);
 app.use("/api/admin/pos", guard({ read: ["orders.manage", "orders.create"], write: ["orders.manage", "orders.create"] }), posRouter);
 app.use("/api/admin/discounts", guard({ read: ["marketing.view", "integrations.manage"], write: ["integrations.manage"] }), discountsRouter);
 app.use("/api/admin/files", guard({ write: ["online_store.manage"] }), filesRouter);

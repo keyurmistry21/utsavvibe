@@ -202,9 +202,7 @@ export function Preferences() {
             {SECTIONS.map(([id, label]) => (
               <div className="pf-nav-item" key={id}>
                 <button className={active === id ? "on" : ""} onClick={() => go(id)}>{label}{dirtyTag(id) && <i title="Unsaved changes" />}</button>
-                {id === "pf-home" && <Link className="pf-nav-link" href="/admin/online-store/preferences/product-filters">Product Filter Setting</Link>}
-                {id === "pf-home" && <Link className="pf-nav-link" href="/admin/online-store/preferences/product-listing">Product Listing Card Setting</Link>}
-                {id === "pf-home" && <Link className="pf-nav-link" href="/admin/online-store/preferences/product-detail">Product Detail Page Setting</Link>}
+                {id === "pf-home" && <Link className="pf-nav-link" href="/admin/online-store/preferences/products">Product pages (filters, cards, detail)</Link>}
               </div>
             ))}
           </nav>

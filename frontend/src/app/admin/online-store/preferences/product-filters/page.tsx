@@ -1,5 +1,5 @@
-import { ProductFilterSettings } from "@/components/admin/ProductFilterSettings";
+import { redirect } from "next/navigation";
 
 export default function Page() {
-  return <ProductFilterSettings />;
+  redirect("/admin/online-store/preferences/products");
 }

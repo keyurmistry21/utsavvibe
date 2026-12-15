@@ -1,5 +1,5 @@
-import { ProductListingCardSettings } from "@/components/admin/ProductListingCardSettings";
+import { redirect } from "next/navigation";
 
 export default function Page() {
-  return <ProductListingCardSettings />;
+  redirect("/admin/online-store/preferences/products");
 }

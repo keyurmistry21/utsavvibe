@@ -1,5 +1,5 @@
-import { ProductDetailPageSettings } from "@/components/admin/ProductDetailPageSettings";
+import { redirect } from "next/navigation";
 
 export default function Page() {
-  return <ProductDetailPageSettings />;
+  redirect("/admin/online-store/preferences/products");
 }
