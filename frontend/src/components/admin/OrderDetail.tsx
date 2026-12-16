@@ -1,5 +1,6 @@
 "use client";
 
+import { DraftAdvance } from "./DraftAdvance";
 import { useCan } from "@/lib/perms";
 import { toast } from "@/lib/toast";
 import Link from "next/link";
@@ -256,7 +257,10 @@ export function OrderDetail({ id }: { id: string }) {
           {isDraft ? (
             <div className="card">
               <h3>Collect payment</h3>
-              <p className="muted">Send the customer a Stripe payment link, or record a payment you took yourself. The draft becomes a real order once paid.</p>
+              <DraftAdvance key={o.id + o.locationId} total={o.total} currency={o.currency} market={o.market.code}
+                locationId={o.locationId ?? undefined} email={o.customer?.email} hasLink={!!o.paymentLinkUrl}
+                submit={advance => run(() => api(`/drafts/${id}/advance`, { method: "POST", json: advance }), "Advance recorded. Order created.")} />
+              <p className="muted">Send the customer a Stripe payment link, or record a payment you took yourself. Recording an advance creates a partially paid order.</p>
               <div className="actions" style={{ marginTop: 18 }}>
                 <button className="primary" onClick={() => run(() => api(`/drafts/${id}/payment-link`, { method: "POST" }), "Payment link created. It expires in 24 hours.")}>
                   {o.paymentLinkUrl ? "Create a new payment link" : "Create payment link"}

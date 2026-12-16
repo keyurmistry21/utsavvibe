@@ -1,5 +1,7 @@
 "use client";
 
+import { usePrebook } from "./usePrebook";
+import { Restock } from "./Restock";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { money } from "@/lib/api";
@@ -24,13 +26,14 @@ export function QuickView({ product: p, market, initialVariantId, onClose }: { p
   const v = p.variants.find((x) => x.id === vid) ?? first;
   const storePrice = listingStorePrice(v);
   const cartLocation = storePrice ? { id: storePrice.locationId, name: storePrice.name } : undefined;
+  const percent = usePrebook(market, cartLocation?.id, p.isGiftCard);
   const priceKey = `${v?.id ?? ""}:${cartLocation?.id ?? ""}`;
   const displayedPrice = freshPrices[priceKey] ?? storePrice?.amount ?? v?.price;
   const compareAt = listingCompareAt(v, displayedPrice, storePrice);
   const inCart = lines.find((line) => line.variantId === v?.id && line.pricingLocation?.id === cartLocation?.id)?.quantity ?? 0;
   const cap = priceKey in live ? live[priceKey] : storePrice ? null : v?.stockLeft ?? null;
   const full = inCart >= Math.min(99, cap ?? 99); // everything left is already in the cart
-  const gone = !v?.inStock || cap === 0;
+  const gone = !v?.inStock || cap === 0 || (!(priceKey in live) && storePrice?.soldOut);
   const img = listingImage({ product: p, variant: v ?? null })?.url;
 
   useEffect(() => {
@@ -57,7 +60,8 @@ export function QuickView({ product: p, market, initialVariantId, onClose }: { p
             </div>
           )}
           <div className="qv-actions">
-            <button type="button" className="primary" disabled={gone || full || displayedPrice == null} onClick={async () => {
+            {!(gone && v) &&
+            <button type="button" className="primary" disabled={full || displayedPrice == null} onClick={async () => {
               if (!v || displayedPrice == null || adding.current) return;
               adding.current = true;
               setNote("");
@@ -89,12 +93,14 @@ export function QuickView({ product: p, market, initialVariantId, onClose }: { p
               add({ variantId: v.id, title: v.title === "Default" ? p.title : `${p.title} — ${v.title}`, image: v.imageUrl ?? p.images[0]?.thumbUrl, pricingLocation: cartLocation });
               setAdded(true);
               track("add_to_cart", { variant: v.id, qty: 1, data: { currency: p.currency, value: displayedPrice / 100, items: [{ item_id: v.id, item_name: p.title, price: displayedPrice / 100, quantity: 1 }] } });
-            }}>{gone ? "Sold out" : full ? "All in your cart" : added ? "Added ✓" : "Add to cart"}</button>
+            }}>{gone ? "Sold out" : full ? "All in your cart" : added ? "Added ✓" : percent ? "Prebook" : "Add to cart"}</button>}
             {note && <span className="error" role="alert">{note}</span>}
             <WishButton id={p.id} title={p.title} />
             {added && <Link href={`/${market}/cart`} className="qv-link">View cart</Link>}
           </div>
-          <Link href={listingHref(market, p, v)} className="variant-details">View Details</Link>
+          {gone && v
+            ? <Restock product={p} variant={v} market={market} locationId={cartLocation?.id} />
+            : <Link href={listingHref(market, p, v)} className="variant-details">View Details</Link>}
         </div>
       </div>
     </div>

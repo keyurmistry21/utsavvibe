@@ -429,6 +429,24 @@ model FaqGroup {
   items Json
 }
 
+model RestockRequest {
+  id String @id @default(cuid())
+  createdAt DateTime @default(now())
+  variantId String
+  productName String @db.Text
+  email String @db.VarChar(254)
+  phone String @db.VarChar(40)
+  market String
+  locationId String?
+  locationName String?
+  country String
+  city String
+  region String
+
+  @@index([createdAt])
+  @@index([market, locationId, createdAt])
+}
+
 model Setting {
   key   String @id
   value String @db.Text

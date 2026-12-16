@@ -1,0 +1,12 @@
+.dialog { margin: auto; width: min(430px, 92vw); padding: clamp(20px, 5vw, 32px); border: 0; border-radius: 20px; box-sizing: border-box; background: white; color: #302528; box-shadow: 0 20px 80px #21081233; }
+.dialog::backdrop { background: #1e1015a6; }
+.dialog h2 { line-height: 1.2; margin: 12px 0; font-size: 24px; overflow-wrap: anywhere; }
+.dialog p { line-height: 1.5; font-size: 15px; }
+.dialog label { display: grid; gap: 6px; font-size: 14px; font-weight: 600; margin-top: 14px; }
+.dialog input, .dialog select { border: 1px solid #d8cfd1; background: white; color: inherit; border-radius: 9px; padding: 12px; width: 100%; box-sizing: border-box; font-size: 16px; }
+.dialog .close { position: absolute; top: 10px; right: 10px; width: 40px; height: 40px; padding: 0; border: none; font-size: 26px; background: transparent; color: inherit; cursor: pointer; }
+.label { font-size: 13px; text-transform: uppercase; letter-spacing: .08em; color: var(--accent-dark, #922745); }
+.dialog .submit { cursor: pointer; border-radius: 24px; font-weight: 600; padding: 11px 14px; border: 1px solid var(--accent-dark, #922745); color: var(--accent-dark, #922745); background: white; }
+.dialog .submit { background: var(--accent-dark, #922745); color: white; }
+.dialog .submit { width: 100%; margin-top: 20px; }
+.dialog .submit:disabled { opacity: .6; }

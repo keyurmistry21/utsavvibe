@@ -1,8 +1,11 @@
+import { activeLocationsForMarket } from "../stock.js";
 import { Router } from "express";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { prisma, parseJson } from "../db.js";
-import { currentUser, requirePerm } from "../auth.js";
+import { pipeline } from "node:stream/promises";
+import { requestFilters, restockQuery, restockCsv } from "../restock.js";
+import { currentUser, requirePerm, scopeCodes, scopeLocations } from "../auth.js";
 import { confirmationBlockFields, getOrderEmailTemplate, invalidTemplateField, isBuiltInTemplate, listOrderEmailTemplates, renderTemplatePreview, templateFields } from "../orderEmailTemplates.js";
 import { testEmail } from "../emails.js";
 import { shipFromAddress } from "./locations.js";
@@ -136,6 +139,62 @@ settingsRouter.delete("/whatsapp-notification-templates/:id", async (req, res) =
     return void res.status(404).json({ error: "Template not found" });
   }
   await audit(req, "order_whatsapp_template_removed", id);
+  res.json({ ok: true });
+});
+
+settingsRouter.get(["/restock", "/restock/export.csv"], async (req, res) => {
+  requirePerm(req, "settings.manage");
+  const d = restockQuery.parse(req.query);
+  const markets = scopeCodes(req);
+  const locations = scopeLocations(req);
+  const scope = {
+    market: markets ? { in: markets } : undefined,
+    locationId: locations ? { in: locations } : undefined,
+  };
+  const where = { AND: [scope, requestFilters(d)] };
+  const orderBy = [{ createdAt: "desc" as const }, { id: "desc" as const }];
+  if (req.path.endsWith("/export.csv")) {
+    res.set("Cache-Control", "private, no-store");
+    res.attachment("bring-it-back-" + new Date().toISOString().slice(0, 10) + ".csv");
+    res.type("text/csv; charset=utf-8");
+    await pipeline(restockCsv(after => prisma.restockRequest.findMany({
+      where, orderBy, take: 500, ...(after ? { cursor: { id: after }, skip: 1 } : {}),
+    })), res);
+    return;
+  }
+  const [rows, total, stores, countries] = await Promise.all([
+    prisma.restockRequest.findMany({ where, orderBy, skip: (d.page - 1) * 50, take: 50 }),
+    prisma.restockRequest.count({ where }),
+    prisma.restockRequest.groupBy({ by: ["market", "locationId", "locationName"], where: scope, orderBy: { market: "asc" } }),
+    prisma.restockRequest.groupBy({ by: ["country"], where: scope, orderBy: { country: "asc" } }),
+  ]);
+  res.set("Cache-Control", "private, no-store").json({ rows, total, stores, countries: countries.map(c => c.country).filter(Boolean) });
+});
+
+async function prebookMarkets() {
+  const markets = await prisma.market.findMany({ select: { id: true, code: true, name: true }, orderBy: { name: "asc" } });
+  return Promise.all(markets.map(async m => ({ ...m, locations: await activeLocationsForMarket(prisma, m.id) })));
+}
+
+settingsRouter.get("/prebook", async (_req, res) => {
+  res.json({ markets: await prebookMarkets(), ...await getSetting("prebook") });
+});
+
+settingsRouter.put("/prebook", async (req, res) => {
+  const { rules } = z.object({ rules: z.array(z.object({
+    market: z.string(), locationId: z.string().nullable(), enabled: z.boolean(), percent: z.number().int().min(1).max(100)
+  })) }).parse(req.body);
+  const markets = await prebookMarkets();
+  const keys = new Set<string>();
+  for (const rule of rules) {
+    const market = markets.find(m => m.code === rule.market);
+    const key = JSON.stringify([rule.market, rule.locationId]);
+    if (!market || (rule.locationId !== null && !market.locations.some(l => l.id === rule.locationId)) || keys.has(key))
+      return void res.status(400).json({ error: "Invalid or duplicate prebook location. Refresh settings." });
+    keys.add(key);
+  }
+  await putSetting("prebook", { rules });
+  await audit(req, "prebook_settings", String(rules.filter(r => r.enabled).length) + " active");
   res.json({ ok: true });
 });
 

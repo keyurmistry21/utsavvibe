@@ -16,10 +16,11 @@ export type StoreMarket = {
 };
 export type StoreVariant = {
   packaging?: PackageMeasurements;
-  inStorePrices?: { locationId: string; name: string; amount: number; compareAt?: number | null; usesMarketPrice?: boolean }[];
+  inStorePrices?: { soldOut?: boolean; locationId: string; name: string; amount: number; compareAt?: number | null; usesMarketPrice?: boolean }[];
   id: string; title: string; options: Record<string, string>; inStock: boolean; stockLeft?: number | null; price: number | null; compareAt: number | null; sku?: string | null; barcode?: string | null; imageUrl?: string | null;
 };
 export type StoreProduct = {
+  isGiftCard?: boolean;
   id: string; handle: string; title: string; description: string; descriptionHtml: string; testimonialEmbeds?: TestimonialEmbeds; seoTitle: string; seoDescription: string; tags: string[]; currency: string; regions: string[]; images: { url: string; thumbUrl: string; alt: string }[]; variants: StoreVariant[];
 };
 

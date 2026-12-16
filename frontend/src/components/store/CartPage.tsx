@@ -17,7 +17,7 @@ type Quote = {
   currency: string; taxInclusive: boolean; region: string | null;
   lines: { variantId: string; pricingLocationId?: string; pricingLocationName?: string; title: string; quantity: number; unitPrice: number }[];
   subtotal: number; tax: number; shipping: number; total: number; taxSource?: "stripe" | "market"; freeShippingRemaining?: number | null;
-  giftCardApplied: number; amountDue: number; giftCardBalance: number | null;
+  prebookRates?: (number | null)[]; giftCardApplied: number; amountDue: number; giftCardBalance: number | null;
   discount?: number; discountCode?: string | null; discountLabel?: string | null; taxBreakdown?: { name: string; amount: number }[];
   stock?: { variantId: string; pricingLocationId?: string; pricingLocationName?: string; title: string; requested: number; available: number | null; ok: boolean }[];
 };
@@ -214,6 +214,7 @@ export function CartPage({ market, country, regions }: { market: string; country
               const matches = (entry: { variantId: string; pricingLocationId?: string }) =>
                 entry.variantId === l.variantId && entry.pricingLocationId === l.pricingLocation?.id;
               const q = quote?.lines.find(matches);
+              const rate = quote?.prebookRates?.[quote.lines.findIndex(matches)];
               const st = quote?.stock?.find(matches);
               const cap = st?.available ?? null; // units that exist (null = unlimited or not known yet)
               const stepTo = (n: number) => {
@@ -226,7 +227,7 @@ export function CartPage({ market, country, regions }: { market: string; country
                   <div className="cp-img">{(quote?.images?.[l.variantId] ?? l.image) ? <img src={quote?.images?.[l.variantId] ?? l.image} alt="" /> : <span aria-hidden>🛍️</span>}</div>
                   <div className="cp-info">
                     <b>{l.title}</b>
-                    {q && quote && <span className="cp-unit">{money(q.unitPrice, quote.currency)} each</span>}
+                    {q && quote && <span className="cp-unit">{money(q.unitPrice, quote.currency)} each{rate ? " · Prebook " + rate + "% now" : ""}</span>}
                     {locationName && <span className="cp-pricing-location">{locationName}</span>}
                     {l.pricingLocation && /pricing location is no longer available/i.test(err) && (
                       <button type="button" className="cp-remove" onClick={() => clearPricingLocation(lineKey)}>Use market price</button>
@@ -290,6 +291,10 @@ export function CartPage({ market, country, regions }: { market: string; country
             )}
             {!!regions.length && !quote.region && <div className="muted">Select your province to see exact tax.</div>}
             <div className="grand"><span>Total</span><b>{money(quote.total, quote.currency)}</b></div>
+            {quote.amountDue < quote.total && !quote.giftCardApplied && <>
+              <div><span>Balance due later</span><b>{money(quote.total - quote.amountDue, quote.currency)}</b></div>
+              <div className="grand"><span>Pay now</span><b>{money(quote.amountDue, quote.currency)}</b></div>
+            </>}
             {quote.giftCardApplied > 0 && <>
               <div><span>Gift card</span><span>−{money(quote.giftCardApplied, quote.currency)}</span></div>
               <div className="grand"><span>To pay</span><b>{money(quote.amountDue, quote.currency)}</b></div>
@@ -310,7 +315,7 @@ export function CartPage({ market, country, regions }: { market: string; country
           )}
         </div>
         <div className="giftbox">
-          {giftCode ? (
+          {quote && quote.amountDue < quote.total && !quote.giftCardApplied && !giftCode ? <p className="muted">Gift cards cannot be applied to prebook deposits.</p> : giftCode ? (
             <p className="giftok">Gift card applied{quote?.giftCardBalance != null ? ` (balance ${money(quote.giftCardBalance, quote.currency)})` : ""}. <button className="link" onClick={() => { setGiftCode(""); setGiftErr(""); }}>Remove</button></p>
           ) : (
             <>
