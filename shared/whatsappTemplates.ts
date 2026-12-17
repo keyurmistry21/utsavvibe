@@ -1,11 +1,13 @@
 import { ElementType, parseDocument } from "htmlparser2";
 
+export const restockFields = ["customer.greeting", "customer.first_name", "customer.name", "customer.email", "customer.phone", "product.name", "pickup.location", "store.name", "market"] as const;
+
 export const whatsappTemplateFields = [
   "customer.greeting", "customer.first_name", "customer.name", "order.number", "pickup.location", "pickup.at_location", "pickup.booking_link", "store.name",
 ] as const;
 
 type Field = (typeof whatsappTemplateFields)[number];
-export type WhatsAppTemplateValues = Record<Field, string>;
+export type WhatsAppTemplateValues = Record<Field, string> & Partial<Record<typeof restockFields[number], string>>;
 export type WhatsAppTemplate = { id: string; name: string; body: string; builtIn: boolean; modified: boolean };
 
 export const pickupAppointmentWhatsAppTemplate = "pickup-appointment";
@@ -14,6 +16,8 @@ export const usesWhatsAppPickupLink = (template: Pick<WhatsAppTemplate, "id" | "
 
 const signOff = "\n\n{{store.name}}";
 export const defaultWhatsAppTemplates: WhatsAppTemplate[] = [
+  { id: "restock", name: "Bring It Back", builtIn: true, modified: false,
+    body: "{{customer.greeting}} {{product.name}} is back in stock! Reply if you have any questions." + signOff },
   { id: "order", name: "Order reminder", builtIn: true, modified: false,
     body: "{{customer.greeting}} A quick reminder about your order #{{order.number}}. Please reply if you have any questions." + signOff },
   { id: "payment", name: "Payment reminder", builtIn: true, modified: false,
@@ -26,9 +30,9 @@ export const defaultWhatsAppTemplates: WhatsAppTemplate[] = [
 
 const placeholder = /{{\s*([^{}]*?)\s*}}/g;
 
-export function invalidWhatsAppPlaceholder(body: string) {
+export function invalidWhatsAppPlaceholder(body: string, fields: readonly string[] = whatsappTemplateFields) {
   for (const [, key] of body.matchAll(placeholder)) {
-    if (!whatsappTemplateFields.some((field) => field === key)) return key;
+    if (!fields.some((field) => field === key)) return key;
   }
   return null;
 }

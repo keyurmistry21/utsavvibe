@@ -1,15 +1,17 @@
 import { z } from "zod";
 import { prisma, parseJson } from "./db.js";
-import { defaultWhatsAppTemplates, invalidWhatsAppPlaceholder, type WhatsAppTemplate } from "../../shared/whatsappTemplates.js";
+import { restockFields, defaultWhatsAppTemplates, invalidWhatsAppPlaceholder, type WhatsAppTemplate } from "../../shared/whatsappTemplates.js";
 
 const prefix = "orderWhatsAppTemplate:";
 export const whatsAppTemplateId = z.string().regex(/^[a-z0-9-]{1,80}$/);
-export const whatsAppTemplateInput = z.object({
+export const whatsAppInput = (fields?: readonly string[]) => z.object({
   name: z.string().trim().min(1).max(100),
-  body: z.string().trim().min(1).max(4096).refine((body) => invalidWhatsAppPlaceholder(body) === null, {
-    error: (issue) => `Unknown placeholder {{${invalidWhatsAppPlaceholder(String(issue.input))}}}`,
+  body: z.string().trim().min(1).max(4096).refine((body) => invalidWhatsAppPlaceholder(body, fields) === null, {
+    error: (issue) => `Unknown placeholder {{${invalidWhatsAppPlaceholder(String(issue.input), fields)}}}`,
   }),
 });
+export const whatsAppTemplateInput = whatsAppInput();
+export const restockWhatsAppInput = whatsAppInput(restockFields);
 type TemplateInput = z.infer<typeof whatsAppTemplateInput>;
 
 export const isBuiltInWhatsAppTemplate = (id: string) => defaultWhatsAppTemplates.some((template) => template.id === id);
@@ -19,7 +21,7 @@ export async function listOrderWhatsAppTemplates(): Promise<WhatsAppTemplate[]> 
   const saved = new Map<string, TemplateInput>();
   for (const { key, value } of rows) {
     const id = key.slice(prefix.length);
-    const input = whatsAppTemplateInput.safeParse(parseJson<unknown>(value, null));
+    const input = (id === "restock" ? restockWhatsAppInput : whatsAppTemplateInput).safeParse(parseJson<unknown>(value, null));
     if (whatsAppTemplateId.safeParse(id).success && input.success) saved.set(id, input.data);
   }
   return [

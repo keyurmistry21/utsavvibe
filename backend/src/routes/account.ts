@@ -72,14 +72,14 @@ const address = z.object({ line1: z.string().max(200).default(""), line2: z.stri
 accountRouter.get("/me", async (req, res) => {
   const c = await customerFrom(req);
   if (!c) return void res.status(401).json({ error: "Sign in to see your account" });
-  res.json({ email: c.email, name: c.name, phone: c.phone ?? "", acceptsEmail: c.acceptsEmail, address: parseJson<Record<string, string> | null>(c.address ?? "null", null) });
+  res.json({ email: c.email, name: c.name, phone: c.phone ?? "", acceptsEmail: c.acceptsEmail, acceptsWhatsapp: c.acceptsWhatsapp, address: parseJson<Record<string, string> | null>(c.address ?? "null", null) });
 });
 
 accountRouter.put("/me", async (req, res) => {
   const c = await customerFrom(req);
   if (!c) return void res.status(401).json({ error: "Sign in to see your account" });
-  const d = z.object({ name: z.string().trim().max(100), phone: z.string().trim().max(40).default(""), acceptsEmail: z.boolean().default(false), address: address.nullable().optional() }).parse(req.body);
-  await prisma.customer.update({ where: { id: c.id }, data: { name: d.name, phone: d.phone || null, acceptsEmail: d.acceptsEmail, ...(d.address ? { address: JSON.stringify(d.address) } : {}) } });
+  const d = z.object({ name: z.string().trim().max(100), phone: z.string().trim().max(40).default(""), acceptsEmail: z.boolean().default(false), acceptsWhatsapp: z.boolean().optional(), address: address.nullable().optional() }).parse(req.body);
+  await prisma.customer.update({ where: { id: c.id }, data: { name: d.name, phone: d.phone || null, acceptsEmail: d.acceptsEmail, acceptsWhatsapp: d.acceptsWhatsapp, ...(d.address ? { address: JSON.stringify(d.address) } : {}) } });
   res.json({ ok: true });
 });
 

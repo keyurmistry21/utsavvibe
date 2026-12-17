@@ -36,7 +36,7 @@ export async function saveLocationPrice(tx: Prisma.TransactionClient, key: Locat
 export type PublicLocationPrice = { soldOut?: boolean; locationId: string; name: string; amount: number; compareAt: number | null; usesMarketPrice: boolean };
 type PricedProduct = { trackInventory?: boolean; continueSelling?: boolean; id: string; variants: { id: string; prices: { amount: number; compareAt?: number | null }[] }[] };
 
-export async function publicLocationPrices(marketId: string, products: PricedProduct[]) {
+export async function publicLocationPrices(marketId: string, products: PricedProduct[], includeStockLocations = false) {
   const result = new Map<string, PublicLocationPrice[]>();
   if (!products.length) return result;
 
@@ -45,7 +45,7 @@ export async function publicLocationPrices(marketId: string, products: PricedPro
     where: { marketId, variant: { productId: { in: products.map(({ id }) => id) } }, location: where },
     select: { variantId: true, locationId: true, amount: true, compareAt: true },
   });
-  if (!overrides.length) return result;
+  if (!overrides.length && !includeStockLocations) return result;
 
   const locations = await prisma.location.findMany({
     where,
@@ -64,21 +64,25 @@ export async function publicLocationPrices(marketId: string, products: PricedPro
     pricesByVariant.set(variantId, prices);
   }
 
+  // Product detail pages also need the store selector for inventory-only locations.
+  const showStock = includeStockLocations && marketLocations.length > 1;
   const scopedVariants = products.flatMap(product =>
-    product.trackInventory === false || product.continueSelling || !product.variants.some(v => pricesByVariant.has(v.id))
+    product.trackInventory === false || product.continueSelling || (!showStock && !product.variants.some(v => pricesByVariant.has(v.id)))
       ? [] : product.variants.map(v => v.id));
   const tracked = new Set(scopedVariants);
   const stock = scopedVariants.length ? await prisma.locationStock.findMany({
-    where: { variantId: { in: scopedVariants }, locationId: { in: [...matchingIds] }, quantity: { gt: 0 } },
-    select: { variantId: true, locationId: true },
+    where: { variantId: { in: scopedVariants }, locationId: { in: [...matchingIds] } },
+    select: { variantId: true, locationId: true, quantity: true },
   }) : [];
-  const available = new Set(stock.map(row => row.variantId + "/" + row.locationId));
+  const assigned = new Set(stock.map(row => row.variantId));
+  const available = new Set(stock.filter(row => row.quantity > 0).map(row => row.variantId + "/" + row.locationId));
 
   for (const product of products) {
-    if (!product.variants.some((variant) => variant.prices.length && pricesByVariant.has(variant.id))) continue;
+    const customPricing = product.variants.some(variant => variant.prices.length && pricesByVariant.has(variant.id));
     for (const variant of product.variants) {
       const marketPrice = variant.prices[0];
-      if (!marketPrice) continue;
+      // Market-only inventory has no store allocation. Keep its existing checkout path.
+      if (!marketPrice || (!customPricing && !(showStock && assigned.has(variant.id)))) continue;
       const overrides = pricesByVariant.get(variant.id);
       result.set(variant.id, marketLocations.map(({ id, name }) => {
         const store = overrides?.get(id);

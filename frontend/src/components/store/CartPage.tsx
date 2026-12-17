@@ -1,5 +1,6 @@
 "use client";
 
+import { cartDevice } from "./CartReminder";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { money } from "@/lib/api";
@@ -161,7 +162,7 @@ export function CartPage({ market, country, regions }: { market: string; country
     setErr("");
     try {
       return await post<{ clientSecret: string; returnUrl: string }>("/checkout", {
-        ...cartInput, embedded: true, expectedAmountDue: quote.amountDue,
+        ...cartInput, savedCartKey: cartDevice(market), embedded: true, expectedAmountDue: quote.amountDue,
         giftCardCode: giftCode || undefined, discountCode: discCode || undefined, consent: getConsent() === "all",
         name: f.name, email: f.email, phone: f.phone || undefined, marketing,
         address: { country, region: region || undefined },
@@ -176,7 +177,7 @@ export function CartPage({ market, country, regions }: { market: string; country
     setErr("");
     try {
       const { url } = await post<{ url: string }>("/checkout", {
-        ...cartInput,
+        ...cartInput, savedCartKey: cartDevice(market),
         expectedAmountDue: quote.amountDue,
         giftCardCode: giftCode || undefined,
         discountCode: discCode || undefined,

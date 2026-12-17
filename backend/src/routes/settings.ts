@@ -1,3 +1,7 @@
+import { restockLimit } from "../../../shared/restock.js";
+import { restockEmail, restockValues } from "../restockNotifications.js";
+import { restockFields, invalidWhatsAppPlaceholder, renderWhatsAppTemplate } from "../../../shared/whatsappTemplates.js";
+import { restockWhatsAppInput } from "../orderWhatsAppTemplates.js";
 import { activeLocationsForMarket } from "../stock.js";
 import { Router } from "express";
 import { randomUUID } from "node:crypto";
@@ -59,13 +63,13 @@ settingsRouter.post("/email-test", async (req, res) => {
   res.json({ sent: true, to: user.email });
 });
 
-const emailTemplateInput = z.object({
+const emailTemplateInput = (restock = false) => z.object({
   name: z.string().trim().min(1).max(100),
   subject: z.string().trim().min(1).max(200),
   body: z.string().trim().min(1).max(12000),
 }).superRefine((value, ctx) => {
   for (const field of ["subject", "body"] as const) {
-    const key = invalidTemplateField(value[field]);
+    const key = restock ? invalidWhatsAppPlaceholder(value[field], restockFields) : invalidTemplateField(value[field]);
     if (key) ctx.addIssue({ code: "custom", path: [field], message: `Unknown placeholder {{${key}}}` });
   }
 });
@@ -80,11 +84,16 @@ settingsRouter.get("/notification-templates/:id/preview", async (req, res) => {
   const template = await getOrderEmailTemplate(req.params.id);
   if (!template) return void res.status(404).json({ error: "Template not found" });
   res.setHeader("Cache-Control", "no-store");
+  if (template.id === "restock") {
+    const to = "avery@example.test";
+    const values = restockValues({ email: to, phone: "+14165550142", productName: "Silk scarf - Blue", market: "CA", locationName: "Toronto" }, "Avery Patel");
+    return void res.json({ to, ...restockEmail(template, values), attachment: null });
+  }
   res.json(renderTemplatePreview(template));
 });
 
 settingsRouter.post("/notification-templates", async (req, res) => {
-  const data = emailTemplateInput.parse(req.body);
+  const data = emailTemplateInput().parse(req.body);
   const template = await prisma.orderEmailTemplate.create({ data });
   await audit(req, "order_email_template_created", template.name);
   res.status(201).json(template);
@@ -92,7 +101,7 @@ settingsRouter.post("/notification-templates", async (req, res) => {
 
 settingsRouter.put("/notification-templates/:id", async (req, res) => {
   const id = req.params.id;
-  const data = emailTemplateInput.parse(req.body);
+  const data = emailTemplateInput(id === "restock").parse(req.body);
   if (isBuiltInTemplate(id)) {
     await prisma.orderEmailTemplate.upsert({ where: { id }, update: data, create: { id, ...data } });
   } else if (!(await prisma.orderEmailTemplate.updateMany({ where: { id }, data })).count) {
@@ -127,7 +136,7 @@ settingsRouter.post("/whatsapp-notification-templates", async (req, res) => {
 
 settingsRouter.put("/whatsapp-notification-templates/:id", async (req, res) => {
   const id = whatsAppTemplateId.parse(req.params.id);
-  const data = whatsAppTemplateInput.parse(req.body);
+  const data = (id === "restock" ? restockWhatsAppInput : whatsAppTemplateInput).parse(req.body);
   if (!await updateOrderWhatsAppTemplate(id, data)) return void res.status(404).json({ error: "Template not found" });
   await audit(req, "order_whatsapp_template_updated", data.name);
   res.json({ id, ...data });
@@ -140,6 +149,50 @@ settingsRouter.delete("/whatsapp-notification-templates/:id", async (req, res) =
   }
   await audit(req, "order_whatsapp_template_removed", id);
   res.json({ ok: true });
+});
+
+settingsRouter.post("/restock/notify", async (req, res) => {
+  requirePerm(req, "settings.manage");
+  const { ids, action } = z.object({
+    ids: z.array(z.string().min(1).max(191)).min(1).max(restockLimit),
+    action: z.enum(["preview", "email", "whatsapp"]),
+  }).parse(req.body);
+  const markets = scopeCodes(req);
+  const locations = scopeLocations(req);
+  const rows = await prisma.restockRequest.findMany({ where: {
+    id: { in: ids }, market: markets ? { in: markets } : undefined,
+    locationId: locations ? { in: locations } : undefined,
+  } });
+  if (rows.length !== new Set(ids).size) return void res.status(404).json({ error: "Request unavailable. Refresh the list." });
+  const customers = await prisma.customer.findMany({
+    where: { email: { in: rows.map(r => r.email) } }, select: { email: true, name: true },
+  });
+  const names = new Map(customers.map(c => [c.email?.toLowerCase(), c.name]));
+  const values = rows.map(row => ({ row, fields: restockValues(row, names.get(row.email.toLowerCase())) }));
+  res.setHeader("Cache-Control", "no-store");
+  if (action === "whatsapp") {
+    const template = (await listOrderWhatsAppTemplates()).find(t => t.id === "restock")!;
+    const codes = await prisma.market.findMany({ where: { code: { in: rows.map(r => r.market) } }, select: { code: true, countries: true } });
+    const countries = new Map(codes.map(m => [m.code, parseJson<string[]>(m.countries, [])]));
+    return void res.json(values.map(({ row, fields }) => {
+      const list = countries.get(row.market);
+      return { id: row.id, country: list?.length === 1 ? list[0] : undefined,
+        text: renderWhatsAppTemplate(template.body, { ...fields, "order.number": "", "pickup.at_location": "", "pickup.booking_link": "" }) };
+    }));
+  }
+  const template = (await getOrderEmailTemplate("restock"))!;
+  const messages = values.map(({ row, fields }) => ({ id: row.id, to: row.email, ...restockEmail(template, fields) }));
+  if (action === "preview") return void res.json(messages);
+  const results = [];
+  for (const { id, ...message } of messages) {
+    try {
+      const result = await sendMail({ ...message, kind: "restock", templateName: template.name });
+      results.push({ id, ...result });
+    } catch {
+      results.push({ id, status: "failed", error: "Could not send email" });
+    }
+  }
+  res.json(results);
 });
 
 settingsRouter.get(["/restock", "/restock/export.csv"], async (req, res) => {
@@ -163,7 +216,7 @@ settingsRouter.get(["/restock", "/restock/export.csv"], async (req, res) => {
     return;
   }
   const [rows, total, stores, countries] = await Promise.all([
-    prisma.restockRequest.findMany({ where, orderBy, skip: (d.page - 1) * 50, take: 50 }),
+    prisma.restockRequest.findMany({ where, orderBy, skip: (d.page - 1) * restockLimit, take: restockLimit }),
     prisma.restockRequest.count({ where }),
     prisma.restockRequest.groupBy({ by: ["market", "locationId", "locationName"], where: scope, orderBy: { market: "asc" } }),
     prisma.restockRequest.groupBy({ by: ["country"], where: scope, orderBy: { country: "asc" } }),

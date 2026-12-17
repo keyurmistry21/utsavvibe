@@ -898,3 +898,21 @@ model PriceChange {
   @@index([createdAt])
   @@index([variantId, createdAt])
 }
+
+model SavedCart {
+  id String @id @default(cuid())
+  owner String @unique @db.VarChar(64)
+  market String
+  locationId String?
+  customerId String?
+  name String
+  email String? @db.VarChar(254)
+  phone String?
+  currency String
+  items String @db.MediumText
+  updatedAt DateTime @default(now())
+  emailAt DateTime?
+  whatsappAt DateTime?
+  @@index([updatedAt])
+  @@index([email])
+}

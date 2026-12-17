@@ -1,5 +1,6 @@
 "use client";
 
+import { CartReminder } from "./CartReminder";
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
 
 export type CartLocation = { id: string; name: string };
@@ -41,6 +42,7 @@ const key = (market: string) => `cart:${market}`;
 
 export function CartProvider({ market, children }: { market: string; children: React.ReactNode }) {
   const [lines, setLines] = useState<CartLine[]>([]);
+  const [added, setAdded] = useState(0);
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
@@ -66,6 +68,7 @@ export function CartProvider({ market, children }: { market: string; children: R
   }, [lines, ready, market]);
 
   const add = useCallback<CartCtx["add"]>((line, qty = 1) => {
+    setAdded(n => n + 1);
     setLines((current) => addLine(current, { ...line, quantity: qty }));
   }, []);
   const setQty = useCallback((lineKey: string, qty: number) => {
@@ -85,7 +88,7 @@ export function CartProvider({ market, children }: { market: string; children: R
     });
   }, []);
 
-  return <Ctx.Provider value={{ lines, count: lines.reduce((s, line) => s + line.quantity, 0), add, setQty, clear, replace, clearPricingLocation }}>{children}</Ctx.Provider>;
+  return <Ctx.Provider value={{ lines, count: lines.reduce((s, line) => s + line.quantity, 0), add, setQty, clear, replace, clearPricingLocation }}>{children}{ready && <CartReminder market={market} lines={lines} added={added} />}</Ctx.Provider>;
 }
 
 export const useCart = () => {
