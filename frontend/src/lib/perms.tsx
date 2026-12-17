@@ -38,6 +38,8 @@ export const ROUTE_PERMS: [string, string][] = [
   ["/admin/campaigns", "marketing.view"],
   ["/admin/discounts", "marketing.view"],
   ["/admin/settings/apps", "integrations.manage"],
+  ["/admin/settings/bring-it-back", "settings.manage"],
+  ["/admin/settings/prebook", "settings.manage"],
   ["/admin/settings/checkout", "settings.manage"],
   ["/admin/settings/users", "users.manage"],
   ["/admin/settings/roles", "users.manage"],

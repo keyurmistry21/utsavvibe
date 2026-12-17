@@ -45,7 +45,7 @@ export const RESERVE_MINUTES = 30; // unpaid storefront checkouts hold their uni
 export async function reservedUnits(db: Tx, variantId: string, marketId: string, locationId?: string) {
   const r = await db.orderItem.aggregate({
     _sum: { quantity: true },
-    where: { variantId, ...(locationId ? { pricingLocationId: locationId } : {}), order: { marketId, status: "open", paymentStatus: "pending", createdAt: { gt: new Date(Date.now() - RESERVE_MINUTES * 60_000) } } },
+    where: { variantId, ...(locationId ? { pricingLocationId: locationId } : {}), order: { marketId, status: "open", paymentStatus: "pending", manualPaidAmount: 0, createdAt: { gt: new Date(Date.now() - RESERVE_MINUTES * 60_000) } } },
   });
   return r._sum.quantity ?? 0;
 }

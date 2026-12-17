@@ -1,3 +1,5 @@
+import type { Prisma } from "@prisma/client";
+import { advanceFields, advanceInput, type Advance } from "../draftAdvance.js";
 import { Router } from "express";
 import type { Request } from "express";
 import { assertLocationAllowed, assertMarketAllowed, orderScopeParam, actor, scopeLocations } from "../auth.js";
@@ -134,11 +136,12 @@ draftsRouter.post("/quote", async (req, res) => {
 });
 
 draftsRouter.post("/", async (req, res) => {
+  const advance = advanceInput.optional().parse(req.body?.advance);
   const d = draftInput.parse(req.body);
   const b = await build(d, req);
   const location = await draftLocation(req, b.market.id, d.locationId);
   const order = await prisma.$transaction(async (tx) => {
-    return tx.order.create({
+    const created = await tx.order.create({
       data: {
         number: await nextOrderNumber(tx),
         createdById: actor(req).id,
@@ -162,7 +165,9 @@ draftsRouter.post("/", async (req, res) => {
       },
       include,
     });
+    return advance ? recordAdvance(tx, created, advance) : created;
   });
+  if (advance) await logAdvance(req, order, advance);
   res.status(201).json(order);
 });
 
@@ -280,17 +285,64 @@ draftsRouter.post("/:id/payment-link", async (req, res) => {
   res.json({ url: session.url, expiresInHours: 24 });
 });
 
+type Draft = Awaited<ReturnType<typeof getDraft>>;
+
+async function recordAdvance(tx: Prisma.TransactionClient, o: Draft, advance: Advance) {
+  assertReady(o, false);
+  const changed = await tx.order.updateMany({
+    where: {
+      id: o.id, status: "draft", paymentStatus: "pending", manualPaidAmount: 0,
+      marketId: o.marketId, locationId: o.locationId, total: o.total, tags: o.tags,
+      stripePaymentIntentId: null, OR: [{ stripeSessionId: o.stripeSessionId }, { stripeSessionId: null }],
+    },
+    data: advanceFields(o, advance),
+  });
+  if (!changed.count) throw bad("The draft changed. Refresh before recording an advance.", 409);
+  const order = await tx.order.findUniqueOrThrow({ where: { id: o.id }, include });
+  assertReady(order, false);
+  await takeDraftStock(tx, order);
+  return order;
+}
+
+async function logAdvance(req: Request, order: Draft, advance: Advance) {
+  await auditOrder(req, order, "order_placed_from_draft");
+  await auditOrder(req, order, "order_manual_payment_recorded", (advance.amount / 100).toFixed(2) + " " + order.currency + ", " + advance.method);
+  if (advance.notify && order.customer?.email) await sendOrderConfirmation(order.id);
+}
+
+draftsRouter.post("/:id/advance", async (req, res) => {
+  const advance = advanceInput.parse(req.body);
+  const draft = await getDraft(req.params.id);
+  assertReady(draft, false);
+  if (draft.stripePaymentIntentId) throw bad("Resolve the existing card payment first.", 409);
+  advanceFields(draft, advance);
+  if (draft.stripeSessionId) await expireDraftSession(draft.stripeSessionId);
+  const order = await prisma.$transaction(tx => recordAdvance(tx, draft, advance));
+  await logAdvance(req, order, advance);
+  res.json(order);
+});
+
 // Converts the draft into an open order and takes stock. `paid` = payment taken outside Stripe; otherwise the order is created with payment pending.
 async function convertDraft(id: string, paid: { method: "cash" | "bank_transfer" | "other" } | null) {
   const o = await getDraft(id);
   assertReady(o, false);
   const order = await prisma.$transaction(async (tx) => {
+    await takeDraftStock(tx, o);
+    return updateDraft(tx, o, paid);
+  });
+  if (paid && o.stripeSessionId) await stripe().checkout.sessions.expire(o.stripeSessionId).catch(() => {});
+  return order;
+}
+
+async function takeDraftStock(tx: Prisma.TransactionClient, o: Draft) {
     for (const i of o.items) {
       if (!i.variantId) continue;
       const v = await tx.variant.findUnique({ where: { id: i.variantId }, include: { product: { select: { trackInventory: true, continueSelling: true } } } });
       if (!v || !canSell(v.product, v.inventory, i.quantity)) throw bad(`insufficient stock for ${i.title}`, 409);
       if (shouldDecrement(v.product)) { await takeStock(tx, i.variantId, i.quantity, o.marketId); await allocateSale(tx, i.variantId, i.quantity, o.marketId, o.locationId); }
     }
+}
+async function updateDraft(tx: Prisma.TransactionClient, o: Draft, paid: { method: string } | null) {
     return tx.order.update({
       where: { id: o.id, status: "draft", paymentStatus: "pending", marketId: o.marketId },
       data: paid ? { status: "open", paymentStatus: "paid", paymentMethod: paid.method } : { status: "open", paymentStatus: "pending" },
@@ -299,9 +351,6 @@ async function convertDraft(id: string, paid: { method: "cash" | "bank_transfer"
       if (error.code === "P2025") throw bad("The draft changed. Refresh it before creating the order.", 409);
       throw error;
     });
-  });
-  if (paid && o.stripeSessionId) await stripe().checkout.sessions.expire(o.stripeSessionId).catch(() => {});
-  return order;
 }
 
 // Paid outside Stripe (cash, bank transfer).

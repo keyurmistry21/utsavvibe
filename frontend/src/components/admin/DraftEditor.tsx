@@ -1,5 +1,6 @@
 "use client";
 
+import { DraftAdvance, type Advance } from "./DraftAdvance";
 import { toast } from "@/lib/toast";
 import { useCan } from "@/lib/perms";
 import Link from "next/link";
@@ -142,10 +143,12 @@ function DraftEditorInner({ id, onDiscard }: { id?: string; onDiscard: () => voi
   // live totals from the server (same rules as checkout); only needs a market and products
   useEffect(() => {
     if (!marketId || !lines.length) return setQuote(null);
+    let active = true;
+    setQuote(null);
     const t = setTimeout(() => {
-      api<Quote>("/drafts/quote", { method: "POST", json: body() }).then((q) => { setQuote(q); setErr(""); }).catch((e) => { setQuote(null); setErr(e.message); });
+      api<Quote>("/drafts/quote", { method: "POST", json: body() }).then((q) => { if (!active) return; setQuote(q); setErr(""); }).catch((e) => { if (!active) return; setQuote(null); setErr(e.message); });
     }, 350);
-    return () => clearTimeout(t);
+    return () => { active = false; clearTimeout(t); };
   }, [marketId, lines, addr.region, addr.country, customer?.id, shipRateId, customShip, discount]);
 
   const pickCustomer = (c: CustHit) => {
@@ -216,7 +219,7 @@ function DraftEditorInner({ id, onDiscard }: { id?: string; onDiscard: () => voi
 
   const { dirty } = useDirty({ marketId, locationId, c: customer?.id ?? null, addr, lines, discount, discountNote, notes, tags, shipRateId, customShip }, markets.length > 0 && !!marketId);
   const locationReady = !!availableLocations && !availableLocations.error && (!locationOptions.length || !!selectedLocationId);
-  const save = async (): Promise<boolean> => {
+  const save = async (advance?: Advance): Promise<boolean> => {
     if (!canEdit) return false;
     if (!locationReady) {
       setErr(availableLocations?.error ?? "Choose a store location before saving.");
@@ -227,7 +230,7 @@ function DraftEditorInner({ id, onDiscard }: { id?: string; onDiscard: () => voi
     if (!val.submit()) { setErr("Some fields need attention. They are highlighted below."); return false; }
     setErr(""); setSaving(true);
     try {
-      const o = await api<Order>(id ? `/drafts/${id}` : "/drafts", { method: id ? "PUT" : "POST", json: body() });
+      const o = await api<Order>(id ? `/drafts/${id}` : "/drafts", { method: id ? "PUT" : "POST", json: { ...body(), advance } });
       allow();
       router.push(`/admin/orders/${o.id}`);
       return true;
@@ -237,7 +240,7 @@ function DraftEditorInner({ id, onDiscard }: { id?: string; onDiscard: () => voi
       return false;
     }
   };
-  const { guard, allow } = useUnsavedGuard(dirty && newCust === null, save);
+  const { guard, allow } = useUnsavedGuard(dirty && newCust === null, () => save());
 
   const canSave = canEdit && !!marketId && lines.length > 0 && !saving && locationReady;
   const cur = market?.currency ?? "USD";
@@ -262,7 +265,7 @@ function DraftEditorInner({ id, onDiscard }: { id?: string; onDiscard: () => voi
       </div>
       <div className="pagehead">
         <h2>{id ? "Edit draft order" : "Create order"}</h2>
-        <span className="headtools">{dirty && <button onClick={() => { if (confirm("Discard your changes and go back to the saved version?")) onDiscard(); }}>Discard</button>}<button className="primary" disabled={!canSave} onClick={save}>{saving ? "Saving…" : "Save draft"}</button></span>
+        <span className="headtools">{dirty && <button onClick={() => { if (confirm("Discard your changes and go back to the saved version?")) onDiscard(); }}>Discard</button>}<button className="primary" disabled={!canSave} onClick={() => save()}>{saving ? "Saving…" : "Save draft"}</button></span>
       </div>
       {err && <div className="error">{err}</div>}
 
@@ -332,6 +335,9 @@ function DraftEditorInner({ id, onDiscard }: { id?: string; onDiscard: () => voi
               <span>{quote ? money(quote.tax, cur) : "Not calculated"}</span>
             </div>
             <div className="payrow total"><span>Total</span><span>{money(quote?.total ?? 0, cur)}{market ? ` ${market.currency}` : ""}</span></div>
+            {!id && market && has && <DraftAdvance key={market.id + selectedLocationId} total={quote?.total ?? 0}
+              currency={cur} market={market.code} locationId={selectedLocationId || undefined}
+              disabled={!canSave || !quote || needsRegion} email={customer?.email} submit={save} />}
             <div className="paynote">
               {!has
                 ? "Add a product to calculate total and view payment options"

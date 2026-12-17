@@ -1,6 +1,7 @@
 import { Router, raw } from "express";
 import type { Request, Response } from "express";
 import { z } from "zod";
+import { restockInput } from "../restock.js";
 import { geoOf, deviceOf } from "../geo.js";
 import { Prisma } from "@prisma/client";
 import Stripe from "stripe";
@@ -41,10 +42,25 @@ import { recoverCart, validUnsubscribe } from "../abandoned.js";
 import { issueForPaidOrder, releaseForOrder, reserve, splitPayment, usableCard } from "../giftCards.js";
 import { festivalFaqIds, linkStaticFaqQuestions, searchContent, searchScorer, type SearchHit } from "../storeSearch.js";
 
+import { getSetting } from "../appSettings.js";
+import { prebookAmounts } from "../prebook.js";
+
+async function prebookConfig(market: { code: string; id: string }) {
+  const rules = (await getSetting("prebook")).rules.filter(r => r.market === market.code);
+  const stores = rules.length ? await activeLocationsForMarket(prisma, market.id) : [];
+  return { rules, fallback: stores.length === 1 ? stores[0].id : undefined };
+}
+
 // Public storefront API: catalog, quote, checkout. Plus Stripe webhook.
 export const storeRouter = Router();
 
 const bad = (msg: string, status = 400) => Object.assign(new Error(msg), { status });
+
+storeRouter.get("/prebook/:code", async (req, res) => {
+  const market = await prisma.market.findFirst({ where: { code: req.params.code.toUpperCase(), active: true } });
+  if (!market) throw bad("Unknown market", 404);
+  res.set("Cache-Control", "no-store").json(await prebookConfig(market));
+});
 
 storeRouter.get("/markets", async (_req, res) => {
   const markets = await prisma.market.findMany({ where: { active: true }, include: { shippingRates: true, regions: { orderBy: { name: "asc" } } } });
@@ -88,7 +104,7 @@ storeRouter.post("/order-status", async (req, res) => {
   if (!o) return void miss();
   res.json({
     number: o.number, placedAt: o.createdAt, currency: o.currency, total: o.total, refunded: o.refundedAmount,
-    status: o.status, paymentStatus: o.paymentStatus, inStore: o.channel === "in_store",
+    status: o.status, received: o.manualPaidAmount, paymentStatus: o.paymentStatus, inStore: o.channel === "in_store",
     items: o.items.map((i) => ({ title: i.title, quantity: i.quantity })),
     carrier: o.carrier, trackingNumber: o.trackingNumber, trackingUrl: o.trackingUrl && /^https:\/\//.test(o.trackingUrl) ? o.trackingUrl : null, shippedAt: o.shippedAt,
   });
@@ -149,6 +165,41 @@ const contactInput = z.object({
   phone: z.string().trim().max(45).optional(),
   message: z.string().trim().min(1).max(4000),
   consent: z.literal(true),
+});
+
+storeRouter.get("/restock/:code/locations", async (req, res) => {
+  const market = await prisma.market.findFirst({ where: { code: req.params.code.toUpperCase(), active: true } });
+  if (!market) throw bad("Unknown market", 404);
+  res.json(await activeLocationsForMarket(prisma, market.id));
+});
+
+storeRouter.post("/restock", rateLimit({ windowMs: 15 * 60_000, max: 15 }), async (req, res) => {
+  const parsed = restockInput.safeParse(req.body);
+  if (!parsed.success) throw bad("Enter a valid email and phone number with 7 to 15 digits.");
+  const d = parsed.data;
+  const market = await prisma.market.findFirst({ where: { code: d.market, active: true } });
+  if (!market) throw bad("Unknown market", 404);
+  const stores = await activeLocationsForMarket(prisma, market.id);
+  const store = d.locationId ? stores.find(s => s.id === d.locationId) : stores.length === 1 ? stores[0] : undefined;
+  if (!store && (d.locationId || stores.length)) throw bad("Select an available location in this market.");
+  const variant = await prisma.variant.findFirst({
+    where: { id: d.variantId, product: catalogQuery(market.id) },
+    include: { product: true },
+  });
+  if (!variant) throw bad("This product is no longer listed.", 404);
+  const productName = variant.title && !/^default( title)?$/i.test(variant.title)
+    ? variant.product.title + " — " + variant.title : variant.product.title;
+  const [stock] = await cartStock(prisma, market.id, [{
+    variantId: variant.id, title: productName, quantity: 1, pricingLocationId: store?.id, pricingLocationName: store?.name,
+    limited: variant.product.trackInventory && !variant.product.continueSelling,
+  }]);
+  if (stock.ok) throw bad("This item is available again. Refresh the product page to order.", 409);
+  const { country, region, city } = geoOf(req);
+  await prisma.restockRequest.create({ data: {
+    productName, variantId: variant.id, email: d.email, phone: d.phone, market: market.code,
+    locationId: store?.id, locationName: store?.name, country, region, city,
+  } });
+  res.status(201).json({ ok: true });
 });
 
 storeRouter.post("/contact", rateLimit({ windowMs: 15 * 60_000, max: 5 }), async (req, res) => {
@@ -228,11 +279,12 @@ storeRouter.get("/blog/:handle", async (req, res) => {
 });
 
 const publicProduct = (
-  p: { trackInventory?: boolean; continueSelling?: boolean; seoTitle?: string; seoDescription?: string | null; images?: { id: string; alt: string }[]; markets?: { regions: string | null }[]; id: string; handle: string; title: string; description: string; tags: string; variants: { id: string; title: string; options: string; sku?: string | null; barcode?: string | null; inventory: number; levels?: { quantity: number }[]; imageId?: string | null; prices: { amount: number; compareAt: number | null }[] }[] },
+  p: { isGiftCard?: boolean; trackInventory?: boolean; continueSelling?: boolean; seoTitle?: string; seoDescription?: string | null; images?: { id: string; alt: string }[]; markets?: { regions: string | null }[]; id: string; handle: string; title: string; description: string; tags: string; variants: { id: string; title: string; options: string; sku?: string | null; barcode?: string | null; inventory: number; levels?: { quantity: number }[]; imageId?: string | null; prices: { amount: number; compareAt: number | null }[] }[] },
   currency: string,
   locationPrices?: Map<string, PublicLocationPrice[]>,
 ) => ({
   id: p.id,
+  isGiftCard: p.isGiftCard,
   handle: p.handle,
   title: p.title,
   description: htmlToText(p.description),
@@ -561,7 +613,9 @@ async function priceCart(d: z.infer<typeof cartInput>) {
   const freeOver = ship.rate?.freeOverAmount ?? null;
   const freeShippingRemaining = freeOver != null && lines.some((l) => l.physical) && subtotal < freeOver ? freeOver - subtotal : null;
   const stock = await cartStock(prisma, market.id, stockRequests);
-  return { market, pricingLocation: d.pricingLocationId ? locationById.get(d.pricingLocationId) : undefined, requested, region, taxRateBps, lines, images, stock, stockRequests, dc, discount, subtotal, tax, shipping, shippingRate: ship.rate, total, taxCalcId, freeShippingRemaining };
+  const config = await prebookConfig(market);
+  const booking = prebookAmounts(total, lines, config.rules, config.fallback);
+  return { ...booking, market, pricingLocation: d.pricingLocationId ? locationById.get(d.pricingLocationId) : undefined, requested, region, taxRateBps, lines, images, stock, stockRequests, dc, discount, subtotal, tax, shipping, shippingRate: ship.rate, total, taxCalcId, freeShippingRemaining };
 }
 
 // Gift card for this cart, or null. Gift cards can't pay for gift cards (keeps card-to-card laundering and fee dodging out).
@@ -570,6 +624,7 @@ async function giftCardFor(q: Awaited<ReturnType<typeof priceCart>>, code?: stri
   if (!code) return null;
   const m = codeMisses.get(ip);
   if (m && m.until > Date.now() && m.n >= 8) throw Object.assign(new Error("Too many wrong gift card codes. Try again in 15 minutes."), { status: 429 });
+  if (q.dueNow < q.total) throw bad("Gift card payments cannot be combined with a prebook deposit.");
   if (q.lines.some((l) => l.giftCard)) throw bad("Gift cards can't be used to buy gift cards");
   const card = await usableCard(code, q.market.currency).catch((e) => {
     const cur = codeMisses.get(ip);
@@ -583,7 +638,7 @@ storeRouter.post("/quote", async (req, res) => {
   const d = cartInput.parse(req.body);
   const q = await priceCart(d);
   const gc = await giftCardFor(q, d.giftCardCode, req.ip);
-  res.json({ pricingLocation: q.pricingLocation ? { id: q.pricingLocation.id, name: q.pricingLocation.name } : null, images: q.images, discount: q.discount, discountCode: q.dc?.code ?? null, discountLabel: q.dc?.label ?? null, stock: q.stock, currency: q.market.currency, taxInclusive: q.market.taxInclusive, taxRateBps: q.taxRateBps, region: q.region ?? null, taxSource: q.taxCalcId ? "stripe" : "market", freeShippingRemaining: q.freeShippingRemaining, lines: q.lines, subtotal: q.subtotal, tax: q.tax, taxBreakdown: parseJson<{ name: string; amount: number }[]>(taxBreakdownFor(q.market, q.region, q.tax) ?? "[]", []), shipping: q.shipping, total: q.total, giftCardApplied: gc?.applied ?? 0, amountDue: q.total - (gc?.applied ?? 0), giftCardBalance: gc?.card.balance ?? null });
+  res.json({ pricingLocation: q.pricingLocation ? { id: q.pricingLocation.id, name: q.pricingLocation.name } : null, images: q.images, discount: q.discount, discountCode: q.dc?.code ?? null, discountLabel: q.dc?.label ?? null, stock: q.stock, currency: q.market.currency, taxInclusive: q.market.taxInclusive, taxRateBps: q.taxRateBps, region: q.region ?? null, taxSource: q.taxCalcId ? "stripe" : "market", freeShippingRemaining: q.freeShippingRemaining, lines: q.lines, subtotal: q.subtotal, tax: q.tax, taxBreakdown: parseJson<{ name: string; amount: number }[]>(taxBreakdownFor(q.market, q.region, q.tax) ?? "[]", []), shipping: q.shipping, total: q.total, giftCardApplied: gc?.applied ?? 0, prebookRates: q.rates, amountDue: q.dueNow - (gc?.applied ?? 0), giftCardBalance: gc?.card.balance ?? null });
 });
 
 storeRouter.post("/checkout", async (req, res) => {
@@ -599,6 +654,9 @@ storeRouter.post("/checkout", async (req, res) => {
     })
     .parse(req.body);
   const q = await priceCart({ ...d, region: d.address.region });
+  const deposit = q.dueNow < q.total;
+  if (deposit && q.lines.some(l => l.giftCard)) throw bad("Please purchase gift cards separately from prebook items.");
+  if (deposit && q.dueNow < 50) throw bad("The deposit is too small for online payment. Add an item to continue.");
   stockProblem(q.stock); // stop before any order or payment exists
   const physicalLines = q.lines.filter((line) => line.physical);
   const selectedLocations = new Map<string, string>();
@@ -616,15 +674,15 @@ storeRouter.post("/checkout", async (req, res) => {
   if (q.market.regions.length && !q.region) throw bad("select your province/state");
   if (!JSON.parse(q.market.countries).includes(d.address.country)) throw bad(`${q.market.name} market does not ship to ${d.address.country}`);
   // card-testing / spam guard: a few unpaid checkouts per email per hour is plenty
-  const stuck = await prisma.order.count({ where: { customer: { email: d.email }, paymentStatus: "pending", status: "open", createdAt: { gt: new Date(Date.now() - 3600_000) } } });
+  const stuck = await prisma.order.count({ where: { customer: { email: d.email }, paymentStatus: "pending", manualPaidAmount: 0, status: "open", createdAt: { gt: new Date(Date.now() - 3600_000) } } });
   if (stuck >= 5) throw Object.assign(new Error("Too many unfinished checkouts for this email. Please finish one, or try again later."), { status: 429 });
   const gc = await giftCardFor(q, d.giftCardCode, req.ip);
   const applied = gc?.applied ?? 0;
-  if (d.expectedAmountDue !== undefined && d.expectedAmountDue !== q.total - applied)
+  if (d.expectedAmountDue !== undefined && d.expectedAmountDue !== q.dueNow - applied)
     throw bad("The cart total changed. Review the updated total before paying.", 409);
   const covered = !!gc && applied === q.total; // (can only happen when shipping is free or the cart is items only) // the gift card pays everything: no Stripe session needed
 
-  if (q.discount > 0 && q.total - applied > 0 && q.total - applied < 50) throw bad("The total after the discount is too small to pay online. Remove the code or add an item.");
+  if (q.discount > 0 && q.dueNow - applied > 0 && q.dueNow - applied < 50) throw bad("The total after the discount is too small to pay online. Remove the code or add an item.");
   const order = await prisma.$transaction(async (tx) => {
     if (q.dc) await takeUse(tx, q.dc.record.id); // one use of the code, taken atomically with the order
     // Last-unit protection: lock the variants, then count on-hand minus what other unpaid checkouts hold. Two buyers of the
@@ -659,7 +717,7 @@ storeRouter.post("/checkout", async (req, res) => {
         ...(q.dc ? { discount: q.discount, discountNote: q.dc.label, discountCode: q.dc.code } : {}),
         shippingName: d.name,
         shippingAddress: JSON.stringify(d.address),
-        tags: "[]",
+        tags: q.prebook ? JSON.stringify(["pre-booking"]) : "[]",
         notes: "",
         items: { create: q.lines.map(({ pricingLocationId, pricingLocationName, ...line }) => ({ ...line, ...(pricingLocationName ? { pricingLocationId, pricingLocationName } : {}) })) },
         taxCalcId: q.taxCalcId,
@@ -693,7 +751,7 @@ storeRouter.post("/checkout", async (req, res) => {
     // Card details are typed into Stripe's own fields (Payment Element), so card numbers never reach this server.
     try {
       const pi = await stripe().paymentIntents.create({
-        amount: q.total - applied,
+        amount: q.dueNow - applied,
         currency: q.market.currency.toLowerCase(),
         automatic_payment_methods: { enabled: true },
         receipt_email: d.email,
@@ -713,6 +771,7 @@ storeRouter.post("/checkout", async (req, res) => {
   let session: Stripe.Checkout.Session;
   try {
     session = await createCheckoutSession({
+      deposit: deposit ? q.dueNow : undefined,
       orderId: order.id,
       orderNumber: order.number,
       marketCode: q.market.code,
@@ -747,13 +806,16 @@ storeRouter.get("/payment-config", (_req, res) => {
  * An order has been paid (Stripe Checkout, a card reader, or a payment link): flip it to paid exactly once, take stock, then email,
  * issue gift cards, screen for fraud and tell integrations. Idempotent: a repeat call for the same order does nothing.
  */
-export async function settlePaidOrder(orderId: string, paymentIntentId: string | null) {
-  // idempotent: only the first delivery flips pending -> paid and decrements stock
+export async function settlePaidOrder(orderId: string, paymentIntentId: string | null, received?: number) {
+  // Either Stripe event can arrive first. A recorded deposit also prevents a second stock deduction.
   const conflicts: string[] = [];
   const newlyPaid = await prisma.$transaction(async (tx) => {
+    const current = await tx.order.findUniqueOrThrow({ where: { id: orderId } });
+    const funded = (received ?? current.total) + current.giftCardAmount;
+    const partial = current.channel === "online" && funded > 0 && funded < current.total;
     const flipped = await tx.order.updateMany({
-      where: { id: orderId, paymentStatus: "pending" },
-      data: { paymentStatus: "paid", paymentMethod: "stripe", stripePaymentIntentId: paymentIntentId },
+      where: { id: orderId, paymentStatus: "pending", manualPaidAmount: 0 },
+      data: { paymentStatus: partial ? "pending" : "paid", manualPaidAmount: partial ? funded : 0, paymentMethod: "stripe", stripePaymentIntentId: paymentIntentId },
     });
     if (!flipped.count) return false;
     await tx.order.updateMany({ where: { id: orderId, status: "draft" }, data: { status: "open" } });
@@ -792,12 +854,12 @@ export async function settlePaidOrder(orderId: string, paymentIntentId: string |
   }
   // after the commit, and never allowed to fail the webhook (Stripe would retry and we'd double-process)
   if (newlyPaid) {
-    const order = await prisma.order.findUnique({ where: { id: orderId }, select: { id: true, number: true, currency: true, total: true } });
-    if (order) await auditOrder(undefined, order, "order_online_payment_received", `${(order.total / 100).toFixed(2)} ${order.currency}`);
+    const order = await prisma.order.findUnique({ where: { id: orderId }, select: { id: true, number: true, currency: true, total: true, manualPaidAmount: true } });
+    if (order) await auditOrder(undefined, order, "order_online_payment_received", `${((received ?? order.total) / 100).toFixed(2)} ${order.currency}`);
     void sendOrderConfirmation(orderId);
     void issueForPaidOrder(orderId);
-    void emitOrder("order.paid", orderId);
-    void sendMetaPurchase(orderId);
+    if (!order?.manualPaidAmount) void emitOrder("order.paid", orderId);
+    if (!order?.manualPaidAmount) void sendMetaPurchase(orderId);
     void afterPaid(orderId, paymentIntentId);
     void (async () => { const po = await prisma.order.findUnique({ where: { id: orderId }, select: { marketId: true, items: { select: { variantId: true, quantity: true } } } }); if (po) await alertLowStock(po.items, po.marketId); })();
   }
@@ -820,7 +882,7 @@ export async function stripeWebhook(req: Request, res: Response) {
       if (event.type === "checkout.session.expired") {
         // an expired payment link on a draft just clears the link; the draft stays editable
         const draftExpired = await prisma.order.updateMany({ where: { id: orderId, status: "draft", stripeSessionId: s.id }, data: { paymentLinkUrl: null, stripeSessionId: null, paymentExpiredAt: new Date(event.created * 1000) } });
-        const expired = await prisma.order.updateMany({ where: { id: orderId, stripeSessionId: s.id, paymentStatus: "pending", status: "open" },
+        const expired = await prisma.order.updateMany({ where: { id: orderId, stripeSessionId: s.id, paymentStatus: "pending", manualPaidAmount: 0, status: "open" },
           data: { paymentStatus: "failed", status: "cancelled", paymentExpiredAt: new Date(event.created * 1000), pickupReadyAt: null } });
         if (expired.count) { await releaseForOrder(orderId); await releaseDiscount(orderId); }
         if (expired.count || draftExpired.count) {
@@ -828,14 +890,14 @@ export async function stripeWebhook(req: Request, res: Response) {
           if (order) await auditOrder(undefined, order, "order_payment_expired");
         }
       } else if (s.payment_status === "paid" || s.payment_status === "no_payment_required") {
-        await settlePaidOrder(orderId, typeof s.payment_intent === "string" ? s.payment_intent : null);
+        await settlePaidOrder(orderId, typeof s.payment_intent === "string" ? s.payment_intent : null, s.amount_total ?? undefined);
       }
     }
   }
   // Embedded card form: the PaymentIntent carries the order id. A failed attempt leaves the order pending so the shopper can retry.
   if (event.type === "payment_intent.succeeded") {
     const pi = event.data.object as Stripe.PaymentIntent;
-    if (pi.metadata?.orderId) await settlePaidOrder(pi.metadata.orderId, pi.id);
+    if (pi.metadata?.orderId) await settlePaidOrder(pi.metadata.orderId, pi.id, pi.amount_received);
   }
   if (event.type === "charge.refunded") {
     const ch = event.data.object as Stripe.Charge;

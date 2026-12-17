@@ -1,9 +1,10 @@
 "use client";
 
+import { Restock } from "./Restock";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import type { ProductListingSettings } from "@/lib/productListingSettings";
-import { listingCompareAt, listingHref, listingImage, listingPrice, listingTitle, priceSavingsLabel, type ProductListing } from "@/lib/productListings";
+import { listingCompareAt, listingHref, listingImage, listingPrice, listingStorePrice, listingTitle, priceSavingsLabel, type ProductListing } from "@/lib/productListings";
 import { money } from "@/lib/api";
 import { ProductArt } from "./ProductArt";
 import { WishButton } from "./wishlistContext";
@@ -18,6 +19,8 @@ function ProductCard({ market, listing, onQuickView }: {
   const { product } = listing;
   const [selectedId, setSelectedId] = useState(listing.variant?.id);
   const variant = product.variants.find((option) => option.id === selectedId) ?? listing.variant;
+  const store = listingStorePrice(variant);
+  const soldOut = !variant?.inStock || store?.soldOut;
   const selected = { product, variant };
   const title = listingTitle(selected);
   const image = listingImage(selected);
@@ -31,7 +34,7 @@ function ProductCard({ market, listing, onQuickView }: {
       <Link href={href} className="pcard">
         <div className="pimg">
           {image ? <img src={image.thumbUrl || image.url} alt={image.alt || title} width={600} height={600} loading="lazy" /> : <ProductArt title={title} />}
-          {!variant?.inStock && <SoldBadge />}
+          {soldOut && <SoldBadge />}
         </div>
         <div className="pinfo">
           <span className="ptitle">{title}</span>
@@ -65,7 +68,9 @@ function ProductCard({ market, listing, onQuickView }: {
           })}
         </div>
       )}
-      <Link href={href} className="variant-details" aria-label={`View details for ${title}`}>View Details</Link>
+      {variant && soldOut
+        ? <Restock locationId={store?.locationId} product={product} variant={variant} market={market} />
+        : <Link href={href} className="variant-details" aria-label={`View details for ${title}`}>View Details</Link>}
     </div>
   );
 }

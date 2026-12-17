@@ -16,7 +16,7 @@ export const validUnsubscribe = (customerId: string, t: string) => t === sign("u
 const candidates = (cutoff: Date) =>
   prisma.order.findMany({
     where: {
-      stripeSessionId: { not: null }, recoveryEmailAt: null, status: { not: "draft" }, createdAt: { lt: cutoff, gt: new Date(Date.now() - MAX_AGE_MS) },
+      manualPaidAmount: 0, stripeSessionId: { not: null }, recoveryEmailAt: null, status: { not: "draft" }, createdAt: { lt: cutoff, gt: new Date(Date.now() - MAX_AGE_MS) },
       OR: [{ paymentStatus: "failed" }, { paymentStatus: "pending", status: "open" }],
       customer: { acceptsEmail: true, email: { not: null } },
     },
@@ -27,7 +27,7 @@ const candidates = (cutoff: Date) =>
 export async function sendRecovery(orderId: string, opts: { force?: boolean } = {}) {
   const o = await prisma.order.findUnique({ where: { id: orderId }, include: { items: true, customer: true, market: { include: { regions: true } } } });
   if (!o?.customer?.email) return { status: "no_email" as const };
-  if (o.paymentStatus === "paid") return { status: "paid" as const };
+  if (o.manualPaidAmount > 0 || o.paymentStatus === "paid") return { status: "paid" as const };
   if (!opts.force && !o.customer.acceptsEmail) return { status: "no_consent" as const };
   if (!opts.force && o.recoveryEmailAt) return { status: "already_sent" as const };
   // they came back and bought something else since: no nag
@@ -68,7 +68,7 @@ export const startAbandonedJob = () => void setInterval(() => void runAbandonedJ
 /** Cart contents for a recovery link, only while the order is still unpaid. */
 export async function recoverCart(token: string) {
   if (!/^[A-Za-z0-9_-]{20,64}$/.test(token)) return null;
-  const o = await prisma.order.findFirst({ where: { recoveryToken: token, paymentStatus: { not: "paid" }, createdAt: { gt: new Date(Date.now() - 14 * 24 * 3600_000) } }, include: { items: true, customer: true, market: true } });
+  const o = await prisma.order.findFirst({ where: { recoveryToken: token, manualPaidAmount: 0, paymentStatus: { not: "paid" }, createdAt: { gt: new Date(Date.now() - 14 * 24 * 3600_000) } }, include: { items: true, customer: true, market: true } });
   if (!o) return null;
   return {
     marketCode: o.market.code,

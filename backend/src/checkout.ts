@@ -18,9 +18,14 @@ export async function createCheckoutSession(o: {
   shipping: number;
   shippingName: string;
   email: string;
+  deposit?: number;
   expiresInHours?: number;
 }) {
   const currency = o.currency.toLowerCase();
+  if (o.deposit != null) {
+    o = { ...o, lines: [{ title: "Prebook deposit for order #" + o.orderNumber, quantity: 1, unitPrice: o.deposit }],
+      tax: 0, discount: 0, shipping: 0, shippingName: "Included in prebook calculation" };
+  }
   const line_items: Stripe.Checkout.SessionCreateParams.LineItem[] = o.lines.map((l) => ({
     quantity: l.quantity,
     price_data: { currency, unit_amount: l.unitPrice, product_data: { name: l.title, ...(l.imageUrl ? { images: [l.imageUrl] } : {}) } },

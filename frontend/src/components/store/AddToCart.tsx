@@ -1,5 +1,7 @@
 "use client";
 
+import { usePrebook } from "./usePrebook";
+import { Restock } from "./Restock";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -69,6 +71,7 @@ export function AddToCart({ product, market, initialVariantId, scanned }: { prod
   const selectedStore = listingStorePrice(v, locationId);
   const selectedLocationId = selectedStore?.locationId;
   const cartLocation = selectedStore ? { id: selectedStore.locationId, name: selectedStore.name } : undefined;
+  const percent = usePrebook(market, selectedLocationId, product.isGiftCard);
   const priceKey = `${vid ?? ""}:${selectedLocationId ?? ""}`;
   useEffect(() => {
     if (!vid) return;
@@ -85,7 +88,9 @@ export function AddToCart({ product, market, initialVariantId, scanned }: { prod
     return () => { live = false; clearInterval(t); };
   }, [vid, market, selectedLocationId, priceKey, lines]);
   if (!v) return null;
-  const liveOut = gone[priceKey] === 0; // bought by someone else since this page was loaded
+  const liveOut = priceKey in gone ? gone[priceKey] === 0 : !!selectedStore?.soldOut;
+  const soldOut = !v.inStock || liveOut;
+  const restock = <Restock product={product} variant={v} market={market} locationId={selectedLocationId} className="pdx-add" />;
   const displayedPrice = freshPrices[priceKey] ?? selectedStore?.amount ?? v.price;
   const compareAt = listingCompareAt(v, displayedPrice, selectedStore);
   const savings = priceSavingsLabel(displayedPrice, compareAt);
@@ -157,7 +162,7 @@ export function AddToCart({ product, market, initialVariantId, scanned }: { prod
     setQty((q) => Math.max(1, Math.min(q, room - q))); // what is left to add now
     fly();
   };
-  const label = !v.inStock || liveOut ? "Sold out" : full ? "Limit reached in your cart" : done ? "Added to cart ✓" : displayedPrice != null ? `Add to cart · ${money(displayedPrice * qty, product.currency)}` : "Unavailable";
+  const label = !v.inStock || liveOut ? "Sold out" : full ? "Limit reached in your cart" : done ? "Added to cart ✓" : displayedPrice != null ? percent ? `Prebook · Pay ${percent}% now` : `Add to cart · ${money(displayedPrice * qty, product.currency)}` : "Unavailable";
 
   return (
     <div className="pdx-buy">
@@ -193,12 +198,13 @@ export function AddToCart({ product, market, initialVariantId, scanned }: { prod
 
       {notice && <div className="error" role="alert">{notice}</div>}
       <div className="pdx-actions">
+        {soldOut ? restock : <>
         <div className="pdx-qty" aria-label="Quantity">
           <button onClick={() => setQty((q) => Math.max(1, q - 1))} disabled={qty <= 1} aria-label="One less">−</button>
           <output key={qty}>{qty}</output>
           <button onClick={() => setQty((q) => Math.min(max, q + 1))} disabled={qty >= max || full} aria-label="One more">+</button>
         </div>
-        <button ref={btn} className={`pdx-add ${done ? "done" : ""}`} disabled={!can} onClick={addIt}><span>{label}</span></button>
+        <button ref={btn} className={`pdx-add ${done ? "done" : ""}`} disabled={!can} onClick={addIt}><span>{label}</span></button></>}
       </div>
       {done && <Link className="pdx-viewcart" href={`/${market}/cart`}>View cart<ArrowRight /></Link>}
 
@@ -211,9 +217,9 @@ export function AddToCart({ product, market, initialVariantId, scanned }: { prod
       )}
 
       {/* phones: the button follows you down the page */}
-      <div className="pdx-sticky" aria-hidden={!can}>
+      <div className="pdx-sticky" aria-hidden={!can && !soldOut}>
         <div><small>{multi ? v.title : product.title}</small><b>{displayedPrice != null ? money(displayedPrice * qty, product.currency) : ""}</b></div>
-        <button className={`pdx-add ${done ? "done" : ""}`} disabled={!can} onClick={addIt}><span>{!v.inStock || liveOut ? "Sold out" : full ? "In your cart" : done ? "Added ✓" : "Add to cart"}</span></button>
+        {soldOut ? restock : <button className={`pdx-add ${done ? "done" : ""}`} disabled={!can} onClick={addIt}><span>{!v.inStock || liveOut ? "Sold out" : full ? "In your cart" : done ? "Added ✓" : percent ? "Prebook" : "Add to cart"}</span></button>}
       </div>
     </div>
   );

@@ -3,12 +3,13 @@
 import { useState } from "react";
 import { money } from "@/lib/api";
 
-type Result = { number: number; placedAt: string; currency: string; total: number; refunded: number; status: string; paymentStatus: string; inStore: boolean; items: { title: string; quantity: number }[]; carrier: string | null; trackingNumber: string | null; trackingUrl: string | null; shippedAt: string | null };
+type Result = { received: number; number: number; placedAt: string; currency: string; total: number; refunded: number; status: string; paymentStatus: string; inStore: boolean; items: { title: string; quantity: number }[]; carrier: string | null; trackingNumber: string | null; trackingUrl: string | null; shippedAt: string | null };
 
 const STEPS = ["Placed", "Paid", "Shipped"] as const;
 function stage(r: Result) {
   if (r.status === "cancelled") return { label: "Cancelled", step: -1 };
   if (r.paymentStatus === "refunded") return { label: "Refunded", step: -1 };
+  if (r.paymentStatus === "pending" && r.received > 0) return { label: "Partially paid · Balance due " + money(r.total - r.received, r.currency), step: 1 };
   if (r.paymentStatus !== "paid") return { label: "Waiting for payment", step: 0 };
   if (r.status === "fulfilled") return { label: r.inStore ? "Collected in store" : r.trackingNumber ? "On its way" : "Shipped", step: 2 };
   return { label: "Paid, being prepared", step: 1 };

@@ -668,7 +668,7 @@ html:has(.sf-search-drawer[open]) { overflow: hidden; }
 .pdp-share-status { color: var(--accent-dark); font-size: 14px; }
 .pdp-share-link { flex-basis: 100%; min-width: 0; font-size: 14px; }
 .pdp-share-link input { display: block; width: 100%; }
-.sf.theme .variant-details { display: inline-flex; align-self: center; align-items: center; justify-content: center; min-height: 40px; padding: 6px 16px; border: 1px solid var(--accent); color: var(--ink); background: #fff; font-size: 14px; font-weight: 600; text-align: center; }
+.sf.theme .variant-details { font-family: inherit; line-height: inherit; border-radius: 0; cursor: pointer; display: inline-flex; align-self: center; align-items: center; justify-content: center; min-height: 40px; padding: 6px 16px; border: 1px solid var(--accent); color: var(--ink); background: #fff; font-size: 14px; font-weight: 600; text-align: center; }
 .sf.theme .variant-details:hover { background: #fff4ea; color: var(--accent-dark); }
 
 /* quick view + pop-up */

@@ -33,8 +33,8 @@ export async function saveLocationPrice(tx: Prisma.TransactionClient, key: Locat
   else await tx.locationPrice.upsert({ where, create: { ...key, ...fields }, update: fields });
 }
 
-export type PublicLocationPrice = { locationId: string; name: string; amount: number; compareAt: number | null; usesMarketPrice: boolean };
-type PricedProduct = { id: string; variants: { id: string; prices: { amount: number; compareAt?: number | null }[] }[] };
+export type PublicLocationPrice = { soldOut?: boolean; locationId: string; name: string; amount: number; compareAt: number | null; usesMarketPrice: boolean };
+type PricedProduct = { trackInventory?: boolean; continueSelling?: boolean; id: string; variants: { id: string; prices: { amount: number; compareAt?: number | null }[] }[] };
 
 export async function publicLocationPrices(marketId: string, products: PricedProduct[]) {
   const result = new Map<string, PublicLocationPrice[]>();
@@ -64,6 +64,16 @@ export async function publicLocationPrices(marketId: string, products: PricedPro
     pricesByVariant.set(variantId, prices);
   }
 
+  const scopedVariants = products.flatMap(product =>
+    product.trackInventory === false || product.continueSelling || !product.variants.some(v => pricesByVariant.has(v.id))
+      ? [] : product.variants.map(v => v.id));
+  const tracked = new Set(scopedVariants);
+  const stock = scopedVariants.length ? await prisma.locationStock.findMany({
+    where: { variantId: { in: scopedVariants }, locationId: { in: [...matchingIds] }, quantity: { gt: 0 } },
+    select: { variantId: true, locationId: true },
+  }) : [];
+  const available = new Set(stock.map(row => row.variantId + "/" + row.locationId));
+
   for (const product of products) {
     if (!product.variants.some((variant) => variant.prices.length && pricesByVariant.has(variant.id))) continue;
     for (const variant of product.variants) {
@@ -75,6 +85,7 @@ export async function publicLocationPrices(marketId: string, products: PricedPro
         const amount = store?.amount ?? marketPrice.amount;
         const compareAt = store?.compareAt ?? marketPrice.compareAt;
         return {
+          soldOut: tracked.has(variant.id) && !available.has(variant.id + "/" + id),
           locationId: id, name, amount, usesMarketPrice: store?.amount == null,
           compareAt: compareAt != null && compareAt > amount ? compareAt : null,
         };

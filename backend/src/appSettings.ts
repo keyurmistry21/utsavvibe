@@ -16,7 +16,8 @@ export type ProductDetailSettings = {
   recentlyViewed: Pick<ProductListingSettings, "columns" | "initialCards">;
 };
 export const defaultProductDetailSettings: ProductDetailSettings = { showRecentlyViewed: true, recentlyViewed: { columns: 4, initialCards: 4 } };
-const DEFAULTS: { checkout: CheckoutSettings; marketing: MarketingSettings; productListing: ProductListingSettings; productDetail: ProductDetailSettings; storefrontAppearance: StorefrontAppearance } = {
+const DEFAULTS: { prebook: { rules: import("./prebook.js").Rule[] }; checkout: CheckoutSettings; marketing: MarketingSettings; productListing: ProductListingSettings; productDetail: ProductDetailSettings; storefrontAppearance: StorefrontAppearance } = {
+  prebook: { rules: [] },
   storefrontAppearance: {},
   productDetail: defaultProductDetailSettings,
   checkout: { automaticTax: false, highValueMinor: 30000 },
