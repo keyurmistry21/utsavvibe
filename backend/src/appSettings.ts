@@ -16,7 +16,10 @@ export type ProductDetailSettings = {
   recentlyViewed: Pick<ProductListingSettings, "columns" | "initialCards">;
 };
 export const defaultProductDetailSettings: ProductDetailSettings = { showRecentlyViewed: true, recentlyViewed: { columns: 4, initialCards: 4 } };
-const DEFAULTS: { prebook: { rules: import("./prebook.js").Rule[] }; checkout: CheckoutSettings; marketing: MarketingSettings; productListing: ProductListingSettings; productDetail: ProductDetailSettings; storefrontAppearance: StorefrontAppearance } = {
+const DEFAULTS: { savedCarts: { enabled: boolean; hours: number; subject: string; email: string; whatsapp: string }; prebook: { rules: import("./prebook.js").Rule[] }; checkout: CheckoutSettings; marketing: MarketingSettings; productListing: ProductListingSettings; productDetail: ProductDetailSettings; storefrontAppearance: StorefrontAppearance } = {
+  savedCarts: { enabled: false, hours: 72, subject: "Your cart at {{store.name}}",
+    email: "<p>Hi {{customer.first_name}},</p><p>Still interested? You can return to your cart below. Prices and availability may change.</p>",
+    whatsapp: "Hi {{customer.first_name}}, you saved {{product.name}} at {{store.name}}. Return to your cart here: {{cart.link}}" },
   prebook: { rules: [] },
   storefrontAppearance: {},
   productDetail: defaultProductDetailSettings,

@@ -182,12 +182,12 @@ const canonicalKind = (id: string) => Object.hasOwn(NOTICE_KIND, id) ? NOTICE_KI
 ordersRouter.get("/whatsapp-templates", async (req, res) => {
   requirePerm(req, "orders.manage");
   res.setHeader("Cache-Control", "no-store");
-  res.json(await listOrderWhatsAppTemplates());
+  res.json((await listOrderWhatsAppTemplates()).filter(t => t.id !== "restock"));
 });
 
 ordersRouter.get("/notification-types", async (req, res) => {
   requirePerm(req, "orders.manage");
-  res.json((await listOrderEmailTemplates()).filter(({ id }) => id !== pickupConfirmationTemplate)
+  res.json((await listOrderEmailTemplates()).filter(({ id }) => id !== "restock" && id !== pickupConfirmationTemplate)
     .map(({ id, name }) => ({ id, name })));
 });
 
@@ -220,7 +220,7 @@ ordersRouter.post("/notify", async (req, res) => {
   // A manual send is intentional. Clients can still opt into first-send-only behavior.
   const d = z.object({ ids: z.array(z.string().min(1).max(100)).min(1).max(200), type: templateId, force: z.boolean().default(true) }).parse(req.body);
   const template = await getOrderEmailTemplate(canonicalKind(d.type));
-  if (!template || template.id === pickupConfirmationTemplate) return void res.status(404).json({ error: "Template not found" });
+  if (!template || template.id === "restock" || template.id === pickupConfirmationTemplate) return void res.status(404).json({ error: "Template not found" });
   const bookingEmail = usesPickupBookingLink(template);
   const ids = [...new Set(d.ids)];
   const orders = await loadNoticeOrders({ ...orderWhere(req), id: { in: ids }, status: { not: "draft" } });
@@ -295,7 +295,7 @@ ordersRouter.post("/:id/timeline/comments", async (req, res) => {
 ordersRouter.get("/:id/notice-preview", async (req, res) => {
   const kind = canonicalKind(templateId.parse(req.query.type));
   const [order, template] = await Promise.all([loadNoticeOrder(req.params.id), getOrderEmailTemplate(kind)]);
-  if (!order || !template) return void res.status(404).json({ error: "Order or template not found" });
+  if (!order || !template || template.id === "restock") return void res.status(404).json({ error: "Order or template not found" });
   const { subject, html, attachment } = await renderOrderEmail(order, template, true);
   res.json({ to: order.customer?.email ?? null, subject, html, attachment, missingLink: kind === "payment_link" && !order.paymentLinkUrl });
 });

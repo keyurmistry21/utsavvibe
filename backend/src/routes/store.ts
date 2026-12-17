@@ -1,3 +1,5 @@
+import { customerFrom } from "./account.js";
+import { deviceKey, ownerKey, savedStore } from "../savedCarts.js";
 import { Router, raw } from "express";
 import type { Request, Response } from "express";
 import { z } from "zod";
@@ -618,6 +620,43 @@ async function priceCart(d: z.infer<typeof cartInput>) {
   return { ...booking, market, pricingLocation: d.pricingLocationId ? locationById.get(d.pricingLocationId) : undefined, requested, region, taxRateBps, lines, images, stock, stockRequests, dc, discount, subtotal, tax, shipping, shippingRate: ship.rate, total, taxCalcId, freeShippingRemaining };
 }
 
+storeRouter.use(savedStore);
+storeRouter.post("/saved-cart", rateLimit({ windowMs: 60000, max: 60 }), async (req, res) => {
+  const d = z.object({
+    marketCode: z.string().toUpperCase().min(1).max(32), key: deviceKey,
+    items: z.array(cartInput.shape.items.element).max(100),
+    contact: z.object({
+      name: z.string().trim().max(80).default(""),
+      email: z.string().trim().email().toLowerCase().max(254).optional(),
+      phone: z.string().regex(/^\+[1-9]\d{7,14}$/).optional(),
+    }).refine(c => !!(c.email || c.phone)).optional(),
+  }).parse(req.body);
+  const owner = ownerKey(d.marketCode, d.key);
+  if (!d.items.length) {
+    await prisma.savedCart.deleteMany({ where: { owner } });
+    return void res.json({ saved: false });
+  }
+  const customer = await customerFrom(req);
+  const previous = await prisma.savedCart.findUnique({ where: { owner } });
+  const guest = d.contact ?? (previous && !previous.customerId ? previous : null);
+  if (!customer && !guest) return void res.json({ prompt: true });
+  const email = customer ? (customer.acceptsEmail ? customer.email : null) : guest?.email ?? null;
+  const phone = customer ? (customer.acceptsWhatsapp ? customer.phone : null) : guest?.phone ?? null;
+  const q = await priceCart(d);
+  const items = q.lines.map(i => ({
+    variantId: i.variantId, title: i.title, quantity: i.quantity, unitPrice: i.unitPrice,
+    image: q.images[i.variantId], pricingLocation: i.pricingLocationId ? { id: i.pricingLocationId, name: i.pricingLocationName || "" } : undefined,
+  }));
+  const locations = new Set(q.lines.map(i => i.pricingLocationId));
+  const data = { market: q.market.code, customerId: customer?.id ?? null, currency: q.market.currency,
+    locationId: locations.size === 1 ? q.lines[0].pricingLocationId ?? null : null,
+    name: customer?.name ?? guest?.name ?? "", email, phone, items: JSON.stringify(items), updatedAt: new Date() };
+  await prisma.savedCart.upsert({ where: { owner }, create: { owner, ...data }, update: {
+    ...data, ...(previous?.customerId !== data.customerId ? { emailAt: null, whatsappAt: null } : {}),
+  } });
+  res.json({ saved: true });
+});
+
 // Gift card for this cart, or null. Gift cards can't pay for gift cards (keeps card-to-card laundering and fee dodging out).
 const codeMisses = new Map<string, { n: number; until: number }>();
 async function giftCardFor(q: Awaited<ReturnType<typeof priceCart>>, code?: string, ip = "?") {
@@ -648,6 +687,7 @@ storeRouter.post("/checkout", async (req, res) => {
       name: z.string().min(1),
       phone: z.string().optional(),
       marketing: z.boolean().optional(), // ticked "email me reminders"
+      savedCartKey: deviceKey.optional(),
       expectedAmountDue: z.number().int().nonnegative().optional(),
       embedded: z.boolean().optional(), // pay on our page with Stripe's secure card fields instead of redirecting
       address: z.object({ line1: z.string().default(""), line2: z.string().optional(), city: z.string().default(""), region: z.string().optional(), postcode: z.string().default(""), country: z.string().length(2) }), // no delivery: only country (+ province for tax) is needed
@@ -738,6 +778,10 @@ storeRouter.post("/checkout", async (req, res) => {
     }
     return o;
   });
+  await prisma.savedCart.deleteMany({ where: { OR: [
+    { email: d.email }, { customerId: order.customerId! },
+    ...(d.savedCartKey ? [{ owner: ownerKey(q.market.code, d.savedCartKey) }] : []),
+  ] } }).catch(e => console.error("Could not retire saved cart", e.message));
   if (covered) {
     await auditOrder(undefined, order, "order_gift_card_payment_received");
     void sendOrderConfirmation(order.id);

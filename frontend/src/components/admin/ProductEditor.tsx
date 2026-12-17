@@ -10,7 +10,7 @@ import { barcodeError, makeEan13, makeSku } from "@/lib/codes";
 import { CodePreview } from "./CodePreview";
 import { FieldError, useValidation } from "./validation";
 import { ArrowLeft, Plus } from "../Icons";
-import { ImageManager, type Pending } from "./ImageManager";
+import { ImageManager, orderedMedia, pendingMedia, type Pending } from "./ImageManager";
 import { RichTextEditor } from "./RichTextEditor";
 import { Switch } from "./Switch";
 import { useApi } from "./hooks";
@@ -181,6 +181,7 @@ export function ProductEditor({ markets, initial, onDone }: { markets: Market[];
   const [metaAiError, setMetaAiError] = useState("");
   const metaRequest = useRef<AbortController | null>(null);
   useEffect(() => () => metaRequest.current?.abort(), []);
+  const [mediaBusy, setMediaBusy] = useState(false);
   const [pending, setPending] = useState<Pending[]>([]);
   // Unsaved-changes guard: closing the tab, refreshing, clicking a link or Discard asks first.
   const savedForm = useRef(initial);
@@ -738,6 +739,7 @@ export function ProductEditor({ markets, initial, onDone }: { markets: Market[];
   };
 
   const save = async () => {
+    if (mediaBusy || saving || readOnly) return;
     if (f.variants.length > 100) return setErr("A product can have at most 100 variants.");
     if (!val.submit()) {
       // open the first variant that has a problem so it can be seen
@@ -816,12 +818,23 @@ export function ProductEditor({ markets, initial, onDone }: { markets: Market[];
     };
     try {
       const saved = await api<Product>(f.id ? `/products/${f.id}` : "/products", { method: f.id ? "PUT" : "POST", json: body, toast: f.id ? "Product saved" : "Product created" });
-      const failed: Pending[] = [];
       const errors: string[] = [];
-      for (const p of pending) {
-        try { await uploadImage(saved.id, p.file); } catch (e) { failed.push(p); errors.push(`${p.file.name}: ${(e as Error).message}`); }
+      const tiles = orderedMedia(f.images, pending);
+      for (const [index, tile] of tiles.entries()) {
+        if ("id" in tile) continue;
+        try {
+          tiles[index] = await uploadImage(saved.id, tile.file);
+          URL.revokeObjectURL(tile.preview);
+        } catch (e) { errors.push(tile.file.name + ": " + (e as Error).message); }
       }
-      if (failed.length) {
+      const failed = pendingMedia(tiles);
+      if (pending.length && pending[0].position < f.images.length) {
+        const ids = tiles.flatMap(tile => "id" in tile ? [tile.id] : []);
+        try {
+          await api("/products/" + saved.id + "/images/order", { method: "PUT", json: { ids } });
+        } catch (e) { errors.push("Could not save image order: " + (e as Error).message); }
+      }
+      if (errors.length) {
         // product is saved; stay on the page (now in edit mode) so the failed files can be retried
         const fresh = await api<Product>(`/products/${saved.id}`);
         const next = fromProduct(fresh);
@@ -830,8 +843,8 @@ export function ProductEditor({ markets, initial, onDone }: { markets: Market[];
         setUnit("kg");
         setF(next);
         setPending(failed);
-        setErr(`Product saved, but ${failed.length} image(s) failed: ${errors.join("; ")}`);
-        toast.error(`${failed.length} image(s) did not upload. The product itself is saved.`);
+        setErr(`Product saved, but media needs attention: ${errors.join("; ")}`);
+        toast.error("Product saved. Check the media errors.");
         setSaving(false);
         return;
       }
@@ -875,7 +888,7 @@ export function ProductEditor({ markets, initial, onDone }: { markets: Market[];
           {readOnly && <span className="pe-unsaved" style={{ background: "#e8eefc", color: "#1c4fb0" }}>View only</span>}
           {!readOnly && f.id && <button onClick={duplicate}>Duplicate</button>}
           {!readOnly && dirty && <button onClick={discard}>Discard</button>}
-          {!readOnly && <button className="primary" disabled={saving} onClick={save}>{saving ? "Saving…" : f.id ? "Save changes" : "Save product"}</button>}
+          {!readOnly && <button className="primary" disabled={saving || mediaBusy} onClick={save}>{saving ? "Saving…" : f.id ? "Save changes" : "Save product"}</button>}
         </div>
       </div>
       {(() => {
@@ -936,7 +949,7 @@ export function ProductEditor({ markets, initial, onDone }: { markets: Market[];
 
 
           <div className="anchor" id="sec-media" />
-          <ImageManager productId={f.id} images={f.images} onImages={(images) => setF((cur) => ({ ...cur, images }))} pending={pending} onPending={setPending} />
+          <ImageManager disabled={saving || mediaBusy || readOnly} onBusy={setMediaBusy} productId={f.id} images={f.images} onImages={(images) => setF((cur) => ({ ...cur, images }))} pending={pending} onPending={setPending} />
 
           <div className="anchor" id="sec-variants" />
           <div className="card">
@@ -1168,7 +1181,7 @@ export function ProductEditor({ markets, initial, onDone }: { markets: Market[];
             {f.id && can("products.delete") && <button className="danger" onClick={remove}>Delete product</button>}
             <span style={{ flex: 1 }} />
             {!readOnly && dirty && <button onClick={discard}>Discard</button>}
-            {!readOnly && <button className="primary" disabled={saving} onClick={save}>{saving ? "Saving…" : "Save"}</button>}
+            {!readOnly && <button className="primary" disabled={saving || mediaBusy} onClick={save}>{saving ? "Saving…" : "Save"}</button>}
           </div>
         </div>
 

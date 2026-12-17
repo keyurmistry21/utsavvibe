@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { restockFields } from "../../../../shared/whatsappTemplates";
 import { api } from "@/lib/api";
 import { useCan } from "@/lib/perms";
 import { useApi } from "./hooks";
@@ -41,7 +42,7 @@ function TemplateEditor({ template, fields, close, saved }: { template: Template
         <textarea className="notification-message-source" rows={14} value={form.body} maxLength={12000} required spellCheck={false}
           aria-describedby="notification-message-help" onChange={(e) => setForm({ ...form, body: e.target.value })} disabled={busy} />
       </label>
-      <p className="muted" id="notification-message-help">Use HTML for headings, lists, links, tables, and inline styles. For example, <code>{'<p>Hi {{customer.first_name}},</p>'}</code>. {template.id === "order_confirmation" ? "Placeholders control where order details appear." : "Order details are added automatically."}</p>
+      <p className="muted" id="notification-message-help">Use HTML for headings, lists, links, tables, and inline styles. For example, <code>{'<p>Hi {{customer.first_name}},</p>'}</code>. {template.id === "restock" ? "Names come from matching customer emails. Guests are greeted with Hi there." : template.id === "order_confirmation" ? "Placeholders control where order details appear." : "Order details are added automatically."}</p>
       {template.id === "order_confirmation" && <p className="muted">
         Edit the copy, headings, and button labels directly in the HTML. The summary, contact, and payment placeholders insert the details for each order. Keep the <code>data-order-section</code> attributes for conditional sections.
       </p>}
@@ -65,7 +66,7 @@ function TemplatePreview({ template, onClose }: { template: Template; onClose: (
     {error && <div className="error" role="alert">{error}</div>}
     {!data && !error && <p className="muted" role="status">Loading preview…</p>}
     {data && <>
-      <p className="muted">This preview uses sample order details.</p>
+      <p className="muted">This preview uses sample details.</p>
       <div className="nt-subject">
         <div><small>To</small>{data.to}</div>
         <div><small>Subject</small>{data.subject}</div>
@@ -113,7 +114,7 @@ function TemplateList() {
       </li>
     ))}</ul>}
     {previewing && <TemplatePreview template={previewing} onClose={() => setPreviewing(null)} />}
-    {editing && data && <TemplateEditor template={editing} fields={editing.id === "order_confirmation" ? [...data.fields, ...data.confirmationFields] : data.fields} close={() => setEditing(null)} saved={() => { setEditing(null); reload(); }} />}
+    {editing && data && <TemplateEditor template={editing} fields={editing.id === "restock" ? [...restockFields] : editing.id === "order_confirmation" ? [...data.fields, ...data.confirmationFields] : data.fields} close={() => setEditing(null)} saved={() => { setEditing(null); reload(); }} />}
   </section>;
 }
 

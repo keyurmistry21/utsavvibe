@@ -1,3 +1,4 @@
+import { savedAdmin } from "../savedCarts.js";
 import { Router } from "express";
 import { randomBytes, createHash } from "node:crypto";
 import { z } from "zod";
@@ -13,6 +14,7 @@ import { runAbandonedJob, sendRecovery } from "../abandoned.js";
 
 // Feeds, abandoned-checkout emails, API keys and webhooks. Mounted behind `guard(integrations.manage)`.
 export const integrationsRouter = Router();
+integrationsRouter.use("/saved-carts", savedAdmin);
 const bad = (msg: string, status = 400) => Object.assign(new Error(msg), { status });
 const noKey = (req: Parameters<typeof actor>[0]) => {
   if (usesApiKey(req)) throw bad("Not available with an API key", 403);

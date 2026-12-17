@@ -2,7 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 import { api } from "@/lib/api";
-import { renderWhatsAppMessage, usesWhatsAppPickupLink, whatsappTemplateFields, type WhatsAppTemplate, type WhatsAppTemplateValues } from "../../../../shared/whatsappTemplates";
+import { restockFields, renderWhatsAppMessage, usesWhatsAppPickupLink, whatsappTemplateFields, type WhatsAppTemplate, type WhatsAppTemplateValues } from "../../../../shared/whatsappTemplates";
 import { Modal } from "./Modal";
 import { WhatsAppMessagePreview } from "./WhatsAppMessagePreview";
 import { useApi } from "./hooks";
@@ -13,6 +13,7 @@ const sample: WhatsAppTemplateValues = {
   "customer.greeting": "Hi Avery,",
   "customer.first_name": "Avery",
   "customer.name": "Avery Patel",
+  "product.name": "Silk scarf - Blue", "customer.email": "avery@example.test", "customer.phone": "+14165550142", market: "CA",
   "order.number": "1015",
   "pickup.location": "Etobicoke",
   "pickup.at_location": " at Etobicoke",
@@ -59,10 +60,10 @@ function WhatsAppTemplateEditor({ template, onClose, onSaved }: { template: What
       {usesWhatsAppPickupLink({ id: template.id, body }) && <p className="muted">Each WhatsApp pickup invitation includes the customer’s private booking link. Use <code>{"{{pickup.booking_link}}"}</code> to choose where it appears.</p>}
       <details className="notification-details">
         <summary>Available placeholders</summary>
-        <div className="notification-fields">{whatsappTemplateFields.map((field) => <code key={field}>{`{{${field}}}`}</code>)}</div>
+        <div className="notification-fields">{(template.id === "restock" ? restockFields : whatsappTemplateFields).map((field) => <code key={field}>{`{{${field}}}`}</code>)}</div>
       </details>
       {body.trim() && <details className="notification-details">
-        <summary>Preview with sample order</summary>
+        <summary>Preview with sample details</summary>
         <WhatsAppMessagePreview text={renderWhatsAppMessage({ id: template.id, body }, sample)} />
       </details>}
     </form>

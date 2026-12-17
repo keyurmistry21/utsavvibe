@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { money } from "@/lib/api";
 
-type Me = { email: string; name: string; phone: string; acceptsEmail: boolean };
+type Me = { email: string; name: string; phone: string; acceptsEmail: boolean; acceptsWhatsapp: boolean };
 type Ord = { number: number; createdAt: string; currency: string; total: number; status: string; paymentStatus: string; market: string; trackingNumber: string | null; trackingUrl: string | null; carrier: string | null; items: { title: string; quantity: number }[] };
 
 async function call<T>(path: string, init?: { method?: string; body?: unknown }): Promise<T> {
@@ -36,12 +36,12 @@ export function Account({ market }: { market: string }) {
   };
   const verify = async (e: React.FormEvent) => {
     e.preventDefault(); setBusy(true); setErr("");
-    try { await call("/verify", { method: "POST", body: { email, code } }); setCode(""); setSent(false); await load(); } catch (x) { setErr((x as Error).message); }
+    try { await call("/verify", { method: "POST", body: { email, code } }); setCode(""); setSent(false); await load(); window.dispatchEvent(new Event("cart-login")); } catch (x) { setErr((x as Error).message); }
     setBusy(false);
   };
   const save = async (e: React.FormEvent) => {
     e.preventDefault(); if (!me) return; setMsg(""); setErr("");
-    try { await call("/me", { method: "PUT", body: { name: me.name, phone: me.phone, acceptsEmail: me.acceptsEmail } }); setMsg("Saved."); } catch (x) { setErr((x as Error).message); }
+    try { await call("/me", { method: "PUT", body: { name: me.name, phone: me.phone, acceptsEmail: me.acceptsEmail, acceptsWhatsapp: me.acceptsWhatsapp } }); setMsg("Saved."); window.dispatchEvent(new Event("cart-login")); } catch (x) { setErr((x as Error).message); }
   };
   const logout = async () => { await call("/logout", { method: "POST" }).catch(() => {}); setMe(null); setOrders([]); };
 
@@ -74,7 +74,8 @@ export function Account({ market }: { market: string }) {
       <form onSubmit={save} className="trackform">
         <div className="field"><label htmlFor="ac-name">Name</label><input id="ac-name" value={me.name} onChange={(e) => setMe({ ...me, name: e.target.value })} autoComplete="name" /></div>
         <div className="field"><label htmlFor="ac-phone">Phone</label><input id="ac-phone" value={me.phone} onChange={(e) => setMe({ ...me, phone: e.target.value })} autoComplete="tel" /></div>
-        <label className="consent"><input type="checkbox" checked={me.acceptsEmail} onChange={(e) => setMe({ ...me, acceptsEmail: e.target.checked })} /> Email me offers and news. Unsubscribe any time.</label>
+        <label className="consent"><input type="checkbox" checked={me.acceptsEmail} onChange={(e) => setMe({ ...me, acceptsEmail: e.target.checked })} /> Email me cart reminders, offers and news. Unsubscribe any time.</label>
+        <label className="consent"><input type="checkbox" checked={me.acceptsWhatsapp} onChange={e => setMe({ ...me, acceptsWhatsapp: e.target.checked })} /> Send me WhatsApp cart reminders. Include your country code in the phone number above.</label>
         {err && <div className="error" role="alert">{err}</div>}
         {msg && <p className="giftok" role="status">{msg}</p>}
         <button className="primary">Save</button>

@@ -3,7 +3,7 @@ import { brand } from "./brand";
 
 import { renderWhatsAppMessage, usesWhatsAppPickupLink, type WhatsAppTemplate } from "../../../shared/whatsappTemplates";
 
-function internationalNumber(value: string, country?: string) {
+export function internationalNumber(value: string, country?: string) {
   const input = value.trim().replace(/^(\+44|0044)[\s.-]*\(0\)/, "$1");
   if (!/^\+?[\d().\s-]+$/.test(input)) return null;
   const digits = input.replace(/\D/g, "");

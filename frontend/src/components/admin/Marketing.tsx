@@ -5,6 +5,7 @@ import { api, money } from "@/lib/api";
 import { Switch } from "./Switch";
 import { CopyBox } from "./CopyBox";
 import { useApi } from "./hooks";
+import { SavedCarts } from "./SavedCarts";
 import { Banner } from "./Banner";
 
 type Info = {
@@ -51,6 +52,7 @@ export function Marketing() {
         { label: "Reminder emails", value: info ? (info.abandoned.abandonedEnabled ? "On" : "Off") : "–", tone: info?.abandoned.abandonedEnabled ? "ok" : "arch" },
       ]} />
 
+      <SavedCarts />
       <div className="card" style={{ borderRadius: 18 }}>
         <h3>Product feeds</h3>
         <p className="muted" style={{ marginTop: 0 }}>One feed per market, because price, currency and shipping differ. Gift cards are left out. The feeds update on their own as you edit products.</p>

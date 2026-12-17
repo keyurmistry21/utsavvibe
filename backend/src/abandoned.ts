@@ -1,3 +1,4 @@
+import { runSavedCarts } from "./savedCarts.js";
 import { randomBytes } from "node:crypto";
 import { prisma } from "./db.js";
 import { abandonedEmail, type EmailOrder } from "./emails.js";
@@ -53,6 +54,7 @@ export async function runAbandonedJob() {
   if (running) return;
   running = true;
   try {
+    await runSavedCarts().catch(e => console.error("Saved cart reminders:", e.message));
     const s = await getSetting("marketing");
     if (!s.abandonedEnabled) return;
     for (const o of await candidates(new Date(Date.now() - s.delayHours * 3600_000))) await sendRecovery(o.id);
