@@ -268,7 +268,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
             ))}
           </div>
         </nav>
-        <main className={`content ${path === "/admin" ? "is-home" : ""} ${path.startsWith("/admin/reports") ? "is-reports" : ""}`}><div className="inner">{needs && !can(needs) ? <NoAccess /> : children}</div></main>
+        <main className={`content ${path === "/admin" ? "is-home" : ""} ${path.startsWith("/admin/reports") ? "is-reports" : ""} ${darkPage(path) ? "is-dark" : ""}`}><div className="inner">{needs && !can(needs) ? <NoAccess /> : children}</div></main>
       </div>
       <ToastHost />
     </div>
@@ -276,4 +276,10 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     </AdminMarketProvider>
     </PermsProvider>
   );
+}
+
+// Every admin page gets the charcoal glass look of Home and Reports (those two style themselves); print layouts stay light.
+function darkPage(path: string) {
+  if (path === "/admin" || path.startsWith("/admin/reports")) return false;
+  return !/\/label$|^\/admin\/products\/labels|^\/admin\/orders\/print/.test(path);
 }

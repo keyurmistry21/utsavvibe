@@ -1,0 +1,105 @@
+/* Charcoal glass for every admin page (same look as Home and Reports). The colour mapping of the light rules is
+   generated into admin-dark.generated.css (frontend/scripts/admin-dark.mjs); this file holds the hand-tuned parts and
+   loads after it. Only on screen: printed labels, slips and invoices keep their light colours. */
+@media screen {
+.admin main.content.is-dark {
+  --bg: transparent; --surface: rgba(255,255,255,.05); --border: rgba(255,255,255,.1);
+  --text: #f1ede8; --muted: rgba(241,237,232,.6); --link: #f7b47c;
+  --brand: #ec6733; --brand-2: #f8964d; --accent: #f8964d;
+  color: var(--text); color-scheme: dark; accent-color: #f8964d;
+  scrollbar-color: rgba(255,255,255,.18) transparent;
+  background-color: #0f0f0f;
+  background-image:
+    radial-gradient(68% 62% at 3% 0%, rgba(236,124,106,.4), transparent 72%),
+    radial-gradient(42% 60% at 100% 48%, rgba(248,172,112,.17), transparent 72%),
+    radial-gradient(60% 42% at 50% 100%, rgba(248,172,112,.2), transparent 72%);
+  background-attachment: fixed;
+  background-repeat: no-repeat;
+}
+.admin main.content.is-dark .inner { max-width: 1320px; padding: 24px clamp(16px, 3vw, 36px) 56px; }
+
+/* text */
+.admin main.content.is-dark :is(h1, h2, h3, h4, strong, dt) { color: #f6f2ed; }
+.admin main.content.is-dark .pagehead h2, .admin main.content.is-dark > .inner > div > h2:first-child { background: linear-gradient(90deg, #fff, #f7c18b 80%); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.admin main.content.is-dark :is(.muted, small, .hint, .help, label > span:not([class])) { color: var(--muted); }
+.admin main.content.is-dark :is(a.lnk, .lnk, button.link, a:not([class])) { color: var(--link); }
+.admin main.content.is-dark hr { border-color: var(--border); }
+.admin main.content.is-dark ::placeholder { color: rgba(241,237,232,.38); }
+
+/* glass cards */
+.admin main.content.is-dark .card {
+  background: linear-gradient(145deg, rgba(255,255,255,.075), rgba(255,255,255,.025));
+  border-color: rgba(255,255,255,.1);
+  box-shadow: 0 20px 40px -26px rgba(0,0,0,.7), inset 0 1px 0 rgba(255,255,255,.08), 0 0 0 1px rgba(255,255,255,.1);
+  color: var(--text);
+}
+.admin main.content.is-dark .card .card { background: rgba(255,255,255,.035); box-shadow: inset 0 0 0 1px rgba(255,255,255,.08); border-color: transparent; }
+
+/* tables */
+.admin main.content.is-dark :is(thead, thead tr, th) { background: transparent !important; }
+.admin main.content.is-dark th { color: rgba(241,237,232,.55); border-bottom-color: rgba(255,255,255,.12); }
+.admin main.content.is-dark td { border-bottom-color: rgba(255,255,255,.07); color: #ece7e1; }
+.admin main.content.is-dark tbody tr:hover, .admin main.content.is-dark .card:has(> table) tbody tr:hover { background: rgba(255,255,255,.045); }
+
+/* page banners (ring + figures) in Home's glass */
+.admin main.content.is-dark .iv-hero { background: linear-gradient(145deg, rgba(255,255,255,.09), rgba(255,255,255,.03)); border: 1px solid rgba(255,255,255,.11); box-shadow: 0 20px 40px -24px rgba(0,0,0,.7), inset 0 1px 0 rgba(255,255,255,.1); }
+.admin main.content.is-dark :is(.iv-stat, .iv-loc, .od-range) { background: linear-gradient(145deg, rgba(255,255,255,.08), rgba(255,255,255,.025)); border: 1px solid rgba(255,255,255,.1); box-shadow: inset 0 1px 0 rgba(255,255,255,.07); }
+.admin main.content.is-dark .iv-stat:hover, .admin main.content.is-dark .iv-stat.on { background: linear-gradient(145deg, rgba(255,255,255,.12), rgba(255,255,255,.04)); border-color: rgba(248,159,90,.45); }
+.admin main.content.is-dark .iv-stat.on { border-color: #f8964d; }
+.admin main.content.is-dark :is(.bn-stats .iv-stat.static, .pe-hero .iv-stat):hover { background: linear-gradient(145deg, rgba(255,255,255,.08), rgba(255,255,255,.025)); border-color: rgba(255,255,255,.1); }
+.admin main.content.is-dark .iv-stat b { background: linear-gradient(135deg, #fff, #fad7b5); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.admin main.content.is-dark .od-range button.on { background: linear-gradient(135deg, #f8964d, #ec6733); color: #fff; }
+
+/* earnings colour tokens */
+.admin main.content.is-dark .ep { --ep-ink: #f6f2ed; --ep-mute: rgba(241,237,232,.6); --ep-line: rgba(255,255,255,.1); --ep-pos: #7ff0bd; --ep-neg: #ffb4a8; --ep-green: #f8964d; --ep-green-2: #fbb57d; }
+.admin main.content.is-dark .ep-card { background: linear-gradient(145deg, rgba(255,255,255,.075), rgba(255,255,255,.025)); box-shadow: 0 20px 40px -26px rgba(0,0,0,.7), inset 0 1px 0 rgba(255,255,255,.08), 0 0 0 1px rgba(255,255,255,.1); }
+
+/* segmented tabs */
+.admin main.content.is-dark .ep-seg { background: rgba(255,255,255,.07); box-shadow: inset 0 0 0 1px rgba(255,255,255,.1); }
+.admin main.content.is-dark .ep-seg button { color: rgba(241,237,232,.75); }
+.admin main.content.is-dark .ep-seg button:hover { background: rgba(255,255,255,.1); }
+.admin main.content.is-dark .ep-seg button.on { background: linear-gradient(135deg, #f8964d, #ec6733); color: #fff; box-shadow: 0 6px 16px -6px rgba(236,103,51,.8); }
+.admin main.content.is-dark .tabs { background: rgba(255,255,255,.07); box-shadow: inset 0 0 0 1px rgba(255,255,255,.1); }
+.admin main.content.is-dark .tabs button { color: rgba(241,237,232,.75); background: transparent; }
+.admin main.content.is-dark .tabs button:hover { background: rgba(255,255,255,.1); }
+.admin main.content.is-dark .tabs button.on { background: linear-gradient(135deg, #f8964d, #ec6733); color: #fff; box-shadow: 0 6px 16px -6px rgba(236,103,51,.8); }
+
+/* buttons */
+.admin main.content.is-dark :is(button.primary, .btn-link.primary) { background: linear-gradient(135deg, #f8964d, #ec6733); color: #fff; box-shadow: 0 8px 18px -8px rgba(236,103,51,.75), inset 0 1px 0 rgba(255,255,255,.2); border-color: transparent; }
+.admin main.content.is-dark :is(button.primary, .btn-link.primary):hover { background: linear-gradient(135deg, #fba566, #f07440); }
+.admin main.content.is-dark :is(button.danger, button.destructive) { color: #ffb4a8; }
+
+/* dialogs and side panels sit on a solid dark sheet so text behind never shows through */
+.admin main.content.is-dark .modal-scrim, .admin main.content.is-dark .drawer-scrim { background: rgba(0,0,0,.6); }
+.admin main.content.is-dark .modal { background: linear-gradient(160deg, #221c17, #161412 60%); box-shadow: 0 30px 80px rgba(0,0,0,.6), 0 0 0 1px rgba(255,255,255,.1); color: var(--text); }
+.admin main.content.is-dark .drawer { background: linear-gradient(160deg, #1d1814, #121110 60%); box-shadow: -20px 0 60px rgba(0,0,0,.55), -1px 0 0 rgba(255,255,255,.08); color: var(--text); }
+
+/* sticky bars over scrolling content */
+.admin main.content.is-dark .pe-bar { background: rgba(18,16,14,.82); border-bottom-color: rgba(255,255,255,.08); }
+.admin main.content.is-dark .sa-bar { background: rgba(26,22,19,.94); backdrop-filter: blur(12px); box-shadow: 0 14px 34px rgba(0,0,0,.55), 0 0 0 1px rgba(255,255,255,.1); }
+.admin main.content.is-dark .sa-bar.dirty { box-shadow: 0 14px 34px rgba(0,0,0,.55), 0 0 0 1px rgba(248,150,77,.55); }
+.admin main.content.is-dark .pl-bulk { background: rgba(26,22,19,.94); box-shadow: 0 0 0 1px rgba(248,150,77,.35); }
+
+/* on/off switches: white knob, orange when on */
+.admin main.content.is-dark .switch { background: rgba(255,255,255,.16); }
+.admin main.content.is-dark .switch:hover { background: rgba(255,255,255,.24); }
+.admin main.content.is-dark .switch .knob { background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.45); }
+.admin main.content.is-dark .switch.on { background: linear-gradient(135deg, #f8964d, #ec6733); }
+.admin main.content.is-dark .switch.on:hover { background: linear-gradient(135deg, #fba566, #f07440); }
+
+/* in-store till: chosen payment method */
+.admin main.content.is-dark .till-pay button.on { background: linear-gradient(135deg, rgba(248,150,77,.3), rgba(236,103,51,.18)); color: #fff; box-shadow: 0 0 0 1px #f8964d, 0 8px 18px -8px rgba(236,103,51,.7); }
+
+/* skeleton shimmer */
+.admin main.content.is-dark :is(.skel, .skeleton) { background: linear-gradient(100deg, rgba(255,255,255,.05) 30%, rgba(255,255,255,.12) 50%, rgba(255,255,255,.05) 70%); background-size: 200% 100%; }
+
+/* custom dropdown list (portalled to <body>) */
+html:has(.admin main.content.is-dark) .selectpop:not([data-variant="store"]) { background: #1c1916; color: #f1ede8; box-shadow: 0 0 0 1px rgba(255,255,255,.1), 0 18px 44px rgba(0,0,0,.55); }
+html:has(.admin main.content.is-dark) .selectpop:not([data-variant="store"]) .so.active { background: rgba(255,255,255,.08); }
+html:has(.admin main.content.is-dark) .selectpop:not([data-variant="store"]) .check { stroke: #f8964d; }
+}
+
+/* "Glow" field style: the focus flash in orange (the generated rules switch to this name) */
+@keyframes fieldGlowDark { from { box-shadow: 0 0 0 0 rgba(248,150,77,.6); } }
+@keyframes ringPulseDark { 0% { box-shadow: 0 0 0 0 rgba(248,150,77,.45); } 100% { box-shadow: 0 0 0 4px rgba(248,150,77,.22); } }
+.admin main.content.is-dark { --chev-blue: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%23f8964d' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 8l5 5 5-5'/%3E%3C/svg%3E"); }

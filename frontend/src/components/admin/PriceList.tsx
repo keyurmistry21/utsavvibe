@@ -173,25 +173,29 @@ function PriceTable({ markets }: { markets: Market[] }) {
   return (
     <>
       {guard}
-      <div className="pagehead">
+      <div className="pagehead prc-head">
         <div>
-          <Link className="btn-link" href="/admin/products"><ArrowLeft /> Products</Link>
+          <Link className="prc-back" href="/admin/products"><ArrowLeft /> Products</Link>
           <h2>Prices by market</h2>
           <p className="muted">Edit the market defaults or choose a store to update its prices in bulk.</p>
         </div>
-        {manage && dirty && <button disabled={saving} onClick={() => {
-          if (confirm("Discard your price changes?")) { setEdits({}); setErr(""); setMsg(""); }
-        }}>Discard</button>}
-        {manage && <button className="primary" disabled={saving || !dirty} onClick={() => void save()}>
-          {saving ? "Saving..." : dirty ? `Save ${changes.length} change${changes.length === 1 ? "" : "s"}` : "Save"}
-        </button>}
+        {manage && (
+          <div className="actions">
+            {dirty && <button disabled={saving} onClick={() => {
+              if (confirm("Discard your price changes?")) { setEdits({}); setErr(""); setMsg(""); }
+            }}>Discard</button>}
+            <button className="primary" disabled={saving || !dirty} onClick={() => void save()}>
+              {saving ? "Saving..." : dirty ? `Save ${changes.length} change${changes.length === 1 ? "" : "s"}` : "Save"}
+            </button>
+          </div>
+        )}
       </div>
       {err && <p className="error" role="alert">{err}</p>}
       {msg && <p className="okmsg" role="status">{msg}</p>}
       {error && <p className="error" role="alert">{error} <button className="link" onClick={reload}>Try again</button></p>}
       {stores.error && <p className="error" role="alert">Could not load locations. <button className="link" onClick={stores.reload}>Try again</button></p>}
-      <div className="card">
-        <div className="row">
+      <section className="card prc-tools" aria-label="Which prices to edit">
+        <div className="prc-scope">
           <div className="field">
             <label htmlFor="pl-market">Market</label>
             <Select id="pl-market" value={marketId} disabled={saving} onChange={(event) => changeScope(event.target.value, "")}>
@@ -207,23 +211,32 @@ function PriceTable({ markets }: { markets: Market[] }) {
           </div>
           <div className="field"><label htmlFor="pl-q">Search products</label><input id="pl-q" disabled={saving} value={q} onChange={(event) => setQ(event.target.value)} placeholder="Product name" /></div>
         </div>
-        {locationId && <p className="muted">Clear a store price or compare-at price to use its market default. The market value appears in the empty field.</p>}
+        {locationId && <p className="muted prc-note">Clear a store price or compare-at price to use its market default. The market value appears in the empty field.</p>}
         {manage && (
-          <div className="row" style={{ alignItems: "flex-end" }}>
-            <div className="field">
-              <label htmlFor="pl-bulk-field">Change in search results</label>
-              <Select id="pl-bulk-field" value={bulkField} disabled={saving} onChange={(event) => setBulkField(event.target.value as PriceField)}>
-                <option value="amount">Selling price</option><option value="compareAt">Compare-at price</option>
-              </Select>
+          <div className="prc-bulk">
+            <div className="prc-bulk-h"><b>Bulk change</b><span className="muted">Applies to the {rows.length} row{rows.length === 1 ? "" : "s"} shown below.</span></div>
+            <div className="prc-bulk-row">
+              <div className="field">
+                <label htmlFor="pl-bulk-field">Change</label>
+                <Select id="pl-bulk-field" value={bulkField} disabled={saving} onChange={(event) => setBulkField(event.target.value as PriceField)}>
+                  <option value="amount">Selling price</option><option value="compareAt">Compare-at price</option>
+                </Select>
+              </div>
+              <div className="prc-op">
+                <div className="field"><label htmlFor="pl-from">Replace price</label><input id="pl-from" inputMode="decimal" disabled={saving} value={from} onChange={(event) => setFrom(event.target.value)} placeholder="311.00" /></div>
+                <div className="field"><label htmlFor="pl-to">With</label><input id="pl-to" inputMode="decimal" disabled={saving} value={to} onChange={(event) => setTo(event.target.value)} placeholder="411.00" /></div>
+                <button onClick={replaceAll} disabled={bulkDisabled}>Replace</button>
+              </div>
+              <div className="prc-op">
+                <div className="field"><label htmlFor="pl-pct">Adjust by %</label><input id="pl-pct" inputMode="decimal" disabled={saving} value={pct} onChange={(event) => setPct(event.target.value)} placeholder="10 or -5" /></div>
+                <button onClick={adjust} disabled={bulkDisabled}>Apply</button>
+              </div>
             </div>
-            <div className="field"><label htmlFor="pl-from">Replace price</label><input id="pl-from" inputMode="decimal" disabled={saving} value={from} onChange={(event) => setFrom(event.target.value)} placeholder="311.00" /></div>
-            <div className="field"><label htmlFor="pl-to">With</label><input id="pl-to" inputMode="decimal" disabled={saving} value={to} onChange={(event) => setTo(event.target.value)} placeholder="411.00" /></div>
-            <button onClick={replaceAll} disabled={bulkDisabled}>Replace</button>
-            <div className="field"><label htmlFor="pl-pct">Adjust by %</label><input id="pl-pct" inputMode="decimal" disabled={saving} value={pct} onChange={(event) => setPct(event.target.value)} placeholder="10 or -5" /></div>
-            <button onClick={adjust} disabled={bulkDisabled}>Apply percentage</button>
           </div>
         )}
-        {current?.products.length === 500 && <p className="muted">Showing up to 500 products. Narrow the search to target a specific group.</p>}
+      </section>
+      {current?.products.length === 500 && <p className="muted">Showing up to 500 products. Narrow the search to target a specific group.</p>}
+      <section className="card prc-table" aria-label="Prices">
         <table>
           <thead><tr><th>Product</th><th className="r">Price ({currency})</th><th className="r">Compare-at price ({currency})</th></tr></thead>
           <tbody>
@@ -231,10 +244,19 @@ function PriceTable({ markets }: { markets: Market[] }) {
               const { product, variant } = row;
               return (
                 <tr key={variant.id} className={changedIds.has(variant.id) ? "dirty" : ""}>
-                  <td><Link href={`/admin/products/${product.id}`} className="invprod">{product.thumbUrl ? <img src={product.thumbUrl} alt="" width={36} height={36} /> : <span className="invthumb" />}<span><b>{product.title}</b>{variant.title !== "Default" && <span className="muted" style={{ display: "block" }}>{variant.title}</span>}{product.status !== "active" && <span className="badge" style={{ marginLeft: 6 }}>{product.status}</span>}</span></Link></td>
+                  <td>
+                    <Link href={`/admin/products/${product.id}`} className="prc-prod">
+                      {product.thumbUrl ? <img src={product.thumbUrl} alt="" width={40} height={40} /> : <span className="prc-thumb" />}
+                      <span>
+                        <b>{product.title}</b>
+                        <small>{variant.title !== "Default" && <span>{variant.title}</span>}{product.status !== "active" && <span className="badge">{product.status}</span>}</small>
+                      </span>
+                    </Link>
+                  </td>
                   {priceFields.map((field) => (
                     <td key={field} className="r">
-                      <input className="invset" style={{ width: 110 }} inputMode="decimal" disabled={!manage || saving}
+                      <span className="prc-lbl" aria-hidden="true">{field === "amount" ? "Price" : "Compare-at"} ({currency})</span>
+                      <input className="prc-price" inputMode="decimal" disabled={!manage || saving}
                         value={raw(variant, field)} onChange={(event) => editPrices(field, [{ row, value: event.target.value }])}
                         placeholder={locationId ? formatPrice(basePrice(variant, field)) || "Optional" : field === "compareAt" ? "Optional" : undefined}
                         aria-label={`${field === "amount" ? "Selling price" : "Compare-at price"} for ${product.title} ${variant.title}`} />
@@ -247,7 +269,7 @@ function PriceTable({ markets }: { markets: Market[] }) {
             {current && !rows.length && <tr><td colSpan={3} className="muted">{q.trim() ? "No products match your search." : "No products are priced in this market."}</td></tr>}
           </tbody>
         </table>
-      </div>
+      </section>
     </>
   );
 }

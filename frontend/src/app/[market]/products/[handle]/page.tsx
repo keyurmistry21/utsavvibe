@@ -13,6 +13,7 @@ import { Gallery } from "@/components/store/Gallery";
 import { PdpImageProvider } from "@/components/store/PdpImage";
 import { WishButton } from "@/components/store/wishlistContext";
 import { ProductShare } from "@/components/store/ProductShare";
+import { CompareProducts } from "@/components/store/CompareProducts";
 import { ProductBackLink } from "@/components/store/ProductBackLink";
 import { Reviews, type ReviewData } from "@/components/store/Reviews";
 import { RecentlyViewedProducts } from "@/components/store/RecentlyViewedProducts";
@@ -107,6 +108,7 @@ export default async function ProductPage({ params, searchParams }: Props) {
           </div>
           {rv?.count ? <a href="#reviews" className="ratingline" aria-label={`${rv.average} out of 5 stars, ${rv.count} reviews`}><span className="stars" aria-hidden="true">{"★★★★★".slice(0, Math.round(rv.average ?? 0))}<i>{"★★★★★".slice(Math.round(rv.average ?? 0))}</i></span> {rv.average} ({rv.count})</a> : null}
           <AddToCart product={p} market={market.toLowerCase()} initialVariantId={selectedVariant?.id} scanned={scanned === "1" && !!linkedVariant} />
+          <CompareProducts product={p} market={market.toLowerCase()} initialVariantId={selectedVariant?.id} />
           <ul className="pdx-trust">
             <li><svg viewBox="0 0 24 24" aria-hidden><path d="M3 7h11v9H3zM14 10h4l3 3v3h-7M7 19a1.5 1.5 0 100-3 1.5 1.5 0 000 3zM17 19a1.5 1.5 0 100-3 1.5 1.5 0 000 3z" /></svg><b>{current.shippingRates[0]?.freeOverAmount != null ? "Free delivery" : "Fast delivery"}</b><span>{current.shippingRates[0]?.freeOverAmount != null ? "on qualifying orders" : current.shippingRates[0]?.name ?? "to your door"}</span></li>
             <li><svg viewBox="0 0 24 24" aria-hidden><path d="M12 3l8 3v6c0 4.5-3.2 7.8-8 9-4.8-1.2-8-4.5-8-9V6zM9 12l2 2 4-4" /></svg><b>Secure payment</b><span>Cards via Stripe</span></li>

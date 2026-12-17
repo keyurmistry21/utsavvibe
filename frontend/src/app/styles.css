@@ -3486,3 +3486,49 @@ a.hm-chip:hover { transform: translateY(-1px); box-shadow: 0 4px 12px rgba(0,0,0
 }
 .admin .hx { background: transparent; }
 .admin .hx-orb { display: none !important; }
+
+/* Products > Prices by market: filter card, bulk tools, price table */
+.admin .prc-back { display: inline-flex; align-items: center; gap: 6px; margin-bottom: 6px; font-size: 13px; font-weight: 600; color: var(--muted); text-decoration: none; }
+.admin .prc-back:hover { color: var(--text); }
+.admin .prc-back svg { width: 14px; height: 14px; }
+.admin .prc-tools { display: grid; gap: 16px; padding: 18px 20px; margin-bottom: 16px; }
+.admin .prc-tools .field { margin: 0; min-width: 0; }
+.admin .prc-scope { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+.admin .prc-note { margin: 0; font-size: 13px; }
+.admin .prc-bulk { display: grid; gap: 12px; padding-top: 16px; border-top: 1px solid var(--border); }
+.admin .prc-bulk-h { display: flex; flex-wrap: wrap; align-items: baseline; gap: 10px; }
+.admin .prc-bulk-h span { font-size: 13px; }
+.admin .prc-bulk-row { display: grid; grid-template-columns: minmax(160px, 210px) minmax(0, 1.5fr) minmax(0, 1fr); gap: 14px; align-items: end; }
+.admin .prc-op { display: flex; align-items: flex-end; gap: 10px; padding: 10px 12px; border-radius: 12px; background: #fafbf8; box-shadow: inset 0 0 0 1px var(--border); }
+.admin .prc-op .field { flex: 1; }
+.admin .prc-op button { flex: none; }
+.admin .prc-table { padding: 0; overflow: hidden; }
+.admin .prc-table table { width: 100%; }
+.admin .prc-table .r { text-align: right; }
+.admin .prc-table td { vertical-align: middle; }
+.admin .prc-table tr.dirty td { background: #fff8e6; }
+.admin .prc-table tr.dirty td:first-child { box-shadow: inset 3px 0 0 #f59e0b; }
+.admin .prc-prod { display: flex; align-items: center; gap: 12px; min-width: 0; color: inherit; text-decoration: none; }
+.admin .prc-prod:hover b { text-decoration: underline; }
+.admin .prc-prod img, .admin .prc-thumb { width: 40px; height: 40px; flex: none; border-radius: 10px; object-fit: cover; background: #eee; display: block; }
+.admin .prc-prod b { display: block; font-weight: 600; }
+.admin .prc-prod small { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 3px; font-size: 12.5px; color: var(--muted); }
+.admin .prc-prod small:empty { display: none; }
+.admin .prc-prod .badge { font-size: 11px; padding-top: 1px; padding-bottom: 1px; text-transform: capitalize; }
+.admin input.prc-price { width: 124px; height: 36px; text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
+.admin .prc-lbl { display: none; }
+@media (max-width: 900px) { .admin .prc-scope, .admin .prc-bulk-row { grid-template-columns: 1fr; } }
+@media (max-width: 600px) {
+  .admin .prc-table thead { display: none; }
+  .admin .prc-table table, .admin .prc-table tbody { display: block; width: 100%; min-width: 0; }
+  .admin .prc-table tr { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; padding: 12px 14px; border-bottom: 1px solid var(--border); }
+  .admin .prc-table td { display: block; padding: 0; border: 0; }
+  .admin .prc-table td:first-child { grid-column: 1 / -1; }
+  .admin .prc-table td.r { text-align: left; }
+  .admin .prc-lbl { display: block; margin-bottom: 4px; font-size: 11.5px; color: var(--muted); }
+  .admin input.prc-price { width: 100%; min-width: 0; text-align: left; }
+  .admin .prc-table td { min-width: 0; }
+  .admin .prc-table tr.dirty td { background: none; box-shadow: none; }
+  .admin .prc-table tr.dirty { background: #fff8e6; box-shadow: inset 3px 0 0 #f59e0b; }
+  .admin .prc-op { flex-wrap: wrap; }
+}

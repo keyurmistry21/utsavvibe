@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import "./styles.css";
 import "./fields.css";
+import "./admin-dark.generated.css";
+import "./admin-dark.css";
 
 export const metadata: Metadata = {
   metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL || process.env.STOREFRONT_URL || "http://localhost:5173"),

@@ -15,6 +15,7 @@ import { track } from "@/lib/track";
 import { usePdpImage } from "./PdpImage";
 import { LocationPriceOptions } from "./LocationPriceOptions";
 import { liveStock } from "@/lib/liveStock";
+import { colourKey, colourSwatch } from "@/lib/colourSwatch";
 
 /** Variant chips, big animated price, quantity and one Add to cart button that flies the product to the cart icon. */
 export function AddToCart({ product, market, initialVariantId, scanned }: { product: StoreProduct; market: string; initialVariantId?: string; scanned?: boolean }) {
@@ -22,6 +23,16 @@ export function AddToCart({ product, market, initialVariantId, scanned }: { prod
   const { url: imageUrl, galleryUrl, set: showImage } = usePdpImage();
   const searchParams = useSearchParams();
   const multi = product.variants.length > 1;
+  // option values every variant shares (all "18 inch") say nothing on a chip, so only the differing ones are shown
+  const sharedKeys = Object.keys(product.variants[0]?.options ?? {}).filter((key) => product.variants.every((option) => option.options?.[key] === product.variants[0].options[key]));
+  const chipLabel = (option: StoreProduct["variants"][number]) => {
+    const parts = Object.entries(option.options ?? {}).filter(([key]) => !sharedKeys.includes(key)).map(([, value]) => value).filter(Boolean);
+    return parts.length ? parts.join(" / ") : option.title;
+  };
+  // colour dots when colour is the only thing the variants differ in
+  const optionKeys = Object.keys(product.variants[0]?.options ?? {});
+  const ck = colourKey(optionKeys);
+  const dots = !!ck && optionKeys.every((key) => key === ck || sharedKeys.includes(key)) && product.variants.every((option) => !!option.options?.[ck]);
   const start = product.variants.find((v) => v.id === initialVariantId) ?? product.variants[0];
   const variantId = searchParams.get("variant");
   const v = product.variants.find((option) => option.id === variantId) ?? start;
@@ -182,12 +193,31 @@ export function AddToCart({ product, market, initialVariantId, scanned }: { prod
           : <span className="pdx-stock out"><i />Sold out</span>}
       </div>
 
-      {multi && (
+      {multi && dots && ck && (
+        <div className="pdx-colour">
+          <div className="pdx-colour-name">Colour: <b>{v.options[ck]}</b>{!v.inStock && <span> · sold out</span>}</div>
+          <div className="pdx-dots" role="radiogroup" aria-label="Choose a colour">
+            {product.variants.map((o) => {
+              const shade = colourSwatch(o.options[ck]);
+              const name = `${o.options[ck]}${o.inStock ? "" : " (sold out)"}`;
+              return (
+                <button key={o.id} type="button" role="radio" aria-checked={o.id === v.id} aria-label={name} title={name}
+                  className={`pdx-dot ${o.id === v.id ? "on" : ""} ${!o.inStock ? "gone" : ""}`} onClick={() => pick(o)}
+                  style={{ background: shade ?? (o.imageUrl ? `center / cover no-repeat url("${o.imageUrl}")` : "#e9ded3") }}>
+                  {scanned && searchParams.get("scanned") === "1" && initialVariantId === o.id && <em>Scanned</em>}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {multi && !dots && (
         <div className="pdx-opts" role="radiogroup" aria-label="Choose an option">
           {product.variants.map((o) => (
-            <button key={o.id} role="radio" aria-checked={o.id === v.id} className={`pdx-chip ${o.id === v.id ? "on" : ""} ${!o.inStock ? "gone" : ""}`} onClick={() => pick(o)}>
+            <button key={o.id} role="radio" aria-checked={o.id === v.id} className={`pdx-chip ${o.id === v.id ? "on" : ""} ${!o.inStock ? "gone" : ""}`} onClick={() => pick(o)} aria-label={o.title}>
               {o.imageUrl && <img src={o.imageUrl} alt="" width={28} height={28} />}
-              <span>{o.title}</span>
+              <span>{chipLabel(o)}</span>
               {scanned && searchParams.get("scanned") === "1" && initialVariantId === o.id && <em>Scanned</em>}
             </button>
           ))}
