@@ -16,6 +16,9 @@ export function LocationPriceOptions({ locations, selectedId, onChange }: {
             <input type="radio" name={name} value={location.locationId} checked={selectedId === location.locationId}
               onChange={(event) => onChange(event.currentTarget.value)} />
             <span>{location.name}</span>
+            <small style={{ color: location.soldOut ? "#963b26" : "#28623b" }}>
+              {location.soldOut ? "Sold out" : "In stock"}
+            </small>
           </label>
         ))}
       </div>

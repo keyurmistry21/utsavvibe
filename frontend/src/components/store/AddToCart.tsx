@@ -68,7 +68,10 @@ export function AddToCart({ product, market, initialVariantId, scanned }: { prod
   // the page can be a few seconds old: ask the server for the live stock now, then every 30 s while the tab is open
   const vid = v?.id;
   const storePrices = v?.inStorePrices;
-  const selectedStore = listingStorePrice(v, locationId);
+  const preferred = listingStorePrice(v, locationId);
+  const selectedStore = !locationId && preferred?.soldOut && storePrices?.every(store => store.usesMarketPrice)
+    ? storePrices.find(store => !store.soldOut) ?? preferred
+    : preferred;
   const selectedLocationId = selectedStore?.locationId;
   const cartLocation = selectedStore ? { id: selectedStore.locationId, name: selectedStore.name } : undefined;
   const percent = usePrebook(market, selectedLocationId, product.isGiftCard);
@@ -192,7 +195,10 @@ export function AddToCart({ product, market, initialVariantId, scanned }: { prod
       )}
 
       {!!storePrices?.length && (
-        <LocationPriceOptions locations={storePrices} selectedId={selectedStore?.locationId ?? ""}
+        <LocationPriceOptions locations={storePrices.map(store => {
+          const key = v.id + ":" + store.locationId;
+          return { ...store, soldOut: !v.inStock || (key in gone ? gone[key] === 0 : store.soldOut) };
+        })} selectedId={selectedStore?.locationId ?? ""}
           onChange={(id) => { setLocationId(id); setQty(1); setDone(false); setNotice(""); }} />
       )}
 

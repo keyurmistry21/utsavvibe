@@ -450,7 +450,7 @@ storeRouter.get("/markets/:code/products/:handle", async (req, res) => {
     }));
   if (!market || !product) return void res.status(404).json({ error: "not found" });
   const { html: descriptionHtml, testimonialEmbeds } = await expandTestimonialShortcodes(await expandFaqShortcodes(product.description));
-  const detail = publicProduct(product, market.currency, await publicLocationPrices(market.id, [product]));
+  const detail = publicProduct(product, market.currency, await publicLocationPrices(market.id, [product], product.physical && !product.isGiftCard));
   res.json({
     ...detail,
     descriptionHtml,
