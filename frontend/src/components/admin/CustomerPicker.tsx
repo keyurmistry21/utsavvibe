@@ -7,9 +7,11 @@ import { useCan } from "@/lib/perms";
 
 const PAGE = 30;
 
-// Search box with a dropdown: "Create a new customer" first, then every customer (loads more as you scroll).
+// Search box with expandable results: "Create a new customer" first, then every customer (loads more as you scroll).
 export function CustomerPicker({ onPick, onCreate }: { onPick: (c: CustHit) => void; onCreate: (query: string) => void }) {
   const { can } = useCan();
+  const picker = useRef<HTMLDivElement>(null);
+  const search = useRef<HTMLInputElement>(null);
   const [q, setQ] = useState("");
   const [open, setOpen] = useState(false);
   const [items, setItems] = useState<CustHit[]>([]);
@@ -38,17 +40,34 @@ export function CustomerPicker({ onPick, onCreate }: { onPick: (c: CustHit) => v
     return () => clearTimeout(t);
   }, [q, open, load]);
 
+  useEffect(() => {
+    if (!open) return;
+    const closeOutside = (event: MouseEvent) => {
+      if (event.target instanceof Node && !picker.current?.contains(event.target)) setOpen(false);
+    };
+    document.addEventListener("click", closeOutside);
+    return () => document.removeEventListener("click", closeOutside);
+  }, [open]);
+
   return (
-    <div className="custpicker">
+    <div ref={picker} className="custpicker"
+      onKeyDown={(event) => {
+        if (event.key !== "Escape" || !open) return;
+        event.stopPropagation();
+        search.current?.focus();
+        setOpen(false);
+      }}
+    >
       <div className="searchfield">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 19a8 8 0 100-16 8 8 0 000 16zM21 21l-4.3-4.3" /></svg>
         <input
+          ref={search}
+          aria-label="Search or create a customer"
           placeholder="Search or create a customer"
           value={q}
-          onChange={(e) => setQ(e.target.value)}
+          onChange={(e) => { setQ(e.target.value); setOpen(true); }}
+          onClick={() => setOpen(true)}
           onFocus={() => setOpen(true)}
-          onBlur={() => setTimeout(() => setOpen(false), 150)}
-          onKeyDown={(e) => e.key === "Escape" && (e.currentTarget.blur())}
         />
       </div>
       {open && (
@@ -60,12 +79,12 @@ export function CustomerPicker({ onPick, onCreate }: { onPick: (c: CustHit) => v
           }}
         >
           {can("customers.create") && (
-            <button className="create" onMouseDown={() => onCreate(q)}>
+            <button type="button" className="create" onClick={() => { setOpen(false); onCreate(q); }}>
               <Plus />Create a new customer{q.trim() ? ` “${q.trim()}”` : ""}
             </button>
           )}
           {items.map((c) => (
-            <button key={c.id} className="hit" onMouseDown={() => onPick(c)}>
+            <button key={c.id} type="button" className="hit" onClick={() => { setOpen(false); onPick(c); }}>
               <span>{c.name || c.phone || c.email}</span>
               {(c.name ? c.email || c.phone : c.name ? "" : c.email && c.phone ? c.email : "") && <small>{c.name ? c.email || c.phone : c.email}</small>}
             </button>

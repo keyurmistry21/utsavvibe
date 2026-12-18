@@ -775,7 +775,7 @@ export function ProductEditor({ markets, initial, onDone }: { markets: Market[];
     setErr(""); setSrv({}); setSaving(true);
     const body = {
       title: f.title.trim(), description: f.description, status: f.status, vendor: f.vendor, productType: f.productType, notes: f.notes,
-      marketIds: f.marketIds, collectionIds: f.collectionIds, regions: Object.fromEntries(f.marketIds.map((m) => [m, f.regions[m] ?? []])),
+      marketIds: f.marketIds, ...(canEditCollections && { collectionIds: f.collectionIds }), regions: Object.fromEntries(f.marketIds.map((m) => [m, f.regions[m] ?? []])),
       tags: f.tagsText.split(",").map((t) => t.trim()).filter(Boolean),
       trackInventory: f.trackInventory, continueSelling: f.continueSelling, physical: f.physical, chargeTax: f.chargeTax, isGiftCard: f.isGiftCard,
       seoTitle: f.seoTitle, seoDescription: f.seoDescription, ...(handle ? { handle } : {}),
@@ -862,6 +862,7 @@ export function ProductEditor({ markets, initial, onDone }: { markets: Market[];
 
   const { data: meta, error: metaError } = useApi<{ tags: string[]; collections: { id: string; title: string; kind: string }[] }>("/products/options/meta");
   const { can } = useCan();
+  const canEditCollections = can("collections.edit");
   const readOnly = !can("products.manage"); // view-only staff can look but not change
   const beforeGift = useRef<{ physical: boolean; chargeTax: boolean; trackInventory: boolean } | null>(null);
   const router = useRouter();
@@ -1230,17 +1231,17 @@ export function ProductEditor({ markets, initial, onDone }: { markets: Market[];
             <div className="field"><label>Vendor</label><input value={f.vendor} placeholder="e.g. Utsav Vibes" onChange={(e) => set("vendor", e.target.value)} /></div>
             <div className="field">
               <label>Collections</label>
-              <PickList
+              {!readOnly && canEditCollections ? <PickList
                 label="collections"
                 placeholder="Choose collections"
                 options={meta?.collections.map((c) => ({ id: c.id, label: c.title })) ?? []}
                 selected={f.collectionIds}
                 onChange={(v) => set("collectionIds", v)}
-              />
+              /> : meta && <span>{meta.collections.filter((c) => f.collectionIds.includes(c.id)).map((c) => c.title).join(", ") || "No collections assigned"}</span>}
               {metaError && <span role="alert">Could not load collections. {metaError}</span>}
               {!meta && !metaError && <span className="muted">Loading collections…</span>}
-              {meta && !meta.collections.length && <span className="muted">No collections yet. Create one under Products → Collections.</span>}
-              {meta?.collections.some((c) => c.kind === "smart") && <span className="muted">Selecting an automated collection adds this product directly. Products that match its rules also appear automatically.</span>}
+              {!readOnly && canEditCollections && meta && !meta.collections.length && <span className="muted">No collections yet. Create one under Products → Collections.</span>}
+              {!readOnly && canEditCollections && meta?.collections.some((c) => c.kind === "smart") && <span className="muted">Selecting an automated collection adds this product directly. Products that match its rules also appear automatically.</span>}
             </div>
             <div className="field" style={{ marginBottom: 0 }}><label>Tags</label><PickList label="tags" allowCreate placeholder="Choose or add tags" options={(meta?.tags ?? []).map((t) => ({ id: t, label: t }))} selected={f.tagsText.split(",").map((t) => t.trim()).filter(Boolean)} onChange={(v) => set("tagsText", v.join(", "))} /></div>
           </div>

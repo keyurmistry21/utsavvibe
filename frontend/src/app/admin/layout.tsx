@@ -166,7 +166,10 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   const needs = ROUTE_PERMS.find(([prefix]) => path === prefix || path.startsWith(prefix + "/"))?.[1];
   const inSettings = path.startsWith("/admin/settings");
   const active = (href: string) => (href === "/admin" ? path === href : path.startsWith(href));
-  const allowedActions = actions.filter((a) => { const p = ROUTE_PERMS.find(([prefix]) => a.href.startsWith(prefix))?.[1]; return !p || can(p); });
+  const allowedActions = actions.filter((a) => {
+    const permission = ROUTE_PERMS.find(([prefix]) => a.href.startsWith(prefix))?.[1];
+    return (!permission || can(permission)) && (a.href !== "/admin/collections?new=1" || can("collections.create"));
+  });
   const matches = q ? allowedActions.filter((a) => a.label.toLowerCase().includes(q.toLowerCase())).slice(0, 6) : [];
   const go = (href: string) => { setQ(""); setOpen(false); searchRef.current?.blur(); router.push(href); };
   const name = user.name || user.email;

@@ -47,7 +47,7 @@ function Editor({ initial, canManage }: { initial: All; canManage: boolean }) {
 
   function move(i: number, d: -1 | 1) {
     const t = i + d;
-    if (t < 0 || t >= filters.length) return;
+    if (i === 0 || t < 1 || t >= filters.length) return;
     const next = [...filters];
     [next[i], next[t]] = [next[t], next[i]];
     setFilters(next);
@@ -115,8 +115,8 @@ function Editor({ initial, canManage }: { initial: All; canManage: boolean }) {
                 <span className="pp-no">{i + 1}</span>
                 <strong>{label}</strong>
                 <span className="pp-acts">
-                  <button type="button" aria-label={`Move ${label} up`} title="Move up" disabled={off || i === 0} onClick={() => move(i, -1)}>↑</button>
-                  <button type="button" aria-label={`Move ${label} down`} title="Move down" disabled={off || i === filters.length - 1} onClick={() => move(i, 1)}>↓</button>
+                  <button type="button" aria-label={`Move ${label} up`} title="Move up" disabled={off || i <= 1} onClick={() => move(i, -1)}>↑</button>
+                  <button type="button" aria-label={`Move ${label} down`} title="Move down" disabled={off || i === 0 || i === filters.length - 1} onClick={() => move(i, 1)}>↓</button>
                   <Switch label={`Show ${label} filter`} checked={visible} disabled={off} onChange={(checked) => setFilters(filters.map((f) => f.id === id ? { ...f, visible: checked } : f))} />
                 </span>
               </li>

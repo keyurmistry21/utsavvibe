@@ -10,7 +10,7 @@ import { FieldError, useValidation } from "./validation";
 import { ArrowLeft, Plus } from "../Icons";
 import { useApi } from "./hooks";
 
-export const ACTION_WORD = (key: string) => ({ view: "View", create: "Add", manage: "Edit", cancel: "Cancel", refund: "Refund", export: "Export", delete: "Delete" } as Record<string, string>)[key.split(".")[1]] ?? "Access";
+export const ACTION_WORD = (key: string) => ({ view: "View", create: "Add", edit: "Edit", manage: "Edit", cancel: "Cancel", refund: "Refund", export: "Export", delete: "Delete" } as Record<string, string>)[key.split(".")[1]] ?? "Access";
 type Role = { ownOrdersOnly?: boolean; id?: string; name: string; description: string; isSystem?: boolean; users?: number; permissions: string[] };
 type Meta = { groups: { group: string; items: { key: string; label: string }[] }[] };
 
@@ -66,7 +66,7 @@ function RoleEditor({ initial, meta, onDone }: { initial: Role; meta: Meta; onDo
       </div>
       <div className="card" style={{ maxWidth: 760 }}>
         <h3>Permissions</h3>
-        <p className="muted" style={{ marginTop: -4 }}>You can only give access you have yourself. "Edit" includes "View" and "Add".</p>
+        <p className="muted" style={{ marginTop: -4 }}>You can only give access you have yourself. Collection permissions control adding, editing, and deleting separately.</p>
         {meta.groups.map((g) => (
           <div key={g.group} className="permgroup">
             <h4>{g.group}</h4>

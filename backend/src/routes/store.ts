@@ -280,10 +280,35 @@ storeRouter.get("/blog/:handle", async (req, res) => {
   res.json({ ...p, contentHtml, testimonialEmbeds });
 });
 
+type PublicStockLocation = { id: string; name: string };
+
+async function collectionStockLocations(marketId: string, variantIds: string[]) {
+  const available = new Map<string, PublicStockLocation[]>();
+  if (!variantIds.length) return available;
+  const stores = await activeLocationsForMarket(prisma, marketId);
+  if (!stores.length) return available;
+  const byId = new Map(stores.map((store) => [store.id, store]));
+  for (let start = 0; start < variantIds.length; start += 1000) {
+    const rows = await prisma.locationStock.findMany({
+      where: { variantId: { in: variantIds.slice(start, start + 1000) }, locationId: { in: [...byId.keys()] }, quantity: { gt: 0 } },
+      select: { variantId: true, locationId: true },
+    });
+    for (const row of rows) {
+      const location = byId.get(row.locationId);
+      if (!location) continue;
+      const locations = available.get(row.variantId) ?? [];
+      locations.push(location);
+      available.set(row.variantId, locations);
+    }
+  }
+  return available;
+}
+
 const publicProduct = (
   p: { isGiftCard?: boolean; trackInventory?: boolean; continueSelling?: boolean; seoTitle?: string; seoDescription?: string | null; images?: { id: string; alt: string }[]; markets?: { regions: string | null }[]; id: string; handle: string; title: string; description: string; tags: string; variants: { id: string; title: string; options: string; sku?: string | null; barcode?: string | null; inventory: number; levels?: { quantity: number }[]; imageId?: string | null; prices: { amount: number; compareAt: number | null }[] }[] },
   currency: string,
   locationPrices?: Map<string, PublicLocationPrice[]>,
+  stockLocations?: Map<string, PublicStockLocation[]>,
 ) => ({
   id: p.id,
   isGiftCard: p.isGiftCard,
@@ -311,6 +336,7 @@ const publicProduct = (
     inStock: canSell({ trackInventory: p.trackInventory ?? true, continueSelling: p.continueSelling ?? false }, v.levels?.[0]?.quantity ?? v.inventory),
     price: v.prices[0]?.amount ?? null,
     inStorePrices: v.prices.length ? locationPrices?.get(v.id) : undefined,
+    stockLocations: stockLocations?.get(v.id),
     compareAt: v.prices[0]?.compareAt ?? null,
   })),
 });
@@ -373,7 +399,13 @@ storeRouter.get("/markets/:code/collections/:handle", async (req, res) => {
   const order = new Map(c.productIds.map((id, i) => [id, i]));
   products.sort((a, b) => order.get(a.id)! - order.get(b.id)!);
   const { html: descriptionHtml, testimonialEmbeds } = await expandTestimonialShortcodes(await expandFaqShortcodes(c.collection.descriptionHtml));
-  res.json({ ...c.collection, descriptionHtml, testimonialEmbeds, products: await publicListings(products, market) });
+  const [prices, stock] = await Promise.all([
+    publicLocationPrices(market.id, products),
+    collectionStockLocations(market.id, products.flatMap((product) =>
+      product.physical && !product.isGiftCard ? product.variants.filter((variant) => variant.prices.length).map(({ id }) => id) : [],
+    )),
+  ]);
+  res.json({ ...c.collection, descriptionHtml, testimonialEmbeds, products: products.map((product) => publicProduct(product, market.currency, prices, stock)) });
 });
 
 storeRouter.get("/markets/:code/search", async (req, res) => {

@@ -11,11 +11,11 @@ import { ProductGrid } from "./ProductGrid";
 type PriceRange = [number, number];
 type Availability = "" | "in-stock" | "sold-out";
 type Sort = "featured" | "low" | "high" | "az";
-type OptionFilter = "sizes" | "colors" | "tags";
-type FilterOptions = Record<OptionFilter, string[]> & { bounds: PriceRange | null };
-const optionKeys = { category: "tags", size: "sizes", color: "colors" } as const;
+type OptionFilter = "sizes" | "colors" | "tags" | "locations";
+type FilterOptions = Record<OptionFilter, string[]> & { bounds: PriceRange | null; locationNames: Map<string, string> };
+const optionKeys = { location: "locations", category: "tags", size: "sizes", color: "colors" } as const;
 type Filters = Record<OptionFilter, string[]> & { availability: Availability; price: PriceRange | null };
-const emptyFilters: Filters = { sizes: [], colors: [], tags: [], availability: "", price: null };
+const emptyFilters: Filters = { locations: [], sizes: [], colors: [], tags: [], availability: "", price: null };
 const mobileFilterQuery = "(max-width: 767px)";
 
 function priceLabel(value: number, currency: string) {
@@ -100,7 +100,7 @@ function FilterFields({ filters, update, options, currency, groups }: {
     return (
       <FilterGroup key={id} label={productFilterNames[id]}>
         {options[key].map((value) => <label className="cf-check" key={value}>
-          <input type="checkbox" checked={filters[key].includes(value)} onChange={() => toggle(key, value)} /> <span>{value}</span>
+          <input type="checkbox" checked={filters[key].includes(value)} onChange={() => toggle(key, value)} /> <span>{key === "locations" ? options.locationNames.get(value) : value}</span>
         </label>)}
       </FilterGroup>
     );
@@ -131,6 +131,7 @@ export function FilteredGrid({ market, listings, filterSettings, listingSettings
     const sizes = new Set<string>();
     const colors = new Set<string>();
     const tags = new Set<string>();
+    const locationNames = new Map<string, string>();
     let min = Infinity;
     let max = -Infinity;
     const rows = listings.map((listing) => {
@@ -144,16 +145,20 @@ export function FilteredGrid({ market, listings, filterSettings, listingSettings
         min = Math.min(min, price);
         max = Math.max(max, price);
       }
-      return { listing, price, dimensions, inStock: variant?.inStock ?? false };
+      const stockLocations = variant?.inStock ? variant.stockLocations ?? [] : [];
+      for (const { id, name } of stockLocations) locationNames.set(id, name);
+      return { listing, price, dimensions, inStock: variant?.inStock ?? false, locations: stockLocations.map(({ id }) => id) };
     });
     const byName = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true });
     const bounds: PriceRange | null = min < max ? [min, max] : null;
-    return { rows, options: { sizes: [...sizes].sort(byName), colors: [...colors].sort(byName), tags: [...tags].sort(byName), bounds } };
+    const locations = [...locationNames].sort((a, b) => byName(a[1], b[1])).map(([id]) => id);
+    return { rows, options: { locations, locationNames, sizes: [...sizes].sort(byName), colors: [...colors].sort(byName), tags: [...tags].sort(byName), bounds } };
   }, [listings]);
 
   const shown = useMemo(() => {
     const matchOptions = (selected: string[], options: string[]) => !selected.length || selected.some((value) => options.includes(value));
-    const result = rows.filter(({ listing: { product }, price, dimensions, inStock }) => {
+    const result = rows.filter(({ listing: { product }, price, dimensions, inStock, locations }) => {
+      if (!matchOptions(filters.locations, locations)) return false;
       if (filters.price && (price === null || price < filters.price[0] || price > filters.price[1])) return false;
       if (filters.tags.length && !filters.tags.some((tag) => product.tags.includes(tag))) return false;
       if (!matchOptions(filters.sizes, dimensions.sizes) || !matchOptions(filters.colors, dimensions.colors)) return false;
@@ -172,7 +177,7 @@ export function FilteredGrid({ market, listings, filterSettings, listingSettings
     return options[optionKeys[id]].length > 0;
   }).map(({ id }) => id);
   const hasFilters = groups.length > 0;
-  const active = filters.sizes.length + filters.colors.length + filters.tags.length + Number(!!filters.availability) + Number(!!filters.price);
+  const active = filters.locations.length + filters.sizes.length + filters.colors.length + filters.tags.length + Number(!!filters.availability) + Number(!!filters.price);
   return (
     <div className={hasFilters ? "cf-layout" : "cf-layout cf-layout-full"}>
       {hasFilters && <aside className="cf-sidebar" aria-label="Collection filters">
