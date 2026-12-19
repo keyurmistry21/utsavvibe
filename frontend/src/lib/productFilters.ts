@@ -1,4 +1,5 @@
 export const productFilterNames = {
+  location: "Location",
   category: "Category",
   size: "Size",
   color: "Color",

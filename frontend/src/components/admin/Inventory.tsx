@@ -235,7 +235,8 @@ export function Inventory() {
                   <div className="iv-var-h"><b>{v.variant || "Stock"}</b>{v.sku && <code>{v.sku}</code>}<span className="iv-var-tot">{scoped(v)} in stock</span></div>
                   <div className="iv-tiles">
                     {locs.map((l, i) => {
-                      const n = v.byLocation[l.id] ?? 0;
+                      const n = v.byLocation[l.id];
+                      if (n === undefined) return null;
                       const set = (to: number) => to !== n && act(() => api("/inventory/adjust", { method: "POST", json: { variantId: v.variantId, locationId: l.id, delta: to - n, reason: "Set in inventory" } }), "Stock updated.");
                       return (
                         <div key={l.id} className={`iv-t ${n <= 0 ? "zero" : n <= 5 ? "lowv" : ""}`} style={{ ["--c" as string]: PAL[i % PAL.length] }}>

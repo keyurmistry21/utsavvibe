@@ -3,6 +3,7 @@
 import { toast } from "@/lib/toast";
 import { useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
+import { useCan } from "@/lib/perms";
 import { maxLen, required } from "@/lib/validators";
 import { FieldError, useValidation } from "./validation";
 import { ArrowLeft } from "../Icons";
@@ -48,6 +49,9 @@ function AddProducts({ have, onAdd, onClose }: { have: Set<string>; onAdd: (p: P
 }
 
 function Editor({ initial, onDone }: { initial: Form; onDone: () => void }) {
+  const { can } = useCan();
+  const canSave = can(initial.id ? "collections.edit" : "collections.create");
+  const canDelete = can("collections.delete");
   const [f, setF] = useState(initial);
   const [err, setErr] = useState("");
   const [saving, setSaving] = useState(false);
@@ -72,17 +76,17 @@ function Editor({ initial, onDone }: { initial: Form; onDone: () => void }) {
   const rulesKey = JSON.stringify([f.match, f.conditions]);
   const t = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => {
-    if (f.kind !== "smart") return;
+    if (!canSave || f.kind !== "smart") return;
     const ready = f.conditions.filter((c) => c.value.trim());
     if (!ready.length) { setPreview(null); return; }
     if (t.current) clearTimeout(t.current);
     t.current = setTimeout(() => { api<{ count: number; products: Prod[] }>("/collections/preview", { method: "POST", json: { rules: { match: f.match, conditions: ready } } }).then(setPreview).catch(() => setPreview(null)); }, 350);
     return () => { if (t.current) clearTimeout(t.current); };
-  }, [rulesKey, f.kind]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [rulesKey, f.kind, canSave]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const { dirty } = useDirty(f);
   const save = async (): Promise<boolean> => {
-    if (!val.submit()) return false;
+    if (!canSave || !val.submit()) return false;
     setErr(""); setSaving(true);
     try {
       const body = {
@@ -101,12 +105,12 @@ function Editor({ initial, onDone }: { initial: Form; onDone: () => void }) {
       return false;
     }
   };
-  const { guard, allow } = useUnsavedGuard(dirty, save);
+  const { guard, allow } = useUnsavedGuard(canSave && dirty, save);
   const cancel = () => { if (dirty && !confirm("Discard your changes?")) return; allow(); onDone(); };
   // Discard: back to the saved version, staying on this page
   const discard = () => { if (!confirm("Discard your changes and go back to the saved version?")) return; setF(initial); setErr(""); setSrv(""); val.reset(); toast.info("Changes discarded"); };
   const remove = async () => {
-    if (!f.id || !confirm("Delete this collection? The products stay, only the grouping is removed.")) return;
+    if (!canDelete || !f.id || !confirm("Delete this collection? The products stay, only the grouping is removed.")) return;
     try { await api(`/collections/${f.id}`, { method: "DELETE" }); allow(); onDone(); } catch (e) { setErr((e as Error).message); }
   };
   const move = (i: number, d: number) => setF((c) => { const n = [...c.products]; const j = i + d; if (j < 0 || j >= n.length) return c; [n[i], n[j]] = [n[j], n[i]]; return { ...c, products: n }; });
@@ -117,11 +121,11 @@ function Editor({ initial, onDone }: { initial: Form; onDone: () => void }) {
       <div className="crumbbar"><button className="link crumb" onClick={cancel}><ArrowLeft />Collections</button></div>
       <div className="pagehead"><h2>{f.id ? f.title || "Collection" : "Create collection"}</h2></div>
       {err && <div className="error">{err}</div>}
-      <div className="cols">
+      <fieldset className="pe-fs" disabled={!canSave}><div className="cols">
         <div>
           <div className="card">
-            <div className="field"><label htmlFor="co-title">Title</label><input id="co-title" autoFocus value={f.title} onChange={(e) => set("title", e.target.value)} placeholder="e.g. Diwali gifts, Brass idols" {...val.props("title")} /><FieldError k="title" msg={val.err("title")} /></div>
-            <div className="field" style={{ marginBottom: 0 }}><label>Description</label><RichTextEditor value={f.description} onChange={(h) => set("description", h)} resetKey={f.id ?? "new"} placeholder="Describe this collection…" /></div>
+            <div className="field"><label htmlFor="co-title">Title</label><input id="co-title" autoFocus={canSave} value={f.title} onChange={(e) => set("title", e.target.value)} placeholder="e.g. Diwali gifts, Brass idols" {...val.props("title")} /><FieldError k="title" msg={val.err("title")} /></div>
+            <div className="field" style={{ marginBottom: 0 }}><label>Description</label><RichTextEditor readOnly={!canSave} value={f.description} onChange={(h) => set("description", h)} resetKey={f.id ?? "new"} placeholder="Describe this collection…" /></div>
           </div>
 
           <div className="card">
@@ -186,25 +190,30 @@ function Editor({ initial, onDone }: { initial: Form; onDone: () => void }) {
             {f.id && f.visible && <p style={{ marginBottom: 0 }}><a className="lnk" href={`/uk/collections/${f.handle}`} target="_blank" rel="noreferrer">View collection</a></p>}
           </div>
         </aside>
-      </div>
-      <div className="savebar">
-        {f.id && <button className="danger" onClick={remove}>Delete collection</button>}
+      </div></fieldset>
+      {(canSave || (f.id && canDelete)) && <div className="savebar">
+        {f.id && canDelete && <button className="danger" onClick={remove}>Delete collection</button>}
         <span style={{ flex: 1 }} />
-        {dirty && <button onClick={discard}>Discard</button>}
-        <button className="primary" disabled={saving} onClick={save}>{saving ? "Saving…" : "Save"}</button>
-      </div>
-      {adding && <AddProducts have={new Set(f.products.map((p) => p.id))} onClose={() => setAdding(false)} onAdd={(ps) => { set("products", [...f.products, ...ps]); setAdding(false); }} />}
+        {canSave && dirty && <button onClick={discard}>Discard</button>}
+        {canSave && <button className="primary" disabled={saving} onClick={save}>{saving ? "Saving…" : "Save"}</button>}
+      </div>}
+      {canSave && adding && <AddProducts have={new Set(f.products.map((p) => p.id))} onClose={() => setAdding(false)} onAdd={(ps) => { set("products", [...f.products, ...ps]); setAdding(false); }} />}
     </>
   );
 }
 
 export function Collections() {
+  const { can } = useCan();
+  const canCreate = can("collections.create");
+  const canEdit = can("collections.edit");
+  const canDelete = can("collections.delete");
+  const canSelect = canEdit || canDelete;
   const [q, setQ] = useState("");
   const { data: rows, error, reload } = useApi<Row[]>(`/collections?q=${encodeURIComponent(q)}`);
   const [form, setForm] = useState<Form | null>(null);
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [err, setErr] = useState("");
-  useEffect(() => { if (new URLSearchParams(location.search).get("new")) { history.replaceState(null, "", location.pathname); setForm(blank()); } }, []);
+  useEffect(() => { if (new URLSearchParams(location.search).get("new")) { history.replaceState(null, "", location.pathname); if (canCreate) setForm(blank()); } }, [canCreate]);
 
   const edit = async (id: string) => {
     try {
@@ -213,26 +222,27 @@ export function Collections() {
     } catch (e) { setErr((e as Error).message); }
   };
   const bulk = async (action: "show" | "hide" | "delete") => {
+    if (action === "delete" ? !canDelete : !canEdit) return;
     if (action === "delete" && !confirm(`Delete ${sel.size} collection${sel.size === 1 ? "" : "s"}? Products are not deleted.`)) return;
     try { await api("/collections/bulk", { method: "POST", json: { ids: [...sel], action } }); setSel(new Set()); reload(); } catch (e) { setErr((e as Error).message); }
   };
 
-  if (form) return <Editor key={form.id ?? "new"} initial={form} onDone={() => { setForm(null); reload(); }} />;
+  if (form && (form.id || canCreate)) return <Editor key={form.id ?? "new"} initial={form} onDone={() => { setForm(null); reload(); }} />;
   const all = !!rows?.length && rows.every((r) => sel.has(r.id));
   return (
     <>
-      <div className="pagehead"><h2>Collections</h2><div className="headtools"><button className="primary" onClick={() => setForm(blank())}>Create collection</button></div></div>
+      <div className="pagehead"><h2>Collections</h2>{canCreate && <div className="headtools"><button className="primary" onClick={() => setForm(blank())}>Create collection</button></div>}</div>
       {(error || err) && <div className="error">{error || err}</div>}
       <div className="card">
         <div className="field"><label htmlFor="co-q">Search collections</label><input id="co-q" value={q} placeholder="Title or handle" onChange={(e) => setQ(e.target.value)} /></div>
-        {sel.size > 0 && <span className="bulkbar"><b>{sel.size} selected</b><button onClick={() => bulk("show")}>Make visible</button><button onClick={() => bulk("hide")}>Hide</button><button className="danger" onClick={() => bulk("delete")}>Delete</button></span>}
+        {canSelect && sel.size > 0 && <span className="bulkbar"><b>{sel.size} selected</b>{canEdit && <><button onClick={() => bulk("show")}>Make visible</button><button onClick={() => bulk("hide")}>Hide</button></>}{canDelete && <button className="danger" onClick={() => bulk("delete")}>Delete</button>}</span>}
         <div className="tablescroll">
           <table>
-            <thead><tr><th style={{ width: 32 }}><input type="checkbox" aria-label="Select all" checked={all} onChange={(e) => setSel(e.target.checked ? new Set(rows?.map((r) => r.id)) : new Set())} /></th><th>Title</th><th>Type</th><th>Visibility</th><th style={{ textAlign: "right" }}>Products</th></tr></thead>
+            <thead><tr>{canSelect && <th style={{ width: 32 }}><input type="checkbox" aria-label="Select all" checked={all} onChange={(e) => setSel(e.target.checked ? new Set(rows?.map((r) => r.id)) : new Set())} /></th>}<th>Title</th><th>Type</th><th>Visibility</th><th style={{ textAlign: "right" }}>Products</th></tr></thead>
             <tbody>
               {(rows ?? []).map((r) => (
                 <tr key={r.id} className="clickable" onClick={() => edit(r.id)}>
-                  <td onClick={(e) => e.stopPropagation()}><input type="checkbox" aria-label={`Select ${r.title}`} checked={sel.has(r.id)} onChange={(e) => setSel((c) => { const n = new Set(c); if (e.target.checked) n.add(r.id); else n.delete(r.id); return n; })} /></td>
+                  {canSelect && <td onClick={(e) => e.stopPropagation()}><input type="checkbox" aria-label={`Select ${r.title}`} checked={sel.has(r.id)} onChange={(e) => setSel((c) => { const n = new Set(c); if (e.target.checked) n.add(r.id); else n.delete(r.id); return n; })} /></td>}
                   <td><b>{r.title}</b></td>
                   <td className="muted">{r.kind === "smart" ? "Automated" : "Manual"}</td>
                   <td><span className={`badge ${r.visible ? "ok" : ""}`}>{r.visible ? "Visible" : "Hidden"}</span></td>

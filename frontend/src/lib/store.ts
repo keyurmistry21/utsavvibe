@@ -16,6 +16,7 @@ export type StoreMarket = {
 };
 export type StoreVariant = {
   packaging?: PackageMeasurements;
+  stockLocations?: { id: string; name: string }[];
   inStorePrices?: { soldOut?: boolean; locationId: string; name: string; amount: number; compareAt?: number | null; usesMarketPrice?: boolean }[];
   id: string; title: string; options: Record<string, string>; inStock: boolean; stockLeft?: number | null; price: number | null; compareAt: number | null; sku?: string | null; barcode?: string | null; imageUrl?: string | null;
 };

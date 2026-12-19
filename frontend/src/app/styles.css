@@ -483,11 +483,10 @@ body:has(.sf) { background: #fff9f1; }
 @media (max-width: 900px) { .admin .cols:has(> .sideform) { grid-template-columns: 1fr; } }
 
 /* customer picker */
-.admin .custpicker { position: relative; }
 .admin .searchfield { position: relative; }
 .admin .searchfield svg { position: absolute; left: 10px; top: 10px; width: 16px; height: 16px; fill: none; stroke: var(--muted); stroke-width: 1.8; stroke-linecap: round; pointer-events: none; }
 .admin .searchfield input { padding-left: 32px; }
-.admin .custlist { position: absolute; left: 0; right: 0; top: 42px; max-height: 360px; overflow-y: auto; background: #fff; border-radius: 12px; box-shadow: 0 0 0 1px var(--border), 0 10px 30px rgba(0,0,0,.14); padding: 6px; z-index: 40; }
+.admin .custlist { margin-top: 8px; max-height: 360px; overflow-y: auto; background: #fff; border-radius: 12px; box-shadow: 0 0 0 1px var(--border), 0 10px 30px rgba(0,0,0,.14); padding: 6px; }
 .admin .custlist button { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; width: 100%; height: auto; padding: 9px 10px; border-radius: 8px; box-shadow: none; background: none; text-align: left; white-space: normal; font-weight: 500; }
 .admin .custlist button:hover { background: #f1f1f1; }
 .admin .custlist button small { color: var(--muted); font-size: 12px; font-weight: 400; }

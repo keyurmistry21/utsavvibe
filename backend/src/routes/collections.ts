@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { z } from "zod";
 import { prisma, parseJson } from "../db.js";
+import { guard, requirePerm } from "../auth.js";
 import { normalizeHandle, sanitizeDescription } from "../html.js";
 import { imageUrls } from "../storage.js";
 
@@ -88,7 +89,7 @@ collectionsRouter.get("/", async (req, res) => {
 });
 
 // Live preview for the rule builder: which products would match, without saving.
-collectionsRouter.post("/preview", async (req, res) => {
+collectionsRouter.post("/preview", guard({ write: ["collections.create", "collections.edit"] }), async (req, res) => {
   const d = z.object({ rules: ruleSet }).parse(req.body);
   const ids = await collectionProductIds({ id: "", kind: "smart", rules: JSON.stringify(d.rules) });
   res.json({ count: ids.length, products: await productRows(ids.slice(0, 12)) });
@@ -105,6 +106,7 @@ function check(d: z.infer<typeof input>) {
 }
 
 collectionsRouter.post("/", async (req, res) => {
+  requirePerm(req, "collections.create");
   const d = input.parse(req.body);
   check(d);
   if (d.handle && (await prisma.collection.findUnique({ where: { handle: normalizeHandle(d.handle) } }))) throw bad(`The URL handle "${normalizeHandle(d.handle)}" is already used by another collection`, 409);
@@ -116,6 +118,7 @@ collectionsRouter.post("/", async (req, res) => {
 });
 
 collectionsRouter.put("/:id", async (req, res) => {
+  requirePerm(req, "collections.edit");
   const d = input.parse(req.body);
   check(d);
   const cur = await prisma.collection.findUnique({ where: { id: req.params.id } });
@@ -133,6 +136,7 @@ collectionsRouter.put("/:id", async (req, res) => {
 
 // Add products to a manual collection without touching the ones already in it (used by the product list bulk action).
 collectionsRouter.post("/:id/add-products", async (req, res) => {
+  requirePerm(req, "collections.edit");
   const d = z.object({ ids: z.array(z.string()).min(1).max(5000) }).parse(req.body);
   const c = await prisma.collection.findUnique({ where: { id: req.params.id } });
   if (!c) return void res.status(404).json({ error: "collection not found" });
@@ -146,12 +150,14 @@ collectionsRouter.post("/:id/add-products", async (req, res) => {
 });
 
 collectionsRouter.delete("/:id", async (req, res) => {
+  requirePerm(req, "collections.delete");
   await prisma.collection.deleteMany({ where: { id: req.params.id } });
   res.json({ ok: true });
 });
 
 collectionsRouter.post("/bulk", async (req, res) => {
   const d = z.object({ ids: z.array(z.string()).min(1).max(200), action: z.enum(["show", "hide", "delete"]) }).parse(req.body);
+  requirePerm(req, d.action === "delete" ? "collections.delete" : "collections.edit");
   if (d.action === "delete") await prisma.collection.deleteMany({ where: { id: { in: d.ids } } });
   else await prisma.collection.updateMany({ where: { id: { in: d.ids } }, data: { visible: d.action === "show" } });
   res.json({ ok: true });
