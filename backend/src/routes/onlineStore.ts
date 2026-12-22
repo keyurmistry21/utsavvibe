@@ -199,7 +199,17 @@ export const prefs = z.object({
   footerMenu: menu.default([]),
   footerContent,
   // announcement pop-up shown once per visitor (until the text changes)
-  popup: z.object({ enabled: z.boolean().default(false), title: z.string().trim().max(120).default(""), text: z.string().trim().max(1000).default("") }).default({ enabled: false, title: "", text: "" }),
+  popup: z.object({
+    showMessage: z.boolean().optional(),
+    openingTitle: z.string().trim().max(120).optional(),
+    byMarket: z.boolean().optional(),
+    openings: z.record(z.string(), z.object({
+      local: z.union([z.literal(""), z.iso.datetime({ local: true, precision: -1 })]),
+      zone: z.string().min(1).max(80).refine(zone => {
+        try { new Intl.DateTimeFormat("en", { timeZone: zone }); return true; } catch { return false; }
+      }),
+    })).optional(),
+    opensAt: z.string().datetime().optional(), enabled: z.boolean().default(false), title: z.string().trim().max(120).default(""), text: z.string().trim().max(1000).default("") }).default({ enabled: false, title: "", text: "" }),
 });
 export type Prefs = z.infer<typeof prefs>;
 

@@ -1,10 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { api, money } from "@/lib/api";
 import { toast } from "@/lib/toast";
 import { useCan } from "@/lib/perms";
+import { useAdminMarket } from "@/lib/adminMarket";
 import { useAdminLocation } from "@/lib/adminLocation";
 import { useApi } from "./hooks";
 import { Modal } from "./Modal";
@@ -33,30 +34,50 @@ export function Inventory() {
   const [f, setF] = useState<"all" | "low" | "out">("all");
   const [mkt, setMkt] = useState(""); // market code: show only its locations
   const { data, error, reload } = useApi<{ locations: Loc[]; rows: Row[] }>(`/inventory?q=${encodeURIComponent(q)}`);
-  const { data: transfers, reload: reloadT } = useApi<Transfer[]>("/inventory/transfers");
-  const { data: history, reload: reloadH } = useApi<Move[]>("/inventory/history");
+  const { market } = useAdminMarket();
   const [newT, setNewT] = useState(false);
   const [msg, setMsg] = useState("");
   const [err, setErr] = useState("");
   const { location: wloc } = useAdminLocation();
+  const params = new URLSearchParams();
+  if (market) params.set("market", market);
+  if (wloc) params.set("locationId", wloc);
+  const transferPath = "/inventory/transfers?" + params;
+  const [revision, setRevision] = useState(0);
+  const reloadT = () => setRevision((n) => n + 1);
+  const [result, setResult] = useState<{ path: string; rows?: Transfer[]; error?: string }>();
+  useEffect(() => {
+    let active = true;
+    api<Transfer[]>(transferPath).then(
+      (rows) => { if (active) setResult({ path: transferPath, rows }); },
+      (e: Error) => { if (active) setResult({ path: transferPath, error: e.message }); },
+    );
+    return () => { active = false; };
+  }, [transferPath, revision]);
+  const current = result?.path === transferPath ? result : undefined;
+  const transfers = current?.rows;
   const allLocs = (data?.locations ?? []).filter((l) => !wloc || l.id === wloc);
   const markets = [...new Map(allLocs.filter((l) => l.marketCode).map((l) => [l.marketCode, l.marketName])).entries()];
   // locations of the chosen market, ordered Market → Region → name
   const locs = allLocs.filter((l) => !mkt || l.marketCode === mkt).sort((a, b) => a.marketCode.localeCompare(b.marketCode) || a.regionName.localeCompare(b.regionName) || a.name.localeCompare(b.name));
-  const rows = data?.rows ?? [];
-  const totalUnits = rows.reduce((a, r) => a + r.total, 0);
-  const lowCount = rows.filter((r) => r.total > 0 && r.total <= 5).length;
-  const outCount = rows.filter((r) => r.total <= 0).length;
-  const shown = rows.filter((r) => f === "all" || (f === "low" ? r.total > 0 && r.total <= 5 : r.total <= 0));
+  const rows = (data?.rows ?? []).map((row) => {
+    if (wloc) {
+      // Unassigned units belong to the market, never to a specific location.
+      return { ...row, total: row.byLocation[wloc] ?? 0, unassigned: 0, unassignedByMarket: {} };
+    }
+    if (!mkt) return row;
+    return { ...row, total: locs.reduce((sum, l) => sum + (row.byLocation[l.id] ?? 0), 0) };
+  });
+  const isLow = (row: Row) => row.total > 0 && row.total <= 5;
+  const isOut = (row: Row) => row.total <= 0;
+  const shown = f === "all" ? rows : rows.filter(f === "low" ? isLow : isOut);
   const unassignedTotal = rows.reduce((a, r) => a + r.unassigned, 0);
-  // ---- view model for the cards and the hero
-  const scoped = (r: Row) => (mkt ? locs.reduce((a, l) => a + (r.byLocation[l.id] ?? 0), 0) : r.total);
   const [editing, setEditing] = useState<string | null>(null);
   const variantsN = rows.length;
-  const lowN = rows.filter((r) => scoped(r) > 0 && scoped(r) <= 5).length;
-  const outN = rows.filter((r) => scoped(r) <= 0).length;
+  const lowN = rows.filter(isLow).length;
+  const outN = rows.filter(isOut).length;
   const healthy = variantsN - lowN - outN;
-  const units = rows.reduce((a, r) => a + scoped(r), 0);
+  const units = rows.reduce((a, r) => a + r.total, 0);
   const perLoc: Record<string, number> = {};
   for (const r of rows) for (const l of locs) perLoc[l.id] = (perLoc[l.id] ?? 0) + (r.byLocation[l.id] ?? 0);
   const maxLoc = Math.max(1, ...Object.values(perLoc));
@@ -67,7 +88,7 @@ export function Inventory() {
     const m = new Map<string, { id: string; title: string; thumbUrl: string | null; variants: Row[] }>();
     for (const r of shown) { const g = m.get(r.productId) ?? { id: r.productId, title: r.product, thumbUrl: r.thumbUrl, variants: [] }; g.variants.push(r); m.set(r.productId, g); }
     const sign = sort.dir === "asc" ? 1 : -1;
-    return [...m.values()].map((p) => ({ ...p, quantity: p.variants.reduce((total, variant) => total + scoped(variant), 0) }))
+    return [...m.values()].map((p) => ({ ...p, quantity: p.variants.reduce((total, variant) => total + variant.total, 0) }))
       .sort((a, b) => sign * ((sort.sort === "stock" ? a.quantity - b.quantity : a.title.localeCompare(b.title)) || a.id.localeCompare(b.id)));
   })();
 
@@ -79,7 +100,7 @@ export function Inventory() {
 
   const act = async (fn: () => Promise<unknown>, ok: string) => {
     setErr(""); setMsg("");
-    try { await fn(); setMsg(ok); if (ok) toast.success(ok); reload(); reloadT(); reloadH(); } catch (e) { setErr((e as Error).message); }
+    try { await fn(); setMsg(ok); if (ok) toast.success(ok); reload(); reloadT(); } catch (e) { setErr((e as Error).message); }
   };
 
   return (
@@ -151,8 +172,8 @@ export function Inventory() {
               </>
             )}
             {products.map((p, index) => {
-              const total = p.variants.reduce((a, v) => a + scoped(v), 0);
-              const worst = p.variants.some((v) => scoped(v) <= 0) ? "out" : p.variants.some((v) => scoped(v) <= 5) ? "low" : "ok";
+              const total = p.variants.reduce((a, v) => a + v.total, 0);
+              const worst = p.variants.some((v) => v.total <= 0) ? "out" : p.variants.some((v) => v.total <= 5) ? "low" : "ok";
               const byLoc = locs.map((l, i) => ({ l, i, n: p.variants.reduce((a, v) => a + (v.byLocation[l.id] ?? 0), 0) })).filter((x) => x.n > 0);
               return (
                 <button key={p.id} className={`iv-row inventory-list-columns ${worst}`} onClick={() => setEditing(p.id)} aria-label={`Edit stock of ${p.title}`}>
@@ -161,7 +182,7 @@ export function Inventory() {
                   <span className="iv-main">
                     <span className="list-field-label">Product / variants</span>
                     <b>{p.title}</b>
-                    <span className="iv-vars">{p.variants.map((v) => { const n = scoped(v); return <em key={v.variantId} className={n <= 0 ? "out" : n <= 5 ? "low" : ""}>{v.variant || "Default"} {n}</em>; })}</span>
+                    <span className="iv-vars">{p.variants.map((v) => { const n = v.total; return <em key={v.variantId} className={n <= 0 ? "out" : n <= 5 ? "low" : ""}>{v.variant || "Default"} {n}</em>; })}</span>
                   </span>
                   <span className="inventory-list-locations"><span className="list-field-label">Stock by location</span><span className="iv-pills">
                     {byLoc.slice(0, 3).map((x) => <span key={x.l.id} className="iv-pill" style={{ ["--c" as string]: PAL[x.i % PAL.length] }}><i />{x.l.name}<b>{x.n}</b></span>)}
@@ -182,33 +203,14 @@ export function Inventory() {
       )}
 
       {tab === "history" && (
-        <div className="card inv-card">
-          <div className="inv-toolbar"><span className="muted">Every stock and price change made by hand. If one was a mistake, press Restore to put it back.</span></div>
-          <div className="inv-scroll">
-            <table className="inv-table">
-              <thead><tr><th>When</th><th>Product</th><th>Where</th><th className="r">Change</th><th>What happened</th><th className="r">Actions</th></tr></thead>
-              <tbody>
-                {history?.map((h) => (
-                  <tr key={`${h.kind}-${h.id}`} className={h.reverted ? "inv-undone" : ""}>
-                    <td>{new Date(h.createdAt).toLocaleString()}<div className="muted">{h.actorEmail}</div></td>
-                    <td>{h.productId ? <Link href={`/admin/products/${h.productId}`} className="lnk"><b>{h.product}</b></Link> : <b>{h.product}</b>}{h.variant && <span className="invvar">{h.variant}</span>}</td>
-                    <td>{h.where || "–"}</td>
-                    <td className="r">{h.kind === "price" ? <span className="pricechg">{money(h.oldAmount ?? 0, h.currency ?? "")} → <b>{money(h.newAmount ?? 0, h.currency ?? "")}</b></span> : <span className={`pill ${h.delta > 0 ? "ok" : "out"}`}>{h.delta > 0 ? "+" : ""}{h.delta}</span>}</td>
-                    <td>{h.kind === "price" ? (h.source === "restore" ? "Price put back" : h.source === "prices" ? "Price changed in Prices by market" : "Price edited on product") : h.source === "restore" ? "Put back" : h.source === "product" ? "Edited on product" : h.source === "scan" ? "Scanned label" : "Set on Inventory"}{h.reason && h.source !== "restore" && h.source !== "product" && h.source !== "scan" ? <div className="muted">{h.reason}</div> : null}{h.source === "restore" && <div className="muted">{h.reason}</div>}</td>
-                    <td className="r">{h.source === "restore" ? null : h.reverted ? <span className="muted">Put back</span> : manage && <button className="link" onClick={() => confirm(h.kind === "price" ? `Put the price back to ${money(h.oldAmount ?? 0, h.currency ?? "")}?` : `Put back this change (${h.delta > 0 ? "remove" : "add"} ${Math.abs(h.delta)})?`) && act(() => api(`/inventory/history/${h.id}/restore${h.kind === "price" ? "?kind=price" : ""}`, { method: "POST" }), h.kind === "price" ? "Price put back." : "Stock put back.")}>Restore</button>}</td>
-                  </tr>
-                ))}
-                {history && !history.length && <tr><td colSpan={6} className="inv-empty">No changes yet. Stock and price changes will be listed here.</td></tr>}
-              </tbody>
-            </table>
-          </div>
-        </div>
+        <InventoryHistory key={JSON.stringify([market, wloc])} market={market} locationId={wloc} manage={manage} act={act} />
       )}
       {tab === "transfers" && (
         <div className="card">
           <table>
             <thead><tr><th>Date</th><th>From</th><th>To</th><th>Items</th><th>Status</th><th className="r">Actions</th></tr></thead>
             <tbody>
+              {!transfers && <tr><td colSpan={6}>{current?.error || "Loading transfers…"}</td></tr>}
               {transfers?.map((t) => (
                 <tr key={t.id}>
                   <td>{new Date(t.createdAt).toLocaleDateString()}<div className="muted">{t.createdByEmail}</div></td>
@@ -218,7 +220,7 @@ export function Inventory() {
                   <td className="r">{manage && t.status === "in_transit" && <><button className="link" onClick={() => act(() => api(`/inventory/transfers/${t.id}/receive`, { method: "POST" }), "Transfer received.")}>Receive</button>{" "}<button className="link" onClick={() => confirm("Cancel and return the stock to the sender?") && act(() => api(`/inventory/transfers/${t.id}/cancel`, { method: "POST" }), "Transfer cancelled.")}>Cancel</button></>}</td>
                 </tr>
               ))}
-              {transfers && !transfers.length && <tr><td colSpan={6}>No transfers yet.</td></tr>}
+              {transfers && !transfers.length && <tr><td colSpan={6}>No transfers for this selection.</td></tr>}
             </tbody>
           </table>
         </div>
@@ -232,7 +234,7 @@ export function Inventory() {
             <div className="iv-dr">
               {vs.map((v) => (
                 <section key={v.variantId} className="iv-var">
-                  <div className="iv-var-h"><b>{v.variant || "Stock"}</b>{v.sku && <code>{v.sku}</code>}<span className="iv-var-tot">{scoped(v)} in stock</span></div>
+                  <div className="iv-var-h"><b>{v.variant || "Stock"}</b>{v.sku && <code>{v.sku}</code>}<span className="iv-var-tot">{v.total} in stock</span></div>
                   <div className="iv-tiles">
                     {locs.map((l, i) => {
                       const n = v.byLocation[l.id];
@@ -314,5 +316,46 @@ function TransferModal({ locations, rows, onClose, onDone }: { locations: Loc[];
       </table>
       <div className="field" style={{ marginTop: 12 }}><label htmlFor="tr-note">Note (optional)</label><input id="tr-note" value={note} onChange={(e) => setNote(e.target.value)} /></div>
     </Modal>
+  );
+}
+
+function InventoryHistory({ market, locationId, manage, act }: {
+  market: string | null;
+  locationId: string | null;
+  manage: boolean;
+  act: (fn: () => Promise<void>, ok: string) => Promise<void>;
+}) {
+  const params = new URLSearchParams();
+  if (market) params.set("market", market);
+  if (locationId) params.set("locationId", locationId);
+  const { data: history, error, reload } = useApi<Move[]>('/inventory/history?' + params);
+  const restore = async (fn: () => Promise<void>, message: string) => {
+    await act(fn, message);
+    reload();
+  };
+  if (error) return <p role="alert">{error}</p>;
+  if (!history) return <p>Loading history…</p>;
+  return (
+    <div className="card inv-card">
+      <div className="inv-toolbar"><span className="muted">Every stock and price change made by hand. If one was a mistake, press Restore to put it back.</span></div>
+      <div className="inv-scroll">
+        <table className="inv-table">
+          <thead><tr><th>When</th><th>Product</th><th>Where</th><th className="r">Change</th><th>What happened</th><th className="r">Actions</th></tr></thead>
+          <tbody>
+            {history?.map((h) => (
+              <tr key={`${h.kind}-${h.id}`} className={h.reverted ? "inv-undone" : ""}>
+                <td>{new Date(h.createdAt).toLocaleString()}<div className="muted">{h.actorEmail}</div></td>
+                <td>{h.productId ? <Link href={`/admin/products/${h.productId}`} className="lnk"><b>{h.product}</b></Link> : <b>{h.product}</b>}{h.variant && <span className="invvar">{h.variant}</span>}</td>
+                <td>{h.where || "–"}</td>
+                <td className="r">{h.kind === "price" ? <span className="pricechg">{money(h.oldAmount ?? 0, h.currency ?? "")} → <b>{money(h.newAmount ?? 0, h.currency ?? "")}</b></span> : <span className={`pill ${h.delta > 0 ? "ok" : "out"}`}>{h.delta > 0 ? "+" : ""}{h.delta}</span>}</td>
+                <td>{h.kind === "price" ? (h.source === "restore" ? "Price put back" : h.source === "prices" ? "Price changed in Prices by market" : "Price edited on product") : h.source === "restore" ? "Put back" : h.source === "product" ? "Edited on product" : h.source === "scan" ? "Scanned label" : "Set on Inventory"}{h.reason && h.source !== "restore" && h.source !== "product" && h.source !== "scan" ? <div className="muted">{h.reason}</div> : null}{h.source === "restore" && <div className="muted">{h.reason}</div>}</td>
+                <td className="r">{h.source === "restore" ? null : h.reverted ? <span className="muted">Put back</span> : manage && <button className="link" onClick={() => confirm(h.kind === "price" ? `Put the price back to ${money(h.oldAmount ?? 0, h.currency ?? "")}?` : `Put back this change (${h.delta > 0 ? "remove" : "add"} ${Math.abs(h.delta)})?`) && restore(() => api(`/inventory/history/${h.id}/restore${h.kind === "price" ? "?kind=price" : ""}`, { method: "POST" }), h.kind === "price" ? "Price put back." : "Stock put back.")}>Restore</button>}</td>
+              </tr>
+            ))}
+            {history && !history.length && <tr><td colSpan={6} className="inv-empty">No changes for this selection.</td></tr>}
+          </tbody>
+        </table>
+      </div>
+    </div>
   );
 }

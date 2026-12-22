@@ -1,8 +1,9 @@
+import { partialPayment } from "../emails.js";
 import { csvCell } from "../csv.js";
 import { bulkOrderActivity } from "../bulkOrderActivity.js";
 import { listOrderWhatsAppTemplates } from "../orderWhatsAppTemplates.js";
 import { adminOrderStatuses, fulfillmentStages, orderFilterCondition } from "../adminOrderStatuses.js";
-import { orderFilterKeys, readOrderFilter } from "../../../shared/orderSearchFilters.js";
+import { orderSource, orderFilterKeys, readOrderFilter } from "../../../shared/orderSearchFilters.js";
 import { invoicePdf, invoiceNumber, loadNoticeOrder, loadNoticeOrders, NOTICE_KIND, pickupPlace, type NoticeType } from "../notices.js";
 import { type StoredAttachment } from "../mail.js";
 import { getOrderEmailTemplate, listOrderEmailTemplates, pickupConfirmationTemplate, renderOrderEmail, usesPickupBookingLink, type PickupEmailDetails } from "../orderEmailTemplates.js";
@@ -34,6 +35,12 @@ const shape = (o: any) => ({
   taxBreakdown: parseJson<{ name: string; amount: number }[]>(o.taxBreakdown ?? "[]", []),
   market: o.market && { ...o.market, countries: parseJson(o.market.countries, []) },
 });
+
+async function draftCreators(orders: { channel: string; createdById: string | null }[]) {
+  const ids = [...new Set(orders.flatMap(o => o.channel === "online" && o.createdById ? [o.createdById] : []))];
+  const staff = ids.length ? await prisma.adminUser.findMany({ where: { id: { in: ids } }, select: { id: true, name: true } }) : [];
+  return new Map(staff.map(person => [person.id, person.name]));
+}
 
 // Same filters for the list and the CSV export: status, payment, channel, market, location, and a date range.
 function orderWhere(req: Parameters<typeof scopeCodes>[0]): Prisma.OrderWhereInput {
@@ -92,7 +99,8 @@ function listOrder(query: Parameters<typeof orderWhere>[0]["query"]): Prisma.Ord
 ordersRouter.get("/", async (req, res) => {
   const orders = await prisma.order.findMany({ where: orderWhere(req), include, orderBy: listOrder(req.query), take: 200 });
   res.setHeader("Cache-Control", "no-store");
-  res.json(orders.map(shape));
+  const creators = await draftCreators(orders);
+  res.json(orders.map(o => ({ ...shape(o), creatorName: creators.get(o.createdById ?? "") })));
 });
 
 // Locations the signed-in staff member can filter by.
@@ -117,13 +125,14 @@ ordersRouter.get("/locations", async (req, res) => {
 ordersRouter.get("/export.csv", async (req, res) => {
   requirePerm(req, "orders.export");
   const orders = await prisma.order.findMany({ where: orderWhere(req), include, orderBy: listOrder(req.query), take: 5000 });
-  const head = ["Order", "Date", "Customer", "Email", "Market", "Currency", "Channel", "Location", "Items", "Subtotal", "Discount", "Shipping", "Tax", "Total", "Refunded", "Payment", "Status", "Tags", "Payment status", "Order status", "Fulfilment status"];
+  const creators = await draftCreators(orders);
+  const head = ["Order", "Date", "Customer", "Email", "Market", "Currency", "Order source", "Location", "Items", "Subtotal", "Discount", "Shipping", "Tax", "Total", "Refunded", "Payment", "Status", "Tags", "Payment status", "Order status", "Fulfilment status"];
   const m = (n: number) => (n / 100).toFixed(2);
   const lines = orders.map((o) => {
     const statuses = adminOrderStatuses(o);
     return [
       o.number, o.createdAt.toISOString(), o.customer?.name ?? "", o.customer?.email ?? "", o.market.code,
-      o.currency, o.channel === "in_store" ? "In-store" : "Online", o.locationName ?? "",
+      o.currency, orderSource({ ...o, creatorName: creators.get(o.createdById ?? "") }), o.locationName ?? "",
       o.items.reduce((n, i) => n + i.quantity, 0), m(o.subtotal), m(o.discount), m(o.shipping), m(o.tax), m(o.total),
       m(o.refundedAmount), o.paymentStatus, o.status, parseJson<string[]>(o.tags, []).join(", "),
       statuses.displayPaymentStatus, statuses.orderStatus, statuses.fulfillmentStatus,
@@ -228,6 +237,9 @@ ordersRouter.post("/notify", async (req, res) => {
   const send = async (id: string) => {
     const order = byId.get(id);
     if (!order) return { id, number: null, status: "not_allowed" };
+    if (template.id === "partial_payment_confirmation" && !partialPayment(order)) {
+      return { id, number: order.number, status: "skipped", error: "This order is not partially paid." };
+    }
     if (template.id === "payment_link" && order.customer?.email && !order.paymentLinkUrl) {
       return { id, number: order.number, status: "no_link" };
     }
@@ -268,7 +280,8 @@ ordersRouter.post("/notify", async (req, res) => {
 ordersRouter.get("/:id", async (req, res) => {
   const o = await prisma.order.findUnique({ where: { id: req.params.id }, include });
   if (!o) return void res.status(404).json({ error: "not found" });
-  res.json(shape(o));
+  const creators = await draftCreators([o]);
+  res.json({ ...shape(o), creatorName: creators.get(o.createdById ?? "") });
 });
 
 ordersRouter.get("/:id/timeline", async (req, res) => {
@@ -296,6 +309,9 @@ ordersRouter.get("/:id/notice-preview", async (req, res) => {
   const kind = canonicalKind(templateId.parse(req.query.type));
   const [order, template] = await Promise.all([loadNoticeOrder(req.params.id), getOrderEmailTemplate(kind)]);
   if (!order || !template || template.id === "restock") return void res.status(404).json({ error: "Order or template not found" });
+  if (kind === "partial_payment_confirmation" && !partialPayment(order)) {
+    return void res.status(409).json({ error: "This order is not partially paid." });
+  }
   const { subject, html, attachment } = await renderOrderEmail(order, template, true);
   res.json({ to: order.customer?.email ?? null, subject, html, attachment, missingLink: kind === "payment_link" && !order.paymentLinkUrl });
 });

@@ -29,6 +29,12 @@ function RoleEditor({ initial, meta, onDone }: { initial: Role; meta: Meta; onDo
     const area = key.split(".")[0];
     if (on) { s.add(key); if (key.endsWith(".manage") && meta.groups.some((g) => g.items.some((i) => i.key === `${area}.view`))) s.add(`${area}.view`); }
     else { s.delete(key); if (key.endsWith(".view")) s.delete(`${area}.manage`); }
+    if (area === "appointments") {
+      if (on) s.add("appointments.view");
+      else if (key === "appointments.view") {
+        for (const permission of s) if (permission.startsWith("appointments.")) s.delete(permission);
+      }
+    }
     return { ...c, permissions: [...s] };
   });
 

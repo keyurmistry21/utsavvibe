@@ -14,7 +14,7 @@ import { DateRangePicker } from "./DateRangePicker";
 import { OrderSearch } from "./OrderSearch";
 import { OrderBulkActions } from "./OrderBulkActions";
 import { OrderWhatsAppDialog } from "./OrderWhatsAppDialog";
-import { orderFilterParams, orderSearchFields, type OrderFilter, type OrderFilters } from "../../../../shared/orderSearchFilters";
+import { orderChannel, orderFilterParams, orderSearchFields, type OrderFilter, type OrderFilters } from "../../../../shared/orderSearchFilters";
 import { CompactListSort, ListSortHeading, type ListSort } from "./ListSort";
 
 const views = [
@@ -212,7 +212,7 @@ export function Orders() {
             <ListSortHeading label="Order ID" sort="number" value={sort} onChange={setSort} />
             <ListSortHeading label="Date" sort="date" value={sort} onChange={setSort} />
           </span>
-          <span>Customer / channel</span><span>Market / location / tags</span>
+          <span>Customer</span><span>Channel</span><span>Market / location / tags</span>
           <ListSortHeading label="Payment status" sort="payment" value={sort} onChange={setSort} />
           <ListSortHeading label="Fulfilment status" sort="fulfillment" value={sort} onChange={setSort} />
           <ListSortHeading label="Order status" sort="status" value={sort} onChange={setSort} />
@@ -220,6 +220,7 @@ export function Orders() {
         </div>
       </>}
       {visibleOrders?.map((o) => {
+        const channel = orderChannel(o);
         const rowTone = o.status === "cancelled" ? "out" : o.status === "fulfilled" ? "ok" : o.status === "draft" || o.archivedAt ? "arch" : "low";
         return <div key={o.id} className={`od-wrap ${sel.has(o.id) ? "sel" : ""}`}>
           {canEmail && o.status !== "draft" && <input type="checkbox" className="od-chk" checked={sel.has(o.id)}
@@ -233,9 +234,13 @@ export function Orders() {
             }} aria-label={`Select order #${o.number}`} />}
           <Link href={`/admin/orders/${o.id}`} className={`od-row order-list-columns ${rowTone} ${canEmail ? "has-chk" : ""}`}>
             <span className="od-num"><span className="list-field-label">Order ID / date</span><b>#{o.number}</b><small>{new Date(o.createdAt).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}</small></span>
-            <span className="od-who"><span className="list-field-label">Customer / channel</span>
+            <span className="od-who"><span className="list-field-label">Customer</span>
               <b>{o.customer?.name || o.customer?.email || "No customer"}{(o.riskLevel === "high" || o.riskLevel === "medium") && <span className={`badge ${o.riskLevel === "high" ? "bad" : "warn"}`} title={o.riskNote ?? ""}>{o.riskLevel === "high" ? "High risk" : "Review"}</span>}</b>
-              <small>{[o.customer?.name ? o.customer.email : "", o.channel === "in_store" ? ["In-store", o.salespersonName].filter(Boolean).join(" · ") : "Online"].filter(Boolean).join(" · ")}</small>
+              {o.customer?.name && o.customer.email && <small>{o.customer.email}</small>}
+            </span>
+            <span className="order-channel"><span className="list-field-label">Channel</span>
+              <b>{channel.label}</b>
+              {channel.creator && <small>Created by {channel.creator}</small>}
             </span>
             <span className="order-market"><span className="list-field-label">Market / location / tags</span><span className="od-where">
               <span className="chip">{o.market.code}</span><span className="chip">{o.locationName ?? "Unassigned"}</span><TagList tags={o.tags} />

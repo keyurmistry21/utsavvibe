@@ -61,7 +61,7 @@ export type FooterContent = {
   html: string; instagramUrl: string; whatsappUrl: string;
   addresses: string[]; addressFormat?: "html"; email: string; phone: string;
 };
-export type Site = { home?: HomeContent; soldBadge?: SoldBadgeCfg; headerLogo: string; footerLogo: string; publicUrl?: string; storeName: string; announcement: string; tagline: string; metaTitle: string; metaDescription: string; headerMenu: MenuItem[]; footerMenu: MenuItem[]; footerContent?: FooterContent; popup?: { enabled: boolean; title: string; text: string } };
+export type Site = { home?: HomeContent; soldBadge?: SoldBadgeCfg; headerLogo: string; footerLogo: string; publicUrl?: string; storeName: string; announcement: string; tagline: string; metaTitle: string; metaDescription: string; headerMenu: MenuItem[]; footerMenu: MenuItem[]; footerContent?: FooterContent; popup?: { enabled: boolean; title: string; text: string } & import("@/lib/opening").PopupSchedule };
 const defaultSite: Site = { headerLogo: "", footerLogo: "", storeName: "UtsavVibe", announcement: "", tagline: "Festive & devotional gifts for every celebration.", metaTitle: "", metaDescription: "", headerMenu: [{ label: "Shop", url: "/" }], footerMenu: [] };
 // never let a CMS hiccup take the whole storefront down: fall back to the defaults
 export const getSite = async (): Promise<Site> => {

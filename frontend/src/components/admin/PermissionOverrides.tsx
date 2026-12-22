@@ -19,6 +19,7 @@ export function PermissionOverrides({ rolePerms, grants, revokes, onChange, disa
       {data?.groups.map((g) => (
         <div key={g.group} className="po-group">
           <h5>{g.group}</h5>
+          {g.items.some((i) => i.key === "appointments.view") && <p className="muted">View is required for Add, Edit and Export.</p>}
           {g.items.map((i) => {
             const s = state(i.key);
             const blocked = disabled || (s !== "allow" && !can(i.key) && !roleHas(i.key));

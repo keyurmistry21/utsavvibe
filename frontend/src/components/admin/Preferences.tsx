@@ -1,5 +1,9 @@
 "use client";
 
+import { defaultOpeningTitle, defaultZones, openingInstant, type Opening } from "@/lib/opening";
+import { useAdminMarket } from "@/lib/adminMarket";
+import { OpeningTimer, OpeningTitle } from "../store/SitePopup";
+
 import Link from "next/link";
 import { HomeEditor } from "./HomeEditor";
 import type { FooterContent, HomeContent } from "@/lib/store";
@@ -21,6 +25,11 @@ import { Switch } from "./Switch";
 
 type LogoSlot = keyof typeof defaultStorefrontLogos;
 const logoFields = { headerLogo: "Header logo image", footerLogo: "Footer logo image" } as const;
+function localDateTime(iso: string) {
+  const date = new Date(iso);
+  return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+}
+
 const SECTIONS = [["pf-store", "Storefront"], ["pf-logos", "Logos"], ["pf-home", "Home page"], ["pf-sold", "Sold badge"], ["pf-seo", "Search results"], ["pf-popup", "Pop-up"], ["pf-header", "Header menu"], ["pf-footer", "Footer menu"]] as const;
 const logoSlots = ["headerLogo", "footerLogo"] as const;
 const footerLinks = [["instagramUrl", "Instagram link"], ["whatsappUrl", "WhatsApp link"]] as const;
@@ -34,9 +43,11 @@ const socialLinkError = (value: string) => {
     : "");
 };
 
-type Prefs = { home: HomeContent; soldBadge: SoldBadgeCfg; headerLogo: string; footerLogo: string; storeName: string; announcement: string; tagline: string; metaTitle: string; metaDescription: string; publicUrl: string; headerMenu: Item[]; footerMenu: Item[]; footerContent: FooterContent; popup: { enabled: boolean; title: string; text: string } };
+type Prefs = { home: HomeContent; soldBadge: SoldBadgeCfg; headerLogo: string; footerLogo: string; storeName: string; announcement: string; tagline: string; metaTitle: string; metaDescription: string; publicUrl: string; headerMenu: Item[]; footerMenu: Item[]; footerContent: FooterContent; popup: { enabled: boolean; title: string; text: string } & import("@/lib/opening").PopupSchedule };
 
 export function Preferences() {
+  const { markets, market } = useAdminMarket();
+  const sampleMarket = markets.find(m => m.code === market) ?? markets[0];
   const { data, error } = useApi<Prefs>("/online-store/preferences");
   const [p, setP] = useState<Prefs | null>(null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
@@ -112,6 +123,10 @@ export function Preferences() {
   const discard = () => { if (!confirm("Discard your changes and go back to the saved version?")) return; const v = saved<Prefs>(); if (v) { setP(v); setFooterReset((n) => n + 1); } setMsg(null); val.reset(); toast.info("Changes discarded"); };
   const save = async (): Promise<boolean> => {
     if (!p || busy || !val.submit()) return false;
+    if (p.popup?.byMarket && Object.values(p.popup.openings ?? {}).some(entry => entry.local && !openingInstant(entry))) {
+      setMsg({ ok: false, text: "Choose a valid local opening time for each scheduled market." });
+      return false;
+    }
     setSaving(true); setMsg(null);
     let ok = false;
     try {
@@ -139,7 +154,7 @@ export function Preferences() {
   };
   const { guard } = useUnsavedGuard(dirty, save);
   const { data: pages } = useApi<{ handle: string; title: string; visible: boolean }[]>("/online-store/pages");
-  const { data: colls } = useApi<{ handle: string; title: string; visible: boolean }[]>("/collections");
+  const { data: colls } = useApi<{ handle: string; title: string; visible: boolean }[]>("/collections/options");
   const quick = [
     { label: "Blog", url: "/blog" },
     { label: "All collections", url: "/collections" },
@@ -352,14 +367,63 @@ export function Preferences() {
 
             <section id="pf-popup" className="card pf-sec">
               <header><h3>Pop-up message</h3><p>Shown once to each visitor, for example a festival greeting. It shows again when you change the text.</p></header>
-              <div className="pf-toggle"><Switch checked={p.popup?.enabled ?? false} onChange={(enabled) => setP({ ...p, popup: { ...(p.popup ?? { title: "", text: "" }), enabled } })} label="Show the pop-up" /><b>{p.popup?.enabled ? "Showing the pop-up" : "Pop-up is off"}</b></div>
+              <div className="pf-toggle"><Switch checked={p.popup?.enabled ?? false} onChange={(enabled) => setP({ ...p, popup: { ...(p.popup ?? { title: "", text: "" }), enabled } })} label="Enable entire pop-up" /><b>Entire pop-up {p.popup?.enabled ? "ON" : "OFF"}</b></div>
               <div className="pf-grid2 pf-popup">
                 <div>
-                  <div className="field"><label htmlFor="pp-t">Title<span className="pf-count">{(p.popup?.title ?? "").length}/120</span></label><input id="pp-t" maxLength={120} value={p.popup?.title ?? ""} onChange={(e) => setP({ ...p, popup: { ...(p.popup ?? { enabled: false, text: "" }), title: e.target.value } })} /></div>
-                  <div className="field"><label htmlFor="pp-x">Message<span className="pf-count">{(p.popup?.text ?? "").length}/1000</span></label><textarea id="pp-x" rows={5} maxLength={1000} value={p.popup?.text ?? ""} onChange={(e) => setP({ ...p, popup: { ...(p.popup ?? { enabled: false, title: "" }), text: e.target.value } })} /><div className="muted">Leave a blank line between paragraphs.</div></div>
+                  {(p.popup?.byMarket || p.popup?.opensAt) && (
+                    <div className="field">
+                      <label htmlFor="pp-t">Countdown title<span className="pf-count">{(p.popup.openingTitle ?? defaultOpeningTitle).length}/120</span></label>
+                      <input id="pp-t" maxLength={120} placeholder="No title or flag" value={p.popup.openingTitle ?? defaultOpeningTitle}
+                        onChange={e => setP({ ...p, popup: { ...p.popup, openingTitle: e.target.value } })} />
+                    </div>
+                  )}
+                  <div className="field"><label htmlFor="pp-regular">Title after countdown or without a date<span className="pf-count">{(p.popup?.title ?? "").length}/120</span></label><input id="pp-regular" maxLength={120} value={p.popup?.title ?? ""} onChange={(e) => setP({ ...p, popup: { ...(p.popup ?? { enabled: false, text: "" }), title: e.target.value } })} /></div>
+                  <Switch label="Set opening times by market" checked={!!p.popup?.byMarket}
+                    onChange={(byMarket) => setP({ ...p, popup: { ...(p.popup ?? { enabled: false, title: "", text: "" }), byMarket } })} />
+                  <div className="muted">Only the title &quot;{defaultOpeningTitle}&quot; shows the market flag. Leave it blank to hide the heading.</div>
+                  {p.popup?.byMarket ? <>
+                    <p className="muted">Enter the local time in each selected zone. The regular announcement appears after the countdown or when the date is blank. Repeated daylight saving times use the first occurrence.</p>
+                    {!markets.length && <p>No active markets available.</p>}
+                    {markets.map(m => {
+                      const code = m.code.toUpperCase();
+                      const entry = p.popup.openings?.[code] ?? { local: "", zone: defaultZones[code] ?? "UTC" };
+                      const update = (change: Partial<Opening>) => setP({ ...p, popup: { ...p.popup,
+                        openings: { ...p.popup.openings, [code]: { ...entry, ...change } } } });
+                      const instant = openingInstant(entry);
+                      return <div key={code} className="field">
+                        <label htmlFor={"zone-" + code}>{m.name} time zone</label>
+                        <select id={"zone-" + code} value={entry.zone} onChange={e => update({ zone: e.target.value })}>
+                          {Array.from(new Set(["UTC", entry.zone, ...Intl.supportedValuesOf("timeZone")])).map(zone =>
+                            <option key={zone} value={zone}>{zone.replaceAll("_", " ")}</option>)}
+                        </select>
+                        <label htmlFor={"opening-" + code}>{m.name} opening time</label>
+                        <input type="datetime-local" id={"opening-" + code} value={entry.local}
+                          onChange={e => update({ local: e.target.value })} />
+                        {instant ? <div style={{ textAlign: "center" }}><strong><OpeningTitle title={p.popup?.openingTitle} market={code} name={m.name} /></strong><OpeningTimer key={instant} opensAt={instant} preview /></div> :
+                          entry.local && <span role="alert">This time does not exist in the selected zone.</span>}
+                      </div>;
+                    })}
+                  </> : <div className="field">
+                    <label htmlFor="pp-opening">Opening countdown (optional) &middot; {Intl.DateTimeFormat().resolvedOptions().timeZone}</label>
+                    <input id="pp-opening" type="datetime-local"
+                      value={p.popup?.opensAt ? localDateTime(p.popup.opensAt) : ""}
+                      onChange={(e) => {
+                        const value = e.target.value;
+                        setP({ ...p, popup: { ...(p.popup ?? { enabled: false, title: "", text: "" }), opensAt: value ? new Date(value).toISOString() : undefined } });
+                      }} />
+                    <div className="muted">At opening time, the timer disappears and the regular announcement takes its place.</div>
+                  </div>}
+                  <div className="pf-toggle">
+                    <Switch label="Show message" checked={p.popup?.showMessage !== false}
+                      onChange={(showMessage) => setP({ ...p, popup: { ...(p.popup ?? { enabled: false, title: "", text: "" }), showMessage } })} />
+                    <b>Show message</b>
+                  </div>
+                  <div className="field"><label htmlFor="pp-x">Message<span className="pf-count">{(p.popup?.text ?? "").length}/1000</span></label><textarea disabled={p.popup?.showMessage === false} id="pp-x" rows={5} maxLength={1000} value={p.popup?.text ?? ""} onChange={(e) => setP({ ...p, popup: { ...(p.popup ?? { enabled: false, title: "" }), text: e.target.value } })} /><div className="muted">{p.popup?.showMessage === false ? "Message hidden. Your text is saved when you save preferences." : "Leave a blank line between paragraphs."}</div></div>
                 </div>
                 <div className={`pf-pop ${p.popup?.enabled ? "" : "off"}`} aria-hidden>
-                  <div className="pf-pop-card"><span className="x">×</span><b>{p.popup?.title || "Pop-up title"}</b><p>{(p.popup?.text || "Your message appears here.").split(/\n\s*\n/)[0]}</p><span className="btn">Close</span></div>
+                  <div className="pf-pop-card">{p.popup?.byMarket && <small>Preview without a countdown</small>}<span className="x">×</span><b>{!p.popup?.byMarket && p.popup?.opensAt ? <OpeningTitle title={p.popup?.openingTitle} market={sampleMarket?.code ?? ""} name={sampleMarket?.name ?? "Market"} /> : p.popup?.title || "Pop-up title"}</b>
+                    {!p.popup?.byMarket && p.popup?.opensAt && <OpeningTimer opensAt={p.popup.opensAt} preview />}
+                    {p.popup?.showMessage !== false && <p>{(p.popup?.text || "Your message appears here.").split(/\n\s*\n/)[0]}</p>}<span className="btn">Close</span></div>
                   {!p.popup?.enabled && <em>Off</em>}
                 </div>
               </div>
