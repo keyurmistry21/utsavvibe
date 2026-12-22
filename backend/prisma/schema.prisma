@@ -191,6 +191,7 @@ model Customer {
 }
 
 model Order {
+  referral ReferralMember?
   id              String      @id @default(cuid())
   number          Int         @unique
   customerId      String?
@@ -915,4 +916,19 @@ model SavedCart {
   whatsappAt DateTime?
   @@index([updatedAt])
   @@index([email])
+}
+
+// One verified customer can accept one invitation and qualify on one order.
+model ReferralMember {
+  customerId String @id
+  code       String @unique
+  inviterId  String?
+  orderId    String? @unique
+  order      Order? @relation(fields: [orderId], references: [id])
+  giftCardId String? @unique
+  rewardMinor Int @default(500)
+  waitDays Int @default(14)
+  createdAt  DateTime @default(now())
+
+  @@index([inviterId])
 }

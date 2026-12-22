@@ -14,6 +14,9 @@ export type EmailOrder = {
   taxBreakdown?: string | null; // JSON [{name, amount}]: GST / PST / HST / QST shown on separate lines
   shipping: number;
   total: number;
+  status?: string;
+  paymentStatus?: string;
+  manualPaidAmount?: number;
   shippingName: string;
   shippingAddress: string; // JSON
   items: { title: string; quantity: number; unitPrice: number }[];
@@ -68,6 +71,20 @@ const taxLinesText = (o: EmailOrder) => {
   return parts.length ? parts.map((p) => `${p.name}${incl}: ${fmt(p.amount, o.currency)}`) : [`${o.market.taxInclusive ? "Tax (included)" : "Tax"}: ${fmt(o.tax, o.currency)}`];
 };
 
+export function partialPayment(o: EmailOrder) {
+  const paid = o.manualPaidAmount ?? 0;
+  return o.paymentStatus === "pending" && o.status !== "cancelled" && paid > 0 && paid < o.total
+    ? { paid, due: o.total - paid } : null;
+}
+
+function paymentRows(o: EmailOrder): [string, string][] {
+  const payment = partialPayment(o);
+  return payment ? [
+    ["Amount paid", fmt(payment.paid, o.currency)],
+    ["Balance due", fmt(payment.due, o.currency)],
+  ] : [];
+}
+
 export function summary(o: EmailOrder, thumbnails: ReadonlyArray<string | null> = []) {
   const row = (l: string, v: string, bold = false) =>
     `<tr><td style="padding:5px 0;color:${bold ? COLORS.ink : COLORS.muted};${bold ? "font-weight:700;" : ""}">${l}</td><td align="right" style="padding:5px 0;${bold ? "font-weight:700;" : ""}">${v}</td></tr>`;
@@ -82,6 +99,7 @@ ${row("Shipping", o.shipping ? fmt(o.shipping, o.currency) : "Free")}
 ${taxRowsHtml(o, row)}
 <tr><td colspan="2" style="border-top:1px solid ${COLORS.line};padding-top:4px"></td></tr>
 ${row("Total", `${fmt(o.total, o.currency)} ${esc(o.currency)}`, true)}
+${paymentRows(o).map(([label, value]) => row(label, value, label === "Balance due")).join("")}
 </table>`;
 }
 
@@ -94,6 +112,7 @@ export const textSummary = (o: EmailOrder) =>
     `Shipping: ${o.shipping ? fmt(o.shipping, o.currency) : "Free"}`,
     ...taxLinesText(o),
     `Total: ${fmt(o.total, o.currency)} ${o.currency}`,
+    ...paymentRows(o).map(([label, value]) => label + ": " + value),
     "",
     addressLines(o).length ? `Shipping to:\n${addressLines(o).join("\n")}` : "",
   ].filter((l, i, a) => l !== "" || a[i - 1] !== "").join("\n");

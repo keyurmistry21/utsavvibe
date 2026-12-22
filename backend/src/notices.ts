@@ -1,3 +1,4 @@
+import { partialPayment } from "./emails.js";
 import fs from "node:fs";
 import path from "node:path";
 import PDFDocument from "pdfkit";
@@ -85,12 +86,18 @@ export function invoicePdf(o: O, place: Place | null): Promise<Buffer> {
       doc.fillColor(ink).text(value, R - 124, y, { width: 124, align: "right" });
       y += bold ? 22 : 16;
     };
+    const payment = partialPayment(o);
+    if (payment && y + 120 + 16 * taxParts(o).length > 750) { doc.addPage(); y = 60; }
     line("Subtotal", fmt(o.subtotal, o.currency));
     if (o.discount > 0) line(`Discount${o.discountNote ? ` (${o.discountNote})` : ""}`, `-${fmt(o.discount, o.currency)}`);
     if (o.shipping > 0) line("Shipping", fmt(o.shipping, o.currency));
     for (const p of taxParts(o)) line(`${p.name}${incl}`, fmt(p.amount, o.currency));
     doc.moveTo(R - 290, y).lineTo(R, y).lineWidth(1).strokeColor("#2b2218").stroke(); y += 8;
     line(o.paymentStatus === "paid" ? "Total paid" : "Total", `${fmt(o.total, o.currency)} ${o.currency}`, true);
+    if (payment) {
+      line("Amount paid", fmt(payment.paid, o.currency));
+      line("Balance due", fmt(payment.due, o.currency), true);
+    }
 
     if (o.paymentStatus === "paid") { doc.save().rotate(-4, { origin: [L + 40, y + 10] }); doc.roundedRect(L, y - 4, 70, 24, 3).lineWidth(1.5).strokeColor("#1f9d55").stroke(); doc.fillColor("#1f9d55").font("Helvetica-Bold").fontSize(11).text("PAID", L, y + 3, { width: 70, align: "center", characterSpacing: 2 }); doc.restore(); }
     const gst = process.env.GST_HST_NUMBER;

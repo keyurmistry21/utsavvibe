@@ -1,6 +1,7 @@
 "use client";
 
 import { DraftAdvance } from "./DraftAdvance";
+import { orderSource } from "../../../../shared/orderSearchFilters";
 import { useCan } from "@/lib/perms";
 import { toast } from "@/lib/toast";
 import Link from "next/link";
@@ -64,7 +65,7 @@ function OrderStoreLocation({ order, onSaved }: { order: Order; onSaved: () => P
 
 export function OrderDetail({ id }: { id: string }) {
   const router = useRouter();
-  const { can } = useCan();
+  const { can, user } = useCan();
   const [o, setO] = useState<Order | null>(null);
   const [err, setErr] = useState("");
   const [msg, setMsg] = useState("");
@@ -139,6 +140,7 @@ export function OrderDetail({ id }: { id: string }) {
   const region = o.market.regions?.find((r) => r.code === addr.region)?.name ?? addr.region;
   const isDraft = o.status === "draft";
   const paid = o.paymentStatus === "paid";
+  const amountPaid = o.manualPaidAmount ?? 0;
   const canManage = can("orders.manage");
   const fulfilled = o.status === "fulfilled";
   const showFulfilmentActions = o.status === "open" || fulfilled;
@@ -166,6 +168,7 @@ export function OrderDetail({ id }: { id: string }) {
           <h2 style={{ display: "inline", marginRight: 12 }}>#{o.number}</h2>
           <Badge value={o.orderStatus ?? o.status} /> <Badge value={o.fulfillmentStatus ?? o.displayStatus ?? o.status} /> <Badge value={o.displayPaymentStatus ?? o.paymentStatus} />
           <div className="muted">{new Date(o.createdAt).toLocaleString()} · {o.market.name}{o.paymentMethod ? ` · ${paid ? "paid by " : ""}${o.paymentMethod.replace("_", " ")}` : ""}</div>
+          <div className="muted"><b>Order source</b> {orderSource(o, user?.id)}</div>
           <div className="muted"><b>Store location</b> {o.locationName ?? "Unassigned"}</div>
         </div>
         <span className="headtools">
@@ -235,6 +238,12 @@ export function OrderDetail({ id }: { id: string }) {
               <div><span>Shipping</span><span>{o.shipping ? money(o.shipping, o.currency) : "Free"}</span></div>
               {o.taxBreakdown?.length ? o.taxBreakdown.map((t) => <div key={t.name}><span>{t.name}{o.market.taxInclusive ? " (included)" : ""}{region ? ` · ${region}` : ""}</span><span>{money(t.amount, o.currency)}</span></div>) : <div><span>{o.market.taxInclusive ? "Tax (included)" : "Tax"}{region ? ` · ${region}` : ""}</span><span>{money(o.tax, o.currency)}</span></div>}
               <div className="grand"><span>Total</span><span>{money(o.total, o.currency)}</span></div>
+              {o.paymentStatus === "pending" && o.status !== "cancelled" && amountPaid > 0 && amountPaid < o.total && (
+                <>
+                  <div><span>Amount paid</span><span>{money(amountPaid, o.currency)}</span></div>
+                  <div><strong>Balance due</strong><strong>{money(o.total - amountPaid, o.currency)}</strong></div>
+                </>
+              )}
               {!!o.giftCardAmount && <div><span>Paid by gift card</span><span>{money(o.giftCardAmount, o.currency)}</span></div>}
             </div>
           </div>

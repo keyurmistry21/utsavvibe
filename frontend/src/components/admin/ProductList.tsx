@@ -216,7 +216,7 @@ export function ProductList({ onAdd, onEdit }: { onAdd: () => void; onEdit: (han
           <label><input type="checkbox" checked={allSel} onChange={toggleAll} aria-label="Select all" /> {sel.size} selected</label>
           {data && data.total > items.length && allSel && !allIds && <button className="link" onClick={selectEvery}>Select all {data.total} products</button>}
           {allIds && <span className="muted">All {sel.size} matching products selected</span>}
-          {can("collections.edit") && <button onClick={openAdd}>Add to collection</button>}
+          {can("collections.view") && can("collections.edit") && <button onClick={openAdd}>Add to collection</button>}
           {can("products.manage") && <button onClick={openMk}>Sell in another market</button>}
           {can("products.manage") && <button onClick={() => bulk("activate")}>Set as active</button>}
           {can("products.manage") && <button onClick={() => bulk("draft")}>Set as draft</button>}
@@ -299,7 +299,7 @@ export function ProductList({ onAdd, onEdit }: { onAdd: () => void; onEdit: (han
           <div className="field"><label htmlFor="mk-rate">Multiply by</label><input id="mk-rate" inputMode="decimal" value={rate} onChange={(e) => setRate(e.target.value)} /><span className="muted">e.g. 0.55 to turn CAD into GBP, 1 to copy the same number.</span></div>
         </Modal>
       )}
-      {addTo && can("collections.edit") && (
+      {addTo && can("collections.view") && can("collections.edit") && (
         <Modal title="Add to collection" onClose={() => !adding && setAddTo(false)} footer={<span style={{ display: "flex", gap: 8, marginLeft: "auto" }}><button disabled={adding} onClick={() => setAddTo(false)}>Cancel</button><button className="primary" disabled={!colId || adding} onClick={doAdd}>{adding ? "Adding…" : `Add ${sel.size} product${sel.size === 1 ? "" : "s"}`}</button></span>}>
           <p className="muted" style={{ marginTop: 0 }}>Products already in the collection are left as they are. Only manual collections are listed; automated ones fill themselves from their rules.</p>
           <Select value={colId} onChange={(e) => setColId(e.target.value)}>

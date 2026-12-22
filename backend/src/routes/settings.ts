@@ -251,6 +251,26 @@ settingsRouter.put("/prebook", async (req, res) => {
   res.json({ ok: true });
 });
 
+settingsRouter.get("/referrals", async (req, res) => {
+  requirePerm(req, "settings.manage");
+  res.json(await getSetting("referrals"));
+});
+const referralMoney = z.number().int().min(1).max(100_000_000);
+const referralAmounts = z.object({ minimum: z.number().int().min(0).max(100_000_000), maximum: referralMoney, reward: referralMoney });
+const referralSettings = z.object({
+  enabled: z.boolean(),
+  percent: z.number().int().min(1).max(99),
+  days: z.number().int().min(0).max(365),
+  amounts: z.object({ GBP: referralAmounts, USD: referralAmounts, CAD: referralAmounts }),
+});
+settingsRouter.put("/referrals", async (req, res) => {
+  requirePerm(req, "settings.manage");
+  const config = referralSettings.parse({ ...await getSetting("referrals"), ...referralSettings.partial().required({ enabled: true }).parse(req.body) });
+  await putSetting("referrals", config);
+  await audit(req, "referral_settings", config.enabled ? "enabled" : "disabled");
+  res.json(config);
+});
+
 // Checkout behaviour. Automatic tax asks Stripe Tax for the tax on each order instead of using the fixed market rate.
 settingsRouter.get("/checkout", async (_req, res) => {
   res.json({ ...(await getSetting("checkout")), stripeConfigured: !!process.env.STRIPE_SECRET_KEY });

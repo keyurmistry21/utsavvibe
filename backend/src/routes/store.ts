@@ -1,3 +1,4 @@
+import { referralOffer, reserveReferral } from "../referrals.js";
 import { customerFrom } from "./account.js";
 import { deviceKey, ownerKey, savedStore } from "../savedCarts.js";
 import { Router, raw } from "express";
@@ -570,7 +571,7 @@ function stockProblem(stock: Awaited<ReturnType<typeof cartStock>>) {
 }
 
 // Server-side pricing: never trust client prices.
-async function priceCart(d: z.infer<typeof cartInput>) {
+async function priceCart(d: z.infer<typeof cartInput>, buyerId?: string) {
   const market = await prisma.market.findFirst({ where: { code: d.marketCode, active: true }, include: { shippingRates: true, regions: true } });
   if (!market) throw bad("unknown market");
   const items = d.items.map((item) => ({ ...item, pricingLocationId: item.pricingLocationId ?? d.pricingLocationId }));
@@ -632,7 +633,9 @@ async function priceCart(d: z.infer<typeof cartInput>) {
   // nothing physical in the cart (digital/service only) means nothing to ship
   // a discount code: percent or fixed off the items, or free shipping
   const dc = await discountFor(d.discountCode, { currency: market.currency, subtotal, units: units });
-  const discount = dc?.amount ?? 0;
+  const referral = buyerId && !dc && !d.giftCardCode && !lines.some(line => line.giftCard)
+    ? await referralOffer(buyerId, subtotal, market.currency) : null;
+  const discount = dc?.amount ?? referral?.amount ?? 0;
   const shipping = lines.some((l) => l.physical) ? (dc?.freeShipping ? 0 : ship.amount) : 0;
   let { tax, total } = priceTotals({ subtotal, taxableSubtotal, discount, taxRateBps, inclusive: market.taxInclusive, shipping });
   let taxCalcId: string | null = null;
@@ -649,7 +652,7 @@ async function priceCart(d: z.infer<typeof cartInput>) {
   const stock = await cartStock(prisma, market.id, stockRequests);
   const config = await prebookConfig(market);
   const booking = prebookAmounts(total, lines, config.rules, config.fallback);
-  return { ...booking, market, pricingLocation: d.pricingLocationId ? locationById.get(d.pricingLocationId) : undefined, requested, region, taxRateBps, lines, images, stock, stockRequests, dc, discount, subtotal, tax, shipping, shippingRate: ship.rate, total, taxCalcId, freeShippingRemaining };
+  return { ...booking, market, pricingLocation: d.pricingLocationId ? locationById.get(d.pricingLocationId) : undefined, requested, region, taxRateBps, lines, images, stock, stockRequests, dc, referral, discount, subtotal, tax, shipping, shippingRate: ship.rate, total, taxCalcId, freeShippingRemaining };
 }
 
 storeRouter.use(savedStore);
@@ -707,9 +710,9 @@ async function giftCardFor(q: Awaited<ReturnType<typeof priceCart>>, code?: stri
 
 storeRouter.post("/quote", async (req, res) => {
   const d = cartInput.parse(req.body);
-  const q = await priceCart(d);
+  const q = await priceCart(d, (await customerFrom(req))?.id);
   const gc = await giftCardFor(q, d.giftCardCode, req.ip);
-  res.json({ pricingLocation: q.pricingLocation ? { id: q.pricingLocation.id, name: q.pricingLocation.name } : null, images: q.images, discount: q.discount, discountCode: q.dc?.code ?? null, discountLabel: q.dc?.label ?? null, stock: q.stock, currency: q.market.currency, taxInclusive: q.market.taxInclusive, taxRateBps: q.taxRateBps, region: q.region ?? null, taxSource: q.taxCalcId ? "stripe" : "market", freeShippingRemaining: q.freeShippingRemaining, lines: q.lines, subtotal: q.subtotal, tax: q.tax, taxBreakdown: parseJson<{ name: string; amount: number }[]>(taxBreakdownFor(q.market, q.region, q.tax) ?? "[]", []), shipping: q.shipping, total: q.total, giftCardApplied: gc?.applied ?? 0, prebookRates: q.rates, amountDue: q.dueNow - (gc?.applied ?? 0), giftCardBalance: gc?.card.balance ?? null });
+  res.json({ referral: !!q.referral, pricingLocation: q.pricingLocation ? { id: q.pricingLocation.id, name: q.pricingLocation.name } : null, images: q.images, discount: q.discount, discountCode: q.dc?.code ?? null, discountLabel: q.dc?.label ?? null, stock: q.stock, currency: q.market.currency, taxInclusive: q.market.taxInclusive, taxRateBps: q.taxRateBps, region: q.region ?? null, taxSource: q.taxCalcId ? "stripe" : "market", freeShippingRemaining: q.freeShippingRemaining, lines: q.lines, subtotal: q.subtotal, tax: q.tax, taxBreakdown: parseJson<{ name: string; amount: number }[]>(taxBreakdownFor(q.market, q.region, q.tax) ?? "[]", []), shipping: q.shipping, total: q.total, giftCardApplied: gc?.applied ?? 0, prebookRates: q.rates, amountDue: q.dueNow - (gc?.applied ?? 0), giftCardBalance: gc?.card.balance ?? null });
 });
 
 storeRouter.post("/checkout", async (req, res) => {
@@ -725,7 +728,11 @@ storeRouter.post("/checkout", async (req, res) => {
       address: z.object({ line1: z.string().default(""), line2: z.string().optional(), city: z.string().default(""), region: z.string().optional(), postcode: z.string().default(""), country: z.string().length(2) }), // no delivery: only country (+ province for tax) is needed
     })
     .parse(req.body);
-  const q = await priceCart({ ...d, region: d.address.region });
+  const buyer = await customerFrom(req);
+  const q = await priceCart({ ...d, region: d.address.region }, buyer?.id);
+  if (q.referral && d.email.trim().toLowerCase() !== buyer?.email?.toLowerCase())
+    throw bad("Use your signed-in email for the referral discount.");
+  if (q.referral && d.embedded) throw bad("Use Stripe checkout for this referral.");
   const deposit = q.dueNow < q.total;
   if (deposit && q.lines.some(l => l.giftCard)) throw bad("Please purchase gift cards separately from prebook items.");
   if (deposit && q.dueNow < 50) throw bad("The deposit is too small for online payment. Add an item to continue.");
@@ -786,6 +793,7 @@ storeRouter.post("/checkout", async (req, res) => {
         metaConsent: !!d.consent,
         shipping: q.shipping,
         total: q.total,
+        ...(q.referral ? { discount: q.discount, discountNote: "Refer & Earn" } : {}),
         ...(q.dc ? { discount: q.discount, discountNote: q.dc.label, discountCode: q.dc.code } : {}),
         shippingName: d.name,
         shippingAddress: JSON.stringify(d.address),
@@ -798,6 +806,7 @@ storeRouter.post("/checkout", async (req, res) => {
         ...(covered && { paymentStatus: "paid" }),
       },
     });
+    if (q.referral) await reserveReferral(tx, q.referral, customer.id, o.id);
     if (applied > 0) await reserve(tx, gc!.card.id, applied, o.id);
     if (covered) {
       for (const i of [...q.lines].sort((a, b) => Number(!!b.pricingLocationName) - Number(!!a.pricingLocationName))) {
@@ -857,7 +866,7 @@ storeRouter.post("/checkout", async (req, res) => {
       lines: q.lines.map((l) => ({ ...l, imageUrl: q.images[l.variantId] ? `${process.env.STOREFRONT_URL}${q.images[l.variantId].replace('-thumb', '')}` : undefined })),
       tax: q.tax,
       discount: q.discount + applied,
-      discountNote: q.discount && applied ? "Discount code + gift card" : q.discount ? `Code ${q.dc?.code}` : applied ? "Gift card" : undefined,
+      discountNote: q.referral ? "Refer & Earn" : q.discount && applied ? "Discount code + gift card" : q.discount ? `Code ${q.dc?.code}` : applied ? "Gift card" : undefined,
       shipping: q.shipping,
       shippingName: q.shippingRate?.name ?? "Shipping",
       email: d.email,

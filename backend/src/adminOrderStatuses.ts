@@ -66,7 +66,11 @@ const orderFilterConditions: Record<OrderFilterKey, (value: string) => Prisma.Or
   payment: paymentStatusFilter,
   fulfillment: fulfillmentStatusFilter,
   label: (value) => ({ labelUrl: value === "purchased" ? { not: null } : null }),
-  channel: (value) => ({ channel: value }),
+  channel: (value) => {
+    if (value === "in_store") return { channel: "in_store" };
+    if (value === "admin_draft") return { channel: "online", OR: [{ createdById: { not: null } }, { status: "draft" }] };
+    return { channel: "online", createdById: null, status: { not: "draft" } };
+  },
 };
 
 export function orderFilterCondition(key: OrderFilterKey, filter: OrderFilter): Prisma.OrderWhereInput {

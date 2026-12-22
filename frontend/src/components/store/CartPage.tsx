@@ -14,6 +14,7 @@ import { loadStripe, type Stripe } from "@stripe/stripe-js";
 import { EmbeddedPay } from "./EmbeddedPay";
 
 type Quote = {
+  referral: boolean;
   images?: Record<string, string>;
   currency: string; taxInclusive: boolean; region: string | null;
   lines: { variantId: string; pricingLocationId?: string; pricingLocationName?: string; title: string; quantity: number; unitPrice: number }[];
@@ -285,7 +286,7 @@ export function CartPage({ market, country, regions }: { market: string; country
         {quote && (
           <div className="carttotals">
             <div><span>Subtotal</span><span>{money(quote.subtotal, quote.currency)}</span></div>
-            {!!quote.discount && <div className="discrow"><span>Discount ({quote.discountCode})</span><span>−{money(quote.discount, quote.currency)}</span></div>}
+            {!!quote.discount && <div className="discrow"><span>{quote.referral ? "Refer & Earn" : `Discount (${quote.discountCode})`}</span><span>−{money(quote.discount, quote.currency)}</span></div>}
             <div><span>Shipping</span><span>{quote.shipping ? money(quote.shipping, quote.currency) : "Free"}</span></div>
             {quote.taxBreakdown?.length ? quote.taxBreakdown.map((t) => <div key={t.name} className="taxrow"><span>{t.name}{quote.taxInclusive ? " (included)" : ""}</span><span>{money(t.amount, quote.currency)}</span></div>) : (
               <div className="taxrow"><span>{quote.taxInclusive ? "Includes tax" : "Tax"}{quote.region ? ` (${regions.find((r) => r.code === quote.region)?.name})` : ""}{quote.taxSource === "stripe" ? " for your address" : ""}</span><span>{money(quote.tax, quote.currency)}</span></div>
@@ -303,6 +304,7 @@ export function CartPage({ market, country, regions }: { market: string; country
           </div>
         )}
         <div className="giftbox">
+          {quote?.referral && <p className="giftok">Referral discount applied. Use your signed-in email. Applying another code or gift card replaces this offer.</p>}
           {discCode ? (
             <p className="giftok">Code <b>{quote?.discountCode ?? discCode}</b> applied{quote?.discountLabel ? ` (${quote.discountLabel})` : ""}. <button className="link" onClick={() => { setDiscCode(""); setDiscErr(""); }}>Remove</button></p>
           ) : (
@@ -332,19 +334,19 @@ export function CartPage({ market, country, regions }: { market: string; country
         {err && <div className="error">{err}</div>}
         {quote && quote.amountDue > 0 && (
           <div className="cp-methods" role="radiogroup" aria-label="Payment method">
-            {stripeJs && (
+            {stripeJs && !quote?.referral && (
               <label className={method === "card" ? "on" : ""}>
                 <input type="radio" name="pm" checked={method === "card"} onChange={() => setMethod("card")} />
                 <span><b>Card, Apple Pay or Google Pay</b><small>Pay right here. Visa, Mastercard, Amex and wallets.</small></span>
               </label>
             )}
-            <label className={method === "stripe" || !stripeJs ? "on" : ""}>
-              <input type="radio" name="pm" checked={method === "stripe" || !stripeJs} onChange={() => setMethod("stripe")} />
+            <label className={method === "stripe" || !stripeJs || quote?.referral ? "on" : ""}>
+              <input type="radio" name="pm" checked={method === "stripe" || !stripeJs || !!quote?.referral} onChange={() => setMethod("stripe")} />
               <span><b>Pay on Stripe's secure page</b><small>You'll be taken to Stripe to finish.</small></span>
             </label>
           </div>
         )}
-        {quote && quote.amountDue > 0 && method === "card" && stripeJs ? (
+        {quote && !quote.referral && quote.amountDue > 0 && method === "card" && stripeJs ? (
           <EmbeddedPay stripe={stripeJs} amount={quote.amountDue} currency={quote.currency} disabled={!quote || issues.length > 0} label={`Pay ${money(quote.amountDue, quote.currency)}`} onPrepare={prepareEmbedded} />
         ) : (
           <button className="primary cp-pay" disabled={!quote || busy || issues.length > 0} onClick={checkout}>{busy ? "Please wait…" : quote && quote.giftCardApplied > 0 && quote.amountDue === 0 ? "Place order" : `Pay ${quote ? money(quote.amountDue, quote.currency) : ""} with Stripe`}</button>

@@ -1,3 +1,4 @@
+import { acceptInvitation, referralAccount } from "../referrals.js";
 import { Router } from "express";
 import type { Request, Response } from "express";
 import { createHash, randomBytes, randomInt, timingSafeEqual } from "node:crypto";
@@ -68,6 +69,21 @@ accountRouter.post("/logout", async (req, res) => {
 });
 
 const address = z.object({ line1: z.string().max(200).default(""), line2: z.string().max(200).default(""), city: z.string().max(100).default(""), region: z.string().max(8).default(""), postcode: z.string().max(20).default(""), country: z.string().max(2).default("") });
+
+accountRouter.get("/referrals", async (req, res) => {
+  res.set("Cache-Control", "private, no-store");
+  const customer = await customerFrom(req);
+  if (!customer) throw bad("Sign in first", 401);
+  res.json(await referralAccount(customer.id));
+});
+
+accountRouter.post("/referrals", async (req, res) => {
+  const customer = await customerFrom(req);
+  if (!customer) throw bad("Sign in first", 401);
+  const { code } = z.object({ code: z.string().regex(/^[a-f0-9]{24}$/) }).parse(req.body);
+  await acceptInvitation(customer.id, code);
+  res.json({ ok: true });
+});
 
 accountRouter.get("/me", async (req, res) => {
   const c = await customerFrom(req);

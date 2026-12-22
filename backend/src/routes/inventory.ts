@@ -2,7 +2,7 @@ import { Router, type Request } from "express";
 import type { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { prisma } from "../db.js";
-import { actor, assertLocationAllowed, scopeLocations } from "../auth.js";
+import { actor, assertLocationAllowed } from "../auth.js";
 import { assertCatalogMarket, catalogAccess, catalogProductWhere } from "../catalogAccess.js";
 import { audit } from "../audit.js";
 import { imageUrls } from "../storage.js";
@@ -177,12 +177,21 @@ inventoryRouter.post("/assign-all", async (req, res) => {
 
 // ---- history: every manual stock change, with a way to put a wrong one back ----
 inventoryRouter.get("/history", async (req, res) => {
-  const { marketIds, locationIds } = await catalogAccess(req);
+  const access = await catalogAccess(req);
+  const { market, locationId } = z.object({ market: z.string().optional(), locationId: z.string().optional() }).parse(req.query);
+  let marketIds = access.marketIds;
+  if (market) {
+    const selected = await prisma.market.findUnique({ where: { code: market }, select: { id: true } });
+    if (!selected || (marketIds && !marketIds.includes(selected.id))) return res.json([]);
+    marketIds = [selected.id];
+  }
+  const locationIds = access.locationIds;
+  if (locationId && locationIds && !locationIds.includes(locationId)) return res.json([]);
   const locations = await prisma.location.findMany({ select: { id: true, name: true, active: true, marketId: true, country: true } });
   let movementScope: Prisma.StockMovementWhereInput | undefined;
   if (marketIds) {
     const allowedMarkets = new Set(marketIds);
-    const allowedLocations = locationIds ?? (await Promise.all(locations.filter((location) => location.active).map(async (location) => ({
+    const allowedLocations = (await Promise.all(locations.filter((location) => location.active && (!locationIds || locationIds.includes(location.id))).map(async (location) => ({
       id: location.id, marketId: await marketOfLocation(prisma, location),
     })))).filter((location) => location.marketId && allowedMarkets.has(location.marketId)).map(({ id }) => id);
 
@@ -194,9 +203,10 @@ inventoryRouter.get("/history", async (req, res) => {
       ],
     };
   }
+  if (locationId) movementScope = { AND: [movementScope ?? {}, { locationId }] };
   const [moves, prices, markets] = await Promise.all([
     prisma.stockMovement.findMany({ where: movementScope, orderBy: { createdAt: "desc" }, take: 200 }),
-    locationIds ? [] : prisma.priceChange.findMany({
+    locationId || locationIds ? [] : prisma.priceChange.findMany({
       where: marketIds ? { marketId: { in: marketIds } } : undefined,
       orderBy: { createdAt: "desc" }, take: 200,
     }),
@@ -242,9 +252,26 @@ inventoryRouter.post("/history/:id/restore", async (req, res) => {
 // ---- transfers ----
 const include = { items: true } as const;
 inventoryRouter.get("/transfers", async (req, res) => {
-  const scope = scopeLocations(req);
+  const { marketIds, locationIds } = await catalogAccess(req);
+  const { market, locationId } = z.object({ market: z.string().optional(), locationId: z.string().optional() }).parse(req.query);
+  let markets = marketIds;
+  if (market) {
+    const selected = await prisma.market.findUnique({ where: { code: market }, select: { id: true } });
+    if (!selected || (marketIds && !marketIds.includes(selected.id))) return res.json([]);
+    markets = [selected.id];
+  }
+  const locations = await prisma.location.findMany({ select: { id: true, name: true, marketId: true, country: true } });
+  let scope: string[] | null = null;
+  if (markets || locationIds || locationId) {
+    // The same endpoint must satisfy both the sidebar selection and staff access.
+    const candidates = locations.filter((l) => (!locationId || l.id === locationId) && (!locationIds || locationIds.includes(l.id)));
+    const allowed = markets ? new Set(markets) : null;
+    const matches = await Promise.all(candidates.map(async (l) => !allowed || allowed.has(await marketOfLocation(prisma, l) ?? "")));
+    scope = candidates.filter((_, index) => matches[index]).map((l) => l.id);
+    if (!scope.length) return res.json([]);
+  }
   const rows = await prisma.stockTransfer.findMany({ where: scope ? { OR: [{ fromLocationId: { in: scope } }, { toLocationId: { in: scope } }] } : {}, include, orderBy: { createdAt: "desc" }, take: 100 });
-  const names = new Map((await prisma.location.findMany({ select: { id: true, name: true } })).map((l) => [l.id, l.name]));
+  const names = new Map(locations.map((l) => [l.id, l.name]));
   res.json(rows.map((t) => ({ ...t, fromName: names.get(t.fromLocationId) ?? "?", toName: names.get(t.toLocationId) ?? "?" })));
 });
 

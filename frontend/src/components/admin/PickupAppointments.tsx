@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useState, type FormEvent } from "react";
+import { useCan } from "@/lib/perms";
 import { api } from "@/lib/api";
 import { downloadCSV } from "@/lib/csv";
 import { today } from "@/lib/dates";
@@ -20,6 +21,7 @@ type Availability = {
 };
 type Slot = PickupSlot & { locationId: string; availabilityId: string | null; booked: number; capacity: number };
 type Booking = {
+  orderInScope: boolean;
   id: string; locationId: string; name: string; email: string; phone: string; address: string; cancelledAt: string | null;
   startsAt: string; endsAt: string; timeZone: string;
   order: { id: string; number: number; status: string; items: PickupItem[] };
@@ -135,6 +137,9 @@ function CapacityEditor({ slot, busy, save }: { slot: Slot; busy: boolean; save:
 }
 
 export function PickupAppointments() {
+  const { can } = useCan();
+  const add = can("appointments.create");
+  const edit = can("appointments.edit");
   const { data, error, reload } = useApi<SettingsData>(path);
   const [locationId, setLocationId] = useState("");
   const [scheduleLocation, setScheduleLocation] = useState("all");
@@ -179,10 +184,21 @@ export function PickupAppointments() {
     }
   }
 
-  function exportAppointments() {
+  async function exportAppointments() {
+    setFailure("");
+    try {
+      const snapshot = await api<SettingsData>(path + "/export");
+      const filtered = snapshot.bookings.filter((booking) => matchesAppointment(booking, appointmentFilters, appointmentQuery));
+      saveCSV(filtered);
+    } catch (error) {
+      setFailure((error as Error).message);
+    }
+  }
+
+  function saveCSV(filtered: Booking[]) {
     const header = ["Order number", "Customer name", "Email", "Phone", "Products", "Pickup location", "Pickup address",
       "Pickup date", "Start time", "End date", "End time", "Time zone", "Status"];
-    const rows = appointments.map((booking) => {
+    const rows = filtered.map((booking) => {
       const start = localPickupMoment(booking.startsAt, booking.timeZone);
       const end = localPickupMoment(booking.endsAt, booking.timeZone);
       return [booking.order.number, booking.name, booking.email, booking.phone,
@@ -197,7 +213,7 @@ export function PickupAppointments() {
     <div className="pagehead">
       <h2>Book Appointment</h2>
       <div className="headtools">
-        <button type="button" onClick={exportAppointments} disabled={!appointments.length}>Export CSV</button>
+        {can("appointments.export") && <button type="button" onClick={exportAppointments} disabled={!appointments.length}>Export CSV</button>}
       </div>
     </div>
     {error && <p className="error" role="alert">{error}</p>}
@@ -206,7 +222,7 @@ export function PickupAppointments() {
     {data && <>
       <section className="card" id="pickup-availability">
         <h3>{editing ? "Edit pickup availability" : "Pickup availability"}</h3>
-        <p className="muted">Add one or more sets of pickup hours for a date. Each set can have its own slot length and booking limit.</p>
+        <p className="muted">{add ? "Add one or more sets of pickup hours for a date. Each set can have its own slot length and booking limit." : "Choose a location and date to view pickup slots."}</p>
         {activeLocations.length ? <>
           <div className={styles.fields}>
             <div className="field">
@@ -220,7 +236,7 @@ export function PickupAppointments() {
               <input id="pickup-date" type="date" disabled={busy} value={date} onChange={(event) => setDate(event.target.value)} />
             </div>
           </div>
-          <AvailabilityEditor key={JSON.stringify(editing ? [editing.id, formVersion] : [selectedLocation, date, formVersion])}
+          {(editing ? edit : add) && <AvailabilityEditor key={JSON.stringify(editing ? [editing.id, formVersion] : [selectedLocation, date, formVersion])}
             initial={editing} defaults={locationDefaults} zone={data.slots.find((slot) => slot.locationId === selectedLocation)?.timeZone ?? ""}
             date={date} busy={busy} cancel={() => setEditingId(null)} save={(settings) => void mutate(async () => {
               await api(path + "/availability", {
@@ -229,7 +245,7 @@ export function PickupAppointments() {
               });
               setEditingId(null);
               setFormVersion((version) => version + 1);
-            })} />
+            })} />}
         </> : <p>Add an active pickup location in <Link className="link" href="/admin/settings/locations">Locations</Link> to set pickup hours.</p>}
       </section>
 
@@ -244,18 +260,18 @@ export function PickupAppointments() {
         </div>
         {schedules.length ? <div className={styles.table}>
           <table>
-            <thead><tr><th scope="col">Date and hours</th><th scope="col">Location</th><th scope="col">Slot length</th><th scope="col">Bookings per slot</th><th scope="col">Actions</th></tr></thead>
+            <thead><tr><th scope="col">Date and hours</th><th scope="col">Location</th><th scope="col">Slot length</th><th scope="col">Bookings per slot</th>{edit && <th scope="col">Actions</th>}</tr></thead>
             <tbody>{schedules.map((entry) => <tr key={entry.id}>
               <td>{pickupDay(entry.date)}<div className="muted">{entry.opensAt}–{entry.closesAt} · {entry.timeZone}</div></td>
               <td>{locationName(entry.locationId)}</td>
               <td>{intervalLabel(entry.interval)}</td>
               <td>{entry.capacity}</td>
-              <td><div className={styles.capacity}>
+              {edit && <td><div className={styles.capacity}>
                 {activeLocations.some((location) => location.id === entry.locationId) && <a href="#pickup-availability" className="link"
                   onClick={() => { setLocationId(entry.locationId); setDate(entry.date); setEditingId(entry.id); }}>Edit</a>}
                 <button type="button" disabled={busy} onClick={() => void mutate(() =>
                   api(path + "/availability/" + entry.id, { method: "DELETE", toast: "Pickup hours removed" }))}>Remove hours</button>
-              </div></td>
+              </div></td>}
             </tr>)}</tbody>
           </table>
         </div> : <p className="muted">{scheduleFilter === "all" ? "No pickup dates scheduled." : "No pickup hours scheduled for this location."}</p>}
@@ -269,7 +285,7 @@ export function PickupAppointments() {
             <tbody>{selectedSlots.map((slot) => <tr key={slot.id}>
               <td>{pickupTime(slot)}</td>
               <td>{slot.booked} of {slot.capacity}</td>
-              <td>{+new Date(slot.startsAt) > now ? <CapacityEditor key={slot.id + ":" + slot.capacity} slot={slot} busy={busy}
+              <td>{edit && +new Date(slot.startsAt) > now ? <CapacityEditor key={slot.id + ":" + slot.capacity} slot={slot} busy={busy}
                 save={(capacity) => void mutate(() => api(path + "/slots/" + slot.id + "/capacity", {
                   method: "PATCH", json: { capacity }, toast: "Booking limit saved",
                 }))} /> : slot.capacity}</td>
@@ -327,18 +343,18 @@ export function PickupAppointments() {
         {invalidTimeRange ? <p className="error" role="alert">The end of the time range must be at or after its start.</p>
           : appointments.length ? <div className={styles.table}>
           <table>
-            <thead><tr><th scope="col">Order</th><th scope="col">Customer</th><th scope="col">Products</th><th scope="col">Appointment</th><th scope="col">Status</th><th scope="col">Action</th></tr></thead>
+            <thead><tr><th scope="col">Order</th><th scope="col">Customer</th><th scope="col">Products</th><th scope="col">Appointment</th><th scope="col">Status</th>{edit && <th scope="col">Action</th>}</tr></thead>
             <tbody>{appointments.map((booking) => <tr key={booking.id}>
-              <td><Link className="link" href={"/admin/orders/" + booking.order.id}>#{booking.order.number}</Link></td>
+              <td>{can("orders.view") && booking.orderInScope ? <Link className="link" href={"/admin/orders/" + booking.order.id}>#{booking.order.number}</Link> : "#" + booking.order.number}</td>
               <td><strong>{booking.name}</strong><div>{booking.email}</div><div>{booking.phone}</div></td>
               <td>{booking.order.items.map((item, index) => <div key={index}>{item.quantity} × {item.title}</div>)}</td>
               <td>{pickupTime(booking)}<div className="muted">{booking.address}</div></td>
               <td>{bookingStatuses[bookingStatus(booking)]}</td>
-              <td>{!booking.cancelledAt && <button type="button" disabled={busy} onClick={() => {
+              {edit && <td>{!booking.cancelledAt && <button type="button" disabled={busy} onClick={() => {
                 if (confirm("Cancel this appointment and release its place?")) {
                   void mutate(() => api(path + "/" + booking.id + "/cancel", { method: "POST", toast: "Appointment cancelled" }));
                 }
-              }}>Cancel appointment</button>}</td>
+              }}>Cancel appointment</button>}</td>}
             </tr>)}</tbody>
           </table>
         </div> : <p className="muted">{hasAppointmentFilters ? "No appointments match these filters." : "No pickup appointments yet."}</p>}

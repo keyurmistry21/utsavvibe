@@ -1,3 +1,4 @@
+import { popupContent } from "@/lib/opening";
 import Link from "next/link";
 import { Mukta } from "next/font/google";
 import localFont from "next/font/local";
@@ -26,6 +27,7 @@ export default async function MarketLayout({ children, params }: { children: Rea
   const [markets, site, policies, appearance] = await Promise.all([getMarkets(), getSite(), getPolicyLinks(), getStorefrontAppearance()]);
   const current = markets.find((m) => m.code.toLowerCase() === code);
   if (!current) notFound();
+  const popup = popupContent(site.popup, code);
 
   return (
     <CartProvider key={code} market={code}>
@@ -63,7 +65,7 @@ export default async function MarketLayout({ children, params }: { children: Rea
             <div>Copyright © {new Date().getFullYear()} {site.storeName}. All rights reserved. · <CookieSettingsLink /> · Secure payments by Stripe · {current.taxInclusive ? "Prices include tax" : "Tax added at checkout"}</div>
           </div>
         </footer>
-        {site.popup?.enabled && site.popup.text && <SitePopup title={site.popup.title} text={site.popup.text} />}
+        {popup && <SitePopup key={JSON.stringify([code, popup])} market={code} name={current.name} {...popup} />}
       </div>
       </SoldBadgeProvider>
       </WishlistProvider>

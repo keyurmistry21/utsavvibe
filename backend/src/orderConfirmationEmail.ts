@@ -127,7 +127,7 @@ export function confirmationContent(order: EmailOrder, options: {
   const contact = [order.customer?.name || order.shippingName, order.customer?.email, phone].filter(Boolean);
   const method = paymentMethod && Object.hasOwn(paymentMethods, paymentMethod) ? paymentMethods[paymentMethod] : null;
   const due = orderStatus !== "cancelled" && (paymentStatus === "pending" || paymentStatus === "failed");
-  const amountLabel = paymentStatus === "paid" ? "Amount paid" : due ? (pickup ? "Balance due at pickup" : "Amount due") : "";
+  const amountLabel = paymentStatus === "paid" ? "Amount paid" : due ? (pickup ? "Balance due at pickup" : funded ? "Balance due" : "Amount due") : "";
   const amount = due ? outstanding : formattedTotal;
   const statusLabel = Object.hasOwn(paymentStatuses, paymentStatus) ? paymentStatuses[paymentStatus] : "Payment status unavailable";
   const payment = [funded ? "Partially paid" : statusLabel, method,
@@ -137,7 +137,7 @@ export function confirmationContent(order: EmailOrder, options: {
     blocks: {
       "store.logo": logoSrc ? `<img src="${esc(logoSrc)}" alt="${esc(storeName())}" width="116" style="display:block;width:116px">`
         : `<b style="color:${accent};font-size:22px">${esc(storeName())}</b>`,
-      "order.summary": summary(order, thumbnailSources) + (amountLabel ? `
+      "order.summary": summary(order, thumbnailSources) + (amountLabel && !funded ? `
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-top:8px">
   <tr>
     <td style="padding:4px 0">${esc(amountLabel)}</td>

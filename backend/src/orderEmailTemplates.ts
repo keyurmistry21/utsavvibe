@@ -1,5 +1,5 @@
 import { parseJson, prisma } from "./db.js";
-import { addressLines, esc, layout, summary, textSummary, type EmailOrder } from "./emails.js";
+import { addressLines, partialPayment, esc, layout, summary, textSummary, type EmailOrder } from "./emails.js";
 import { storeName, mailSubject } from "./mail.js";
 import { invoiceNumber, invoicePdf, loadNoticeOrder, pickupPlace, type Place } from "./notices.js";
 import { confirmationContent, confirmationFooter, confirmationLayout, loadConfirmationImages, renderConfirmationCopy, storeInstagram, wrapConfirmationEmail } from "./orderConfirmationEmail.js";
@@ -58,6 +58,7 @@ ${confirmationStepsHtml}
 <p>We'll share important updates there as well, so you'll stay informed even if you happen to miss our email notification.</p>`),
   },
   { id: "order_reminder", name: "Order Reminder", subject: "A reminder about order #{{order.number}}", body: greeting + "Here's a reminder about your order with {{store.name}}. Reply to this email if you have any questions." },
+  { id: "partial_payment_confirmation", name: "Partial Payment Confirmation", subject: "Payment received for order #{{order.number}}", body: greeting + "Thank you for your payment. The order summary below shows how much you?ve paid so far and the remaining balance." },
   { id: "payment_reminder", name: "Payment Reminder", subject: "Payment reminder for order #{{order.number}}", body: greeting + "This is a reminder about payment for your order. If you need help paying, reply to this email.\n\n{{payment.link}}" },
   { id: "pickup_ready", name: "Ready for Pickup", subject: "Order #{{order.number}} is ready for pickup", body: greeting + "Your order is packed and ready. Please bring this email or your order number when you come.\n\n{{pickup.address}}" },
   { id: pickupInvitationTemplate, name: "Book a Pickup Appointment", subject: "Book a pickup time for order #{{order.number}}", body: greeting + "Choose an available date and time to collect your order. Review your contact details, then confirm your appointment." },
@@ -175,7 +176,7 @@ function renderEmail(order: TemplateOrder, template: Template, { place, paymentL
   if (template.id === "order_confirmation") {
     const content = confirmationContent(order, {
       phone: order.customer?.phone ?? null, paymentStatus: order.paymentStatus, paymentMethod: order.paymentMethod,
-      formattedTotal: fmt(order.total), funded: order.manualPaidAmount > 0 && order.paymentStatus === "pending" ? fmt(order.manualPaidAmount) : null,
+      formattedTotal: fmt(order.total), funded: partialPayment(order) ? fmt(order.manualPaidAmount) : null,
       outstanding: fmt(Math.max(0, order.total - order.manualPaidAmount)),
       orderStatus: order.status, pickup: Array.isArray(tags) && tags.some((tag) => typeof tag === "string" && tag.trim().toLowerCase() === "pickup"), thumbnails, preview,
     });
@@ -244,7 +245,8 @@ function samplePickupEmail(template: Template, pickup?: PickupEmailDetails): Pic
 
 export function renderTemplatePreview(template: Template) {
   const customer = { name: "Avery Patel", email: "avery@example.test", phone: "+1 416 555 0142" };
-  const pendingPayment = template.id === "payment_link" || template.id === "payment_reminder";
+  const partial = template.id === "partial_payment_confirmation";
+  const pendingPayment = partial || template.id === "payment_link" || template.id === "payment_reminder";
   const refund = template.id === "refund_confirmation" || template.id === "refund_update";
   const order: TemplateOrder = {
     number: 1001,
@@ -263,8 +265,8 @@ export function renderTemplatePreview(template: Template) {
     items: [{ title: "Decorative Diya Set", quantity: 2, unitPrice: 1800 }, { title: "Festival Gift Box", quantity: 1, unitPrice: 1900 }],
     status: template.id === "order_cancellation" ? "cancelled" : ["order_shipped", "order_delivered"].includes(template.id) ? "fulfilled" : "open",
     paymentStatus: pendingPayment ? "pending" : refund ? "partially_refunded" : "paid",
-    paymentMethod: "stripe",
-    manualPaidAmount: 0,
+    paymentMethod: partial ? "cash" : "stripe",
+    manualPaidAmount: partial ? 2000 : 0,
     tags: template.id === "order_confirmation" ? '["pre-booking"]' : "[]",
     carrier: "Example Courier",
     trackingNumber: "DEMO123456",

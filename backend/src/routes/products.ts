@@ -1,6 +1,6 @@
 import { Router, raw, text } from "express";
 import type { Request } from "express";
-import { actor, actorPerms, assertLocationAllowed, assertMarketAllowed, scopeLocations } from "../auth.js";
+import { actor, assertLocationAllowed, assertMarketAllowed, scopeLocations } from "../auth.js";
 import { Prisma, type VariantMarketPackaging } from "@prisma/client";
 import { z } from "zod";
 import { prisma, parseJson } from "../db.js";
@@ -11,7 +11,6 @@ import { importLog, importProduct, keepParsed, parseShopify, readImportLog, take
 import { activeLocationsForMarket, adjustLocationStock, adjustStock, logMovement, logPriceChange, marketOfLocation, onHandAtLocation, setLevels, type LevelInput } from "../stock.js";
 import { audit } from "../audit.js";
 import { requirePerm, scopeCodes } from "../auth.js";
-import { has } from "../permissions.js";
 import { imageFiles, imageUrls, removeFiles, saveFile, UPLOAD_DIR } from "../storage.js";
 import { copyFile } from "node:fs/promises";
 import path from "node:path";
@@ -427,18 +426,6 @@ function variantData(v: z.infer<typeof productInput>["variants"][number], market
  * Per-location counts. Sent explicitly -> stored as given. Not sent (import, API) -> the plain quantity goes to the default location.
  * Variant.inventory stays the total, so storefront, feeds and checkout keep working unchanged.
  */
-async function writableCollectionIds(req: Request, ids: string[] | undefined, productId?: string) {
-  if (!ids || has(actorPerms(req), "collections.edit")) return ids;
-  const current = productId ? await prisma.collectionProduct.findMany({
-    where: { productId }, select: { collectionId: true },
-  }) : [];
-  const requested = new Set(ids);
-  if (requested.size !== current.length || current.some(({ collectionId }) => !requested.has(collectionId))) {
-    requirePerm(req, "collections.edit");
-  }
-  return undefined;
-}
-
 // Explicit assignments are stored separately from automated rule matches.
 async function syncCollections(productId: string, ids: string[] | undefined) {
   if (!ids) return;
@@ -1071,7 +1058,6 @@ async function requireCatalogProduct(req: Request, id: string) {
 
 productsRouter.post("/", async (req, res) => {
   const d = productInput.parse(req.body);
-  const collectionIds = await writableCollectionIds(req, d.collectionIds);
   for (const variant of d.variants) for (const locationId of Object.keys(variant.locationStock ?? {})) assertLocationAllowed(req, locationId);
   await confineToMarkets(req, d);
   assertPrices(d);
@@ -1102,7 +1088,7 @@ productsRouter.post("/", async (req, res) => {
       include,
     });
   });
-  await syncCollections(p.id, collectionIds);
+  await syncCollections(p.id, d.collectionIds);
   res.status(201).json(await shapeFull(await applyStock(d, p.id, actor(req).email), req));
 });
 
@@ -1142,7 +1128,7 @@ productsRouter.post("/:id/duplicate", async (req, res) => {
         },
       });
     }
-    if (src.collections.length && has(actorPerms(req), "collections.edit")) await tx.collectionProduct.createMany({ data: src.collections.map((c) => ({ collectionId: c.collectionId, productId: p.id, position: c.position })) });
+    if (src.collections.length) await tx.collectionProduct.createMany({ data: src.collections.map((c) => ({ collectionId: c.collectionId, productId: p.id, position: c.position })) });
     return p;
   });
   // copy the picture files after the rows exist
@@ -1159,7 +1145,6 @@ productsRouter.post("/:id/duplicate", async (req, res) => {
 productsRouter.put("/:id", async (req, res) => {
   await requireCatalogProduct(req, req.params.id);
   const d = productInput.parse(req.body);
-  const collectionIds = await writableCollectionIds(req, d.collectionIds, req.params.id);
   for (const variant of d.variants) for (const locationId of Object.keys(variant.locationStock ?? {})) assertLocationAllowed(req, locationId);
   await confineToMarkets(req, d, req.params.id);
   assertPrices(d);
@@ -1238,7 +1223,7 @@ productsRouter.put("/:id", async (req, res) => {
       include,
     });
   });
-  await syncCollections(id, collectionIds);
+  await syncCollections(id, d.collectionIds);
   res.json(await shapeFull(await applyStock(d, id, actor(req).email), req));
 });
 

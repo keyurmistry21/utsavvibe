@@ -3,7 +3,7 @@ import { Router, type RequestHandler } from "express";
 import type { Prisma, Location } from "@prisma/client";
 import { z } from "zod";
 import { audit, auditOrder } from "../audit.js";
-import { orderLimits, scopeCodes, scopeLocations } from "../auth.js";
+import { requirePerm, orderLimits, scopeCodes, scopeLocations } from "../auth.js";
 import { parseJson, prisma } from "../db.js";
 import { activeLocationsForMarket, marketOfLocation } from "../stock.js";
 import { sign } from "../secrets.js";
@@ -49,12 +49,18 @@ async function scopedLocations(req: Parameters<RequestHandler>[0]) {
   return locations.filter((_, index) => marketIds.has(assigned[index] ?? ""));
 }
 
-function orderScope(req: Parameters<RequestHandler>[0]): Prisma.OrderWhereInput {
+// Appointment access follows the pickup location and market, independent of who sold the order.
+function appointmentMarket(req: Parameters<RequestHandler>[0]): Prisma.OrderWhereInput {
   const codes = scopeCodes(req);
-  return { ...(codes && { market: { code: { in: codes } } }), AND: orderLimits(req) as Prisma.OrderWhereInput[] };
+  return codes ? { market: { code: { in: codes } } } : {};
 }
 
-pickupAdminRouter.get("/", async (req, res) => {
+function orderScope(req: Parameters<RequestHandler>[0]): Prisma.OrderWhereInput {
+  return { ...appointmentMarket(req), AND: orderLimits(req) as Prisma.OrderWhereInput[] };
+}
+
+pickupAdminRouter.get(["/", "/export"], async (req, res) => {
+  if (req.path !== "/") requirePerm(req, "appointments.export");
   res.set("Cache-Control", "private, no-store");
   const locations = await scopedLocations(req);
   const locationIds = locations.map(({ id }) => id);
@@ -71,7 +77,7 @@ pickupAdminRouter.get("/", async (req, res) => {
       select: slotCapacityFields,
     }),
     prisma.pickupAppointment.findMany({
-      where: { locationId: { in: locationIds }, startsAt: { not: null }, order: orderScope(req) },
+      where: { locationId: { in: locationIds }, startsAt: { not: null }, order: appointmentMarket(req) },
       orderBy: [{ startsAt: "desc" }, { id: "asc" }],
       select: {
         id: true, locationId: true, name: true, email: true, phone: true, startsAt: true, endsAt: true,
@@ -80,16 +86,25 @@ pickupAdminRouter.get("/", async (req, res) => {
       },
     }),
   ]);
+  // Only link to orders the staff member can open under the stricter Orders rules.
+  const limits = orderLimits(req);
+  const visibleOrders = limits.length && bookings.length && req.path === "/"
+    ? new Set((await prisma.order.findMany({
+        where: { id: { in: bookings.map((b) => b.order.id) }, ...orderScope(req) },
+        select: { id: true },
+      })).map(({ id }) => id))
+    : null;
   res.json({
     locations: locations.map(({ id, name, active }) => ({ id, name, active })),
     availability,
     slots: slots.map(({ _count, ...slot }) => ({ ...slot, booked: _count.appointments })),
-    bookings,
+    bookings: bookings.map((b) => ({ ...b, orderInScope: !visibleOrders || visibleOrders.has(b.order.id) })),
   });
 });
 
 pickupAdminRouter.put("/availability", async (req, res) => {
   const { id, ...input } = availabilityInput.extend({ id: z.string().min(1).max(40).optional() }).parse(req.body);
+  requirePerm(req, id ? "appointments.edit" : "appointments.create");
   const locations = await scopedLocations(req);
   if (!locations.some(({ id, active }) => id === input.locationId && active)) {
     throw bad("Choose an active pickup location.", 404);
@@ -102,6 +117,7 @@ pickupAdminRouter.put("/availability", async (req, res) => {
 });
 
 pickupAdminRouter.delete("/availability/:id", async (req, res) => {
+  requirePerm(req, "appointments.edit");
   const { id } = req.params;
   const availability = await prisma.pickupAvailability.findUnique({ where: { id } });
   if (!availability || !(await scopedLocations(req)).some((location) => location.id === availability.locationId)) throw bad("Pickup hours not found.", 404);
@@ -111,11 +127,13 @@ pickupAdminRouter.delete("/availability/:id", async (req, res) => {
 });
 
 // Tabs open during the upgrade can still submit the earlier publishing form.
-pickupAdminRouter.post("/slots", (_req, res) => {
+pickupAdminRouter.post("/slots", (req, res) => {
+  requirePerm(req, "appointments.create");
   res.status(409).json({ error: "This form is out of date. Reload Book Appointment, then choose a pickup date and click Add pickup hours." });
 });
 
 pickupAdminRouter.patch("/slots/:id/capacity", async (req, res) => {
+  requirePerm(req, "appointments.edit");
   const { id } = req.params;
   const { capacity } = z.object({ capacity: capacityInput }).parse(req.body);
   const slot = await prisma.pickupSlot.findUnique({ where: { id } });
@@ -126,6 +144,7 @@ pickupAdminRouter.patch("/slots/:id/capacity", async (req, res) => {
 });
 
 pickupAdminRouter.delete("/slots/:id", async (req, res) => {
+  requirePerm(req, "appointments.edit");
   const { id } = req.params;
   const slot = await prisma.pickupSlot.findUnique({ where: { id } });
   if (!slot || !(await scopedLocations(req)).some((location) => location.id === slot.locationId)) throw bad("Pickup slot not found.", 404);
@@ -141,8 +160,9 @@ pickupAdminRouter.delete("/slots/:id", async (req, res) => {
 });
 
 pickupAdminRouter.post("/:id/cancel", async (req, res) => {
+  requirePerm(req, "appointments.edit");
   const booking = await prisma.pickupAppointment.findFirst({
-    where: { id: req.params.id, order: orderScope(req), locationId: { in: (await scopedLocations(req)).map(({ id }) => id) } },
+    where: { id: req.params.id, order: appointmentMarket(req), locationId: { in: (await scopedLocations(req)).map(({ id }) => id) } },
     select: { id: true, slotId: true, order: { select: { id: true, number: true } } },
   });
   if (!booking) throw bad("Pickup appointment not found.", 404);

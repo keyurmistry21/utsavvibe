@@ -32,7 +32,7 @@ export type Order = {
   stripeSessionId?: string | null; stripePaymentIntentId?: string | null;
   shippingAddress: Record<string, string>; items: { id: string; variantId: string | null; title: string; quantity: number; fulfilledQuantity?: number; unitPrice: number; taxable: boolean; physical: boolean; weightG: number }[];
   customer: { id: string; email: string | null; name: string; phone?: string | null; taxExempt?: boolean } | null; market: Market;
-  taxBreakdown?: { name: string; amount: number }[]; channel?: string; salespersonName?: string | null; locationId?: string | null; locationName?: string | null; refundedAmount?: number;
+  taxBreakdown?: { name: string; amount: number }[]; channel?: string; createdById?: string | null; creatorName?: string | null; salespersonName?: string | null; locationId?: string | null; locationName?: string | null; refundedAmount?: number;
   discount: number; discountNote: string | null; paymentMethod: string | null; paymentLinkUrl: string | null;
   giftCardAmount?: number; riskLevel?: "low" | "medium" | "high" | null; riskNote?: string | null; carrier: string | null; trackingNumber: string | null; trackingUrl: string | null; packageWeightG: number | null; shippedAt: string | null; pickupReadyAt?: string | null;
 };

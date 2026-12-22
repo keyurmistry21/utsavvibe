@@ -82,6 +82,14 @@ async function writeProducts(collectionId: string, kind: string, ids: string[]) 
   await prisma.collectionProduct.createMany({ data: uniq.map((productId, position) => ({ collectionId, productId, position })) });
 }
 
+collectionsRouter.get("/options", async (_req, res) => {
+  res.json(await prisma.collection.findMany({
+    select: { handle: true, title: true, visible: true }, orderBy: { updatedAt: "desc" },
+  }));
+});
+
+collectionsRouter.use(guard({ write: ["collections.view"] }));
+
 collectionsRouter.get("/", async (req, res) => {
   const q = String(req.query.q ?? "").trim();
   const rows = await prisma.collection.findMany({ where: q ? { OR: [{ title: { contains: q } }, { handle: { contains: q } }] } : {}, orderBy: { updatedAt: "desc" } });
