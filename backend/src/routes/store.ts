@@ -1,3 +1,4 @@
+import { verifyCart } from "../basket.js";
 import { referralOffer, reserveReferral } from "../referrals.js";
 import { customerFrom } from "./account.js";
 import { deviceKey, ownerKey, savedStore } from "../savedCarts.js";
@@ -5,7 +6,7 @@ import { Router, raw } from "express";
 import type { Request, Response } from "express";
 import { z } from "zod";
 import { restockInput } from "../restock.js";
-import { geoOf, deviceOf } from "../geo.js";
+import { geoOf, deviceOf, localCountry } from "../geo.js";
 import { Prisma } from "@prisma/client";
 import Stripe from "stripe";
 import { prisma, parseJson, nextOrderNumber } from "../db.js";
@@ -63,6 +64,17 @@ storeRouter.get("/prebook/:code", async (req, res) => {
   const market = await prisma.market.findFirst({ where: { code: req.params.code.toUpperCase(), active: true } });
   if (!market) throw bad("Unknown market", 404);
   res.set("Cache-Control", "no-store").json(await prebookConfig(market));
+});
+
+// Use the same offline IP lookup as reports. Never cache a visitor's location.
+if (process.env.NODE_ENV !== "production") {
+  storeRouter.post("/local-country", (req,res) => {
+    res.set("Cache-Control","private, no-store").json({country:localCountry(req.body?.ip)});
+  });
+}
+
+storeRouter.get("/visitor-country", (req,res) => {
+  res.set("Cache-Control", "private, no-store").json({ country: geoOf(req).country });
 });
 
 storeRouter.get("/markets", async (_req, res) => {
@@ -729,6 +741,7 @@ storeRouter.post("/checkout", async (req, res) => {
     })
     .parse(req.body);
   const buyer = await customerFrom(req);
+  await verifyCart(req,buyer?.id,res.locals.access,d.marketCode,d.items);
   const q = await priceCart({ ...d, region: d.address.region }, buyer?.id);
   if (q.referral && d.email.trim().toLowerCase() !== buyer?.email?.toLowerCase())
     throw bad("Use your signed-in email for the referral discount.");

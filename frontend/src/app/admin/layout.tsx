@@ -210,7 +210,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
           </div>
           {!inSettings && <MarketPicker />}
           {!inSettings && <LocationPicker />}
-          {links.filter((l) => can(l.perm)).map((l) => (
+          {links.filter((l) => can(l.perm) && (l.href !== "/admin/existing-orders" || !(user.ownOrdersOnly || user.allowedMarkets?.length || user.allowedLocations?.length))).map((l) => (
             <div key={l.href} style={{ display: "contents" }}>
               {l.label === "Online Store" && <div className="navhead"><span>Sales channels</span></div>}
               <Link href={l.href} title={l.label} aria-label={l.label} className={!inSettings && active(l.href) && !(l.label === "Orders" && isDrafts) ? "active" : ""}>

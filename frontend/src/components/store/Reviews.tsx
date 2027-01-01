@@ -1,4 +1,5 @@
 "use client";
+import { useAccess } from "./Access";
 
 import { useState } from "react";
 
@@ -7,6 +8,7 @@ export type ReviewData = { count: number; average: number | null; reviews: { nam
 const Stars = ({ n }: { n: number }) => <span className="stars" aria-label={`${n} out of 5`}>{"★★★★★".slice(0, n)}<i>{"★★★★★".slice(n)}</i></span>;
 
 export function Reviews({ handle, data }: { handle: string; data: ReviewData | null }) {
+  const {control} = useAccess();
   const [open, setOpen] = useState(false);
   const [f, setF] = useState({ name: "", rating: 5, title: "", body: "" });
   const [state, setState] = useState<"" | "pending" | "approved">("");
@@ -39,7 +41,7 @@ export function Reviews({ handle, data }: { handle: string; data: ReviewData | n
         ))}
       </ul>
       {state && <p className="giftok" role="status">{state === "approved" ? "Thank you! Your review is live." : "Thank you! Your review will appear after a quick check."}</p>}
-      {!open && !state && <button className="reviewbtn" onClick={() => setOpen(true)}>Write a review</button>}
+      {!open && !state && <button className="reviewbtn" onClick={() => setOpen(true)} {...control("review")}>Write a review</button>}
       {open && (
         <form onSubmit={submit} className="reviewform">
           <div className="field"><label htmlFor="rv-name">Your name</label><input id="rv-name" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} maxLength={80} required /></div>

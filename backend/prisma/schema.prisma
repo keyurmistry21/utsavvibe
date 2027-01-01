@@ -932,3 +932,26 @@ model ReferralMember {
 
   @@index([inviterId])
 }
+
+model ExistingOrder {
+  number String @id @db.VarChar(150)
+  name String
+  email String
+  phone String
+  country String
+  placed String
+  payment String
+  fulfillment String
+  total String
+  currency String
+  products String @db.MediumText
+  marketing String
+  street String @default("")
+  city String @default("")
+  province String @default("")
+  zip String @default("")
+  year String @default("")
+  customerType String @default("")
+  tags String @default("") @db.VarChar(2048)
+  @@index([placed])
+}

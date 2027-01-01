@@ -1,0 +1,136 @@
+.camera {
+  --size: clamp(260px, 48vw, 540px);
+  --bud: 0;
+  height: calc(var(--size) * .68);
+  margin-inline: calc(50% - 50vw);
+  display: grid;
+  justify-items: center;
+  align-items: start;
+  overflow: clip;
+  perspective: 1100px;
+  background: radial-gradient(ellipse closest-side at 50% 63%, #fff9cd, transparent),
+    linear-gradient(#f5ce99, #fff1dc 70%, #fff9ef);
+}
+.pool {
+  position: relative;
+  width: var(--size);
+  aspect-ratio: 1;
+  transform: translateY(-9%) rotateX(66deg) rotateZ(calc(var(--bud) * -65deg));
+  transform-style: preserve-3d;
+}
+.pool > div, .outer > div, .inner > div {
+  position: absolute;
+  inset: 0;
+  transform-style: preserve-3d;
+}
+.inlay {
+  border-radius: 50%;
+  background: radial-gradient(circle, #78201877 12%, transparent 62%), url("./flower.svg") center / cover;
+  border: 2px solid #d59042;
+  box-shadow: 0 0 0 7px #fff3ce, 0 0 0 10px #c97d37, 0 12px 0 5px #a65a28, 0 30px 35px #853b1844;
+}
+.petal {
+  position: absolute;
+  width: 23%;
+  height: 36%;
+  bottom: 50%;
+  left: 38.5%;
+  transform-origin: center bottom;
+  transform: rotateX(calc(-18deg - var(--bud) * 53deg));
+}
+.petal::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 100% 0 100% 0;
+  transform: scaleX(.85) rotate(-32deg);
+  background: linear-gradient(55deg, #891435 22%, #eb4860 48%, #ff9d88 72%, #ffe6af);
+  border: 2px solid #ffcd80;
+  box-shadow: inset 8px -8px 12px #8f173a77, 3px 4px 0 #a23632;
+}
+.inner { transform: translateZ(8px) scale(.83); }
+.inner .petal { transform: rotateX(calc(-39deg - var(--bud) * 41deg)); }
+.inner .petal::before { background: linear-gradient(55deg, #aa252b, #ff843f 56%, #fff1aa); }
+.pool .lamp {
+  inset: auto 36% 50%;
+  aspect-ratio: 4/3;
+  background: url("./diya.svg") center / contain no-repeat;
+  transform-origin: bottom;
+  transform: rotateZ(calc(var(--bud) * 65deg)) translateZ(calc(var(--size) * .17))
+    rotateX(-66deg) scale(calc(1 - var(--bud) * .85));
+  filter: drop-shadow(0 -9px 13px #ffae00aa);
+}
+
+/* The camera passes through the flower as the next section arrives. */
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .stage {
+      height: 193svh;
+      margin-bottom: -65svh;
+      view-timeline: --bloom block;
+      pointer-events: none;
+    }
+    .camera {
+      position: sticky;
+      top: 0;
+      height: 100svh;
+      align-items: center;
+      --size: min(78vw, 72svh);
+      background: radial-gradient(ellipse, #ffce71, #a02c29 56%, #400b26);
+      animation: daybreak linear both;
+      animation-timeline: --bloom;
+      animation-range: contain 0% contain 100%;
+    }
+    .camera::before, .camera::after {
+      content: "";
+      position: absolute;
+      width: calc(var(--size) * 1.45);
+      aspect-ratio: 1;
+      background: url("./flower.svg") center / contain no-repeat;
+      animation: tunnel linear both;
+      animation-timeline: --bloom;
+      animation-range: entry 25% contain 100%;
+    }
+    .camera::after { width: calc(var(--size) * 2); animation-name: orbit; }
+    .pool, .petal, .lamp {
+      animation: fly linear both;
+      animation-timeline: --bloom;
+      animation-range: entry 55% contain 100%;
+    }
+    .petal { animation-name: bloom; }
+    .inner .petal { animation-name: heart; }
+    .lamp { animation-name: kindle; }
+  }
+}
+@keyframes daybreak {
+  0%, 65% { opacity: 1; }
+  100% { opacity: 0; }
+}
+@keyframes tunnel {
+  from { transform: translateZ(-600px) rotate(-90deg); opacity: .7; }
+  to { transform: translateZ(720px) rotate(80deg); opacity: .12; }
+}
+@keyframes orbit {
+  from { transform: rotate(100deg) scale(.6); opacity: .5; }
+  to { transform: rotate(-50deg) scale(1.5); opacity: .1; }
+}
+@keyframes fly {
+  0% { transform: translateZ(-720px) rotateX(78deg) rotateZ(-155deg); }
+  53% { transform: translateY(10%) rotateX(58deg) rotateZ(-20deg); }
+  76% { transform: rotateX(16deg) rotateZ(15deg); }
+  100% { transform: translateZ(810px) rotateZ(65deg); }
+}
+@keyframes bloom {
+  0%, 20% { transform: rotateX(-84deg); }
+  58%, 100% { transform: rotateX(-10deg); }
+}
+@keyframes heart {
+  0%, 30% { transform: rotateX(-85deg); }
+  65%, 100% { transform: rotateX(-26deg); }
+}
+@keyframes kindle {
+  0%, 25% { transform: scale(0); }
+  53% { transform: rotateZ(20deg) translateZ(calc(var(--size) * .18)) rotateX(-58deg); }
+  76% { transform: rotateZ(-15deg) translateZ(calc(var(--size) * .12)) rotateX(-16deg); }
+  100% { transform: rotateZ(-65deg) scale(0); }
+}

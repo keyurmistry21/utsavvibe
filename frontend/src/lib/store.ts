@@ -26,8 +26,10 @@ export type StoreProduct = {
 };
 
 async function get<T>(path: string, fresh = false): Promise<T | null> {
-  const res = await fetch(`${BACKEND}/api/store${path}`, fresh ? { cache: "no-store" } : { next: { revalidate: 15 } });
-  if (res.status === 404) return null;
+  const personalized = /^\/(markets\/|collections|blog|pages|gallery)/.test(path);
+  const token = personalized ? (await (await import("next/headers")).cookies()).get("uv_cust")?.value : "";
+  const res = await fetch(`${BACKEND}/api/store${path}`, personalized ? { cache:"no-store", headers:{cookie:"uv_cust="+encodeURIComponent(token ?? "")} } : fresh ? { cache: "no-store" } : { next: { revalidate: 15 } });
+  if (res.status === 403) return (path.endsWith("/products") ? [] : null) as T | null;
   if (!res.ok) throw new Error(`store api ${res.status}`);
   return res.json();
 }
@@ -61,8 +63,8 @@ export type FooterContent = {
   html: string; instagramUrl: string; whatsappUrl: string;
   addresses: string[]; addressFormat?: "html"; email: string; phone: string;
 };
-export type Site = { home?: HomeContent; soldBadge?: SoldBadgeCfg; headerLogo: string; footerLogo: string; publicUrl?: string; storeName: string; announcement: string; tagline: string; metaTitle: string; metaDescription: string; headerMenu: MenuItem[]; footerMenu: MenuItem[]; footerContent?: FooterContent; popup?: { enabled: boolean; title: string; text: string } & import("@/lib/opening").PopupSchedule };
-const defaultSite: Site = { headerLogo: "", footerLogo: "", storeName: "UtsavVibe", announcement: "", tagline: "Festive & devotional gifts for every celebration.", metaTitle: "", metaDescription: "", headerMenu: [{ label: "Shop", url: "/" }], footerMenu: [] };
+export type Site = { home?: HomeContent; soldBadge?: SoldBadgeCfg; favicon: string; headerLogo: string; footerLogo: string; publicUrl?: string; storeName: string; announcement: string; tagline: string; metaTitle: string; metaDescription: string; headerMenu: MenuItem[]; footerMenu: MenuItem[]; footerContent?: FooterContent; popup?: { enabled: boolean; title: string; text: string } & import("@/lib/opening").PopupSchedule };
+const defaultSite: Site = { favicon: "", headerLogo: "", footerLogo: "", storeName: "UtsavVibe", announcement: "", tagline: "Festive & devotional gifts for every celebration.", metaTitle: "", metaDescription: "", headerMenu: [{ label: "Shop", url: "/" }], footerMenu: [] };
 // never let a CMS hiccup take the whole storefront down: fall back to the defaults
 export const getSite = async (): Promise<Site> => {
   try { return { ...defaultSite, ...((await get<Site>("/site")) ?? {}) }; } catch { return defaultSite; }

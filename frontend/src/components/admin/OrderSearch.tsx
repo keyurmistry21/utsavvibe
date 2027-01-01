@@ -1,16 +1,25 @@
 "use client";
 
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
-import { orderFilterKeys, orderSearchFields, type OrderFilter, type OrderFilterKey, type OrderFilters } from "../../../../shared/orderSearchFilters";
+import { orderFilterKeys, orderSearchFields, type OrderFilter, type OrderFilterKey } from "../../../../shared/orderSearchFilters";
 
-export function OrderSearch({ query, filters, onQueryChange, onFilterChange, onClear }: {
+type SearchProps<K extends string> = {
   query: string;
-  filters: OrderFilters;
+  filters: Partial<Record<K, OrderFilter>>;
   onQueryChange: (value: string) => void;
-  onFilterChange: (key: OrderFilterKey, selection: OrderFilter | undefined) => void;
+  onFilterChange: (key: K, selection: OrderFilter | undefined) => void;
   onClear: () => void;
+};
+
+export function OrderSearch(props: SearchProps<OrderFilterKey>) {
+  return <FilterSearch {...props} keys={orderFilterKeys} fields={orderSearchFields} />;
+}
+
+export function FilterSearch<K extends string>({ query, filters, onQueryChange, onFilterChange, onClear, keys, fields }: SearchProps<K> & {
+  keys: readonly K[];
+  fields: Record<K, { label: string; options: readonly (readonly [string, string])[] }>;
 }) {
-  const [menu, setMenu] = useState<OrderFilterKey | "fields" | null>(null);
+  const [menu, setMenu] = useState<K | "fields" | null>(null);
   const [operator, setOperator] = useState<OrderFilter["operator"]>("is");
   const root = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLDivElement>(null);
@@ -18,7 +27,7 @@ export function OrderSearch({ query, filters, onQueryChange, onFilterChange, onC
   const menuId = useId();
   const field = menu && menu !== "fields" ? menu : null;
   const values = (field && filters[field]?.values) || [];
-  const selectedKeys = orderFilterKeys.filter((key) => !!filters[key]?.values.length);
+  const selectedKeys = keys.filter((key) => !!filters[key]?.values.length);
 
   useEffect(() => {
     if (!menu) return;
@@ -29,7 +38,7 @@ export function OrderSearch({ query, filters, onQueryChange, onFilterChange, onC
     return () => document.removeEventListener("pointerdown", dismiss);
   }, [menu]);
 
-  function openField(key: OrderFilterKey) {
+  function openField(key: K) {
     setOperator(filters[key]?.operator ?? "is");
     setMenu(key);
     requestAnimationFrame(() => panel.current?.querySelector<HTMLInputElement>('input[type="checkbox"]')?.focus());
@@ -57,7 +66,7 @@ export function OrderSearch({ query, filters, onQueryChange, onFilterChange, onC
       </svg>
       {selectedKeys.map((key) => {
         const filter = filters[key]!;
-        const definition = orderSearchFields[key];
+        const definition = fields[key];
         const text = [definition.label, filter.operator === "is_not" ? "is not" : "is", filter.values
           .map((value) => definition.options.find(([option]) => option === value)?.[1] ?? value).join(", ")].join(" ");
         return <span className="order-search-chip" key={key}>
@@ -76,17 +85,17 @@ export function OrderSearch({ query, filters, onQueryChange, onFilterChange, onC
     </div>
 
     {menu && <div className="order-search-popover" id={menuId} ref={panel} role="dialog"
-      aria-label={field ? orderSearchFields[field].label : "Choose an order filter"}>
+      aria-label={field ? fields[field].label : "Choose an order filter"}>
       {field ? <>
         <div className="order-search-menuhead">
           <button type="button" aria-label="Back to filter types" onClick={() => {
             setMenu("fields");
             requestAnimationFrame(() => panel.current?.querySelector<HTMLElement>("[data-order-filter-option]")?.focus());
           }}>‹</button>
-          <strong>{orderSearchFields[field].label}</strong>
+          <strong>{fields[field].label}</strong>
         </div>
-        <div className="order-search-options" role="group" aria-label={`${orderSearchFields[field].label} values`}>
-          {orderSearchFields[field].options.map(([value, label]) => <label className="order-search-option" key={value}>
+        <div className="order-search-options" role="group" aria-label={`${fields[field].label} values`}>
+          {fields[field].options.map(([value, label]) => <label className="order-search-option" key={value}>
             <input type="checkbox" checked={values.includes(value)} data-order-filter-option onChange={() => {
               const next = values.includes(value) ? values.filter((item) => item !== value) : [...values, value];
               onFilterChange(field, next.length ? { operator, values: next } : undefined);
@@ -100,8 +109,8 @@ export function OrderSearch({ query, filters, onQueryChange, onFilterChange, onC
           }}>{value === "is" ? "Is" : "Is not"}</button>)}
         </div>
       </> : <div className="order-search-menu">
-        {orderFilterKeys.map((key) => <button type="button" data-order-filter-option key={key}
-          onClick={() => openField(key)}>{orderSearchFields[key].label}<span aria-hidden="true">›</span></button>)}
+        {keys.map((key) => <button type="button" data-order-filter-option key={key}
+          onClick={() => openField(key)}>{fields[key].label}<span aria-hidden="true">›</span></button>)}
       </div>}
     </div>}
   </div>;

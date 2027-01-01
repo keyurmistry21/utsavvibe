@@ -1,7 +1,8 @@
 "use client";
 
+import { useAccess } from "./Access";
 import { CartReminder } from "./CartReminder";
-import { createContext, useCallback, useContext, useEffect, useState } from "react";
+import { createContext, useCallback, useContext, useState } from "react";
 
 export type CartLocation = { id: string; name: string };
 export type CartLine = {
@@ -12,7 +13,6 @@ export type CartLine = {
   pricingLocation?: CartLocation;
   inheritedLocation?: boolean;
 };
-type LegacyCart = { lines: CartLine[]; pricingLocation?: CartLocation | null };
 
 export function cartLineKey(line: Pick<CartLine, "variantId" | "pricingLocation">) {
   return JSON.stringify([line.variantId, line.pricingLocation?.id ?? null]);
@@ -21,7 +21,7 @@ export function cartLineKey(line: Pick<CartLine, "variantId" | "pricingLocation"
 type CartCtx = {
   lines: CartLine[];
   count: number;
-  add: (l: Omit<CartLine, "quantity">, qty?: number) => void;
+  add: (l: Omit<CartLine, "quantity">, qty?: number) => Promise<boolean>;
   clearPricingLocation: (key: string) => void;
   setQty: (key: string, qty: number) => void;
   clear: () => void;
@@ -37,57 +37,27 @@ function addLine(lines: CartLine[], line: CartLine) {
 }
 
 const Ctx = createContext<CartCtx | null>(null);
-// Cart is per market: variants and prices differ between markets, so don't mix them.
-const key = (market: string) => `cart:${market}`;
-
 export function CartProvider({ market, children }: { market: string; children: React.ReactNode }) {
-  const [lines, setLines] = useState<CartLine[]>([]);
-  const [added, setAdded] = useState(0);
-  const [ready, setReady] = useState(false);
-
-  useEffect(() => {
-    try {
-      const saved: LegacyCart | CartLine[] | null = JSON.parse(localStorage.getItem(key(market)) ?? "[]");
-      if (Array.isArray(saved)) {
-        setLines(saved);
-      } else if (Array.isArray(saved?.lines)) {
-        const location = saved.pricingLocation;
-        setLines(location ? saved.lines.map((line) => ({
-          ...line, pricingLocation: location, inheritedLocation: true,
-        })) : saved.lines);
-      }
-    } catch { setLines([]); }
-    setReady(true);
-  }, [market]);
-
-  useEffect(() => {
-    if (!ready) return;
-    try {
-      localStorage.setItem(key(market), JSON.stringify(lines));
-    } catch {}
-  }, [lines, ready, market]);
-
-  const add = useCallback<CartCtx["add"]>((line, qty = 1) => {
-    setAdded(n => n + 1);
-    setLines((current) => addLine(current, { ...line, quantity: qty }));
-  }, []);
-  const setQty = useCallback((lineKey: string, qty: number) => {
-    setLines((current) => qty <= 0
-      ? current.filter((entry) => cartLineKey(entry) !== lineKey)
-      : current.map((entry) => cartLineKey(entry) === lineKey ? { ...entry, quantity: Math.min(99, qty) } : entry));
-  }, []);
-  const clear = useCallback(() => setLines([]), []);
-  const replace = useCallback((items: CartLine[]) => {
-    setLines(items.reduce<CartLine[]>((current, line) => addLine(current, { ...line, quantity: Math.max(1, Math.min(99, line.quantity)) }), []));
-  }, []);
-  const clearPricingLocation = useCallback((lineKey: string) => {
-    setLines((current) => {
-      const line = current.find((entry) => cartLineKey(entry) === lineKey);
-      if (!line) return current;
-      return addLine(current.filter((entry) => entry !== line), { ...line, pricingLocation: undefined, inheritedLocation: undefined });
+  const {data,change} = useAccess();
+  const lines = data?.cart ?? [];
+  const [added,setAdded] = useState(0);
+  const add = useCallback<CartCtx["add"]>(async (line,quantity=1)=>{
+    const ok = await change("cart",items=>addLine(items,{...line,quantity}));
+    if(ok) setAdded(n=>n+1);
+    return ok;
+  },[change]);
+  const setQty = useCallback((key:string,qty:number)=>{
+    void change("cart",items=>items.flatMap(l=>cartLineKey(l)!==key ? [l] : qty<=0 ? [] : [{...l,quantity:Math.min(99,qty)}]));
+  },[change]);
+  const clear = useCallback(()=>{void change("cart",()=>[]);},[change]);
+  const replace = useCallback((items:CartLine[])=>{void change("cart",()=>items.reduce<CartLine[]>(addLine,[]));},[change]);
+  const clearPricingLocation = useCallback((key:string)=>{
+    void change("cart",items=>{
+      const line=items.find(l=>cartLineKey(l)===key);
+      return line ? addLine(items.filter(l=>l!==line),{...line,pricingLocation:undefined,inheritedLocation:undefined}) : items;
     });
-  }, []);
-
+  },[change]);
+  const ready = !!data && !data.access.denied.includes("cart");
   return <Ctx.Provider value={{ lines, count: lines.reduce((s, line) => s + line.quantity, 0), add, setQty, clear, replace, clearPricingLocation }}>{children}{ready && <CartReminder market={market} lines={lines} added={added} />}</Ctx.Provider>;
 }
 

@@ -2,20 +2,53 @@ import { NextResponse, type NextRequest } from "next/server";
 
 const backend = process.env.BACKEND_URL ?? "http://localhost:4000";
 
-// ---- 301 redirects from the old Shopify store (and any the admin adds under Online Store -> Redirects) ----
-// Shopify URLs have no market in them (/products/<handle>); ours do (/uk/products/<handle>), so they are sent to the visitor's
-// market (the uv_market cookie), else the first active market.
+// Admin redirects are permanent. Visitor-specific market redirects must stay temporary.
+type Market = { code: string; countries: string[] };
+
+function previewCountry(req: NextRequest) {
+  if (process.env.NODE_ENV !== "development") return null;
+  const country = req.nextUrl.searchParams.get("previewCountry")?.toUpperCase();
+  return country && /^[A-Z]{2}$/.test(country) ? country : null;
+}
+
+function marketForCountry(markets: Market[], country: string) {
+  const match = country ? markets.find(m => m.countries.includes(country)) : undefined;
+  return (match ?? markets.find(m => m.code === "UK") ?? markets[0])?.code.toLowerCase() ?? "uk";
+}
+
+async function visitorMarket(req: NextRequest, markets: Market[]) {
+  // Loopback requests do not carry the browser's public VPN address.
+  // Preview a country for one request without modifying the saved market.
+  const preview = previewCountry(req);
+  if (preview) return marketForCountry(markets, preview);
+  const saved = req.cookies.get("uv_market")?.value.toUpperCase();
+  const chosen = markets.find(m => m.code.toUpperCase() === saved);
+  if (chosen) return chosen.code.toLowerCase();
+  const ip = req.headers.get("x-forwarded-for")?.split(",")[0].trim() || req.headers.get("x-real-ip");
+  try {
+    const response = await fetch(backend + "/api/store/visitor-country", {
+      cache: "no-store", signal: AbortSignal.timeout(1500),
+      headers: ip ? { "x-forwarded-for": ip } : {},
+    });
+    if (response.ok) {
+      const { country } = await response.json();
+      return marketForCountry(markets, country);
+    }
+  } catch { /* Location unavailable. Keep the existing UK fallback. */ }
+  return marketForCountry(markets, "");
+}
+
 const POLICY_KEYS: Record<string, string> = { "refund-policy": "refund", "privacy-policy": "privacy", "terms-of-service": "terms", "shipping-policy": "shipping", "contact-information": "contact", "legal-notice": "legal" };
-let cache: { at: number; map: Map<string, string>; firstMarket: string } = { at: 0, map: new Map(), firstMarket: "uk" };
+let cache: { at: number; map: Map<string, string>; markets: Market[] } = { at: 0, map: new Map(), markets: [] };
 
 async function tables() {
   if (Date.now() - cache.at < 60_000) return cache;
   try {
     const [r, m] = await Promise.all([
       fetch(`${backend}/api/store/redirects`, { cache: "no-store", signal: AbortSignal.timeout(1500) }).then((x) => (x.ok ? (x.json() as Promise<[string, string][]>) : [])),
-      fetch(`${backend}/api/store/markets`, { cache: "no-store", signal: AbortSignal.timeout(1500) }).then((x) => (x.ok ? (x.json() as Promise<{ code: string }[]>) : [])),
+      fetch(`${backend}/api/store/markets`, { cache: "no-store", signal: AbortSignal.timeout(1500) }).then((x) => (x.ok ? (x.json() as Promise<Market[]>) : [])),
     ]);
-    cache = { at: Date.now(), map: new Map(r), firstMarket: (m[0]?.code ?? "UK").toLowerCase() };
+    cache = { at: Date.now(), map: new Map(r), markets: m };
   } catch {
     cache = { ...cache, at: Date.now() - 50_000 }; // API down: keep the old table and retry in ~10 s
   }
@@ -44,16 +77,42 @@ export async function proxy(req: NextRequest) {
 
   if (!path.startsWith("/api")) {
     if (req.method !== "GET" && req.method !== "HEAD") return NextResponse.next();
+    const [market, page="home"] = path.split("/").filter(Boolean).map(part=>decodeURIComponent(part).toLowerCase());
+    if (/^[a-z]{2}$/.test(market) && page !== "access-denied") {
+      const token = req.cookies.get("uv_cust")?.value ?? "";
+      const response = await fetch(backend+"/api/store/access",{cache:"no-store",headers:{cookie:"uv_cust="+encodeURIComponent(token)}});
+      if(!response.ok) return new NextResponse("Store temporarily unavailable",{status:503});
+      const access = await response.json();
+      if(access.blocked || access.denied.includes(page)){
+        const login = access.mode==="login" && !access.member;
+        return NextResponse.redirect(new URL("/"+market+(login?"/account":"/access-denied"),req.url));
+      }
+      return NextResponse.next();
+    }
     const t = await tables();
     const key = (path.replace(/\/+$/, "") || "/").toLowerCase();
     const custom = t.map.get(key);
-    const cookieMarket = req.cookies.get("uv_market")?.value?.toLowerCase();
-    const target = custom ?? shopifyTarget(key, /^[a-z]{2}$/.test(cookieMarket ?? "") ? cookieMarket! : t.firstMarket);
+    if (!custom && key !== "/" && !shopifyTarget(key, "uk")) return NextResponse.next();
+    // Let the browser opt into a public address lookup only on a local dev server.
+    const local = ["localhost","127.0.0.1","[::1]"].includes(req.nextUrl.hostname);
+    const forwarded = req.headers.get("x-forwarded-for")?.split(",")[0].trim() || req.headers.get("x-real-ip");
+    if (process.env.NODE_ENV === "development" && local && key === "/" && !custom && !previewCountry(req)
+      && (!forwarded || ["127.0.0.1","::1","::ffff:127.0.0.1"].includes(forwarded))) {
+      const headers = new Headers(req.headers);
+      headers.set("x-uv-local-market","1");
+      return NextResponse.next({request:{headers}});
+    }
+    const code = custom ? "" : await visitorMarket(req, t.markets);
+    const target = custom ?? (key === "/" ? "/" + code : shopifyTarget(key, code));
     if (!target) return NextResponse.next();
     const url = /^https:\/\//i.test(target) ? new URL(target) : new URL(target, req.nextUrl.origin);
     if (url.origin === req.nextUrl.origin && url.pathname === path) return NextResponse.next(); // never loop
     if (url.origin === req.nextUrl.origin) url.search = req.nextUrl.search;
-    return NextResponse.redirect(url, 301);
+    if (custom) return NextResponse.redirect(url, 301);
+    if (previewCountry(req)) url.searchParams.delete("previewCountry");
+    const redirect = NextResponse.redirect(url, 307);
+    redirect.headers.set("Cache-Control", "private, no-store");
+    return redirect;
   }
 
   const cookie = path.startsWith("/api/admin") || path.startsWith("/api/auth") ? "uv_session" : null;
@@ -65,4 +124,4 @@ export async function proxy(req: NextRequest) {
 }
 
 // API calls, plus only the page paths that can be old Shopify URLs or admin-defined redirects (so normal pages skip the proxy).
-export const config = { matcher: ["/api/:path*", "/((?!_next/|uploads/|admin(?:/|$)|favicon.ico|robots.txt|sitemap.xml|(?:uk|us|ca)(?:/|$)|p/|.*\\.[a-z0-9]+$).*)"] };
+export const config = { matcher: ["/uk/:path*", "/us/:path*", "/ca/:path*", "/api/:path*", "/((?!_next/|uploads/|admin(?:/|$)|favicon.ico|robots.txt|sitemap.xml|(?:uk|us|ca)(?:/|$)|p/|.*\\.[a-z0-9]+$).*)"] };

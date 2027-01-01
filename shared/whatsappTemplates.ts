@@ -1,5 +1,6 @@
 import { ElementType, parseDocument } from "htmlparser2";
 
+export const announcementFields = ["customer.first_name", "customer.name", "order.number", "store.name"] as const;
 export const restockFields = ["customer.greeting", "customer.first_name", "customer.name", "customer.email", "customer.phone", "product.name", "pickup.location", "store.name", "market"] as const;
 
 export const whatsappTemplateFields = [
@@ -16,6 +17,8 @@ export const usesWhatsAppPickupLink = (template: Pick<WhatsAppTemplate, "id" | "
 
 const signOff = "\n\n{{store.name}}";
 export const defaultWhatsAppTemplates: WhatsAppTemplate[] = [
+  { id: "announcement", name: "Existing order announcement", builtIn: true, modified: false,
+    body: "Hi {{customer.first_name}}, thank you for shopping with us! Reply to hear about our latest arrivals." + signOff },
   { id: "restock", name: "Bring It Back", builtIn: true, modified: false,
     body: "{{customer.greeting}} {{product.name}} is back in stock! Reply if you have any questions." + signOff },
   { id: "order", name: "Order reminder", builtIn: true, modified: false,

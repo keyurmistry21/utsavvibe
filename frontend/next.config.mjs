@@ -11,7 +11,7 @@ const csp = [
   "img-src 'self' data: blob: https:",
   "style-src 'self' 'unsafe-inline'",
   `script-src 'self' 'unsafe-inline' https://js.stripe.com${dev ? " 'unsafe-eval'" : ""}${ga ? " https://www.googletagmanager.com" : ""}${px ? " https://connect.facebook.net" : ""}`,
-  `connect-src 'self' https://api.stripe.com https://*.stripe-terminal-local-reader.net https://js.stripe.com${dev ? " ws: wss:" : ""}${ga ? " https://*.google-analytics.com https://*.analytics.google.com https://www.googletagmanager.com" : ""}${px ? " https://www.facebook.com https://connect.facebook.net" : ""}`,
+  `connect-src 'self' https://api.stripe.com https://*.stripe-terminal-local-reader.net https://js.stripe.com${dev ? " ws: wss: https://api.ipify.org" : ""}${ga ? " https://*.google-analytics.com https://*.analytics.google.com https://www.googletagmanager.com" : ""}${px ? " https://www.facebook.com https://connect.facebook.net" : ""}`,
   "font-src 'self' data:",
   "frame-src https://js.stripe.com", // Stripe Terminal (card reader) SDK
   "frame-ancestors 'none'",

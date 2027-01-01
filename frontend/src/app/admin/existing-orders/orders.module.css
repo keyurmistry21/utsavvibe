@@ -1,0 +1,21 @@
+.panel { min-width: 0; }
+.panel fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+.bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.panel .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.toolbar :global(.order-search) { flex: 1; min-width: 0; }
+.head { gap: 16px; padding-inline: 20px 16px; }
+.bar small, .row small { color: var(--muted); }
+.panel .row.row { grid-template-columns: 100px minmax(0,1.2fr) minmax(0,1.5fr) minmax(0,1fr) 95px; overflow-wrap: anywhere; }
+.row:not(.head) > span { display: grid; gap: 4px; min-width: 0; }
+.panel .row.row small, .panel .row.row b { white-space: normal; overflow: visible; }
+.panel .row.row :global(.chip) { justify-self: start; }
+.queue { max-height: 340px; overflow: auto; white-space: pre-line; }
+.queue a { text-decoration: underline; }
+@container (max-width: 790px) {
+  .panel .row.row { grid-template-columns: 1fr 2fr; align-items: start; }
+}
+@container (max-width: 480px) {
+  .panel .row.row { grid-template-columns: 1fr; gap: 8px; }
+}
+
+.panel .row.row:global(.has-chk) { padding-left: 48px; }

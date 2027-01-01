@@ -1,4 +1,5 @@
 "use client";
+import { useAccess } from "./Access";
 
 import { cartDevice } from "./CartReminder";
 import Link from "next/link";
@@ -32,6 +33,8 @@ async function post<T>(path: string, body: unknown): Promise<T> {
 }
 
 export function CartPage({ market, country, regions }: { market: string; country: string; regions: { code: string; name: string; taxRateBps: number }[] }) {
+  const {allowed,control,data} = useAccess();
+  const pay = allowed("checkout") && allowed("order") && allowed("prices");
   const { lines, setQty, count, replace, clearPricingLocation } = useCart();
   const [quoteResult, setQuoteResult] = useState<{ key: string; quote: Quote } | null>(null);
   const [recheck, setRecheck] = useState(0); // bump to ask the server for fresh stock
@@ -94,7 +97,7 @@ export function CartPage({ market, country, regions }: { market: string; country
   const quote = quoteResult?.key === quoteKey ? quoteResult.quote : null;
 
   useEffect(() => {
-    if (!quoteInput.items.length) return;
+    if (!quoteInput.items.length || !allowed("prices")) return;
     let active = true;
     setErr("");
     post<Quote>("/quote", quoteInput).then((result) => {
@@ -235,12 +238,12 @@ export function CartPage({ market, country, regions }: { market: string; country
                       <button type="button" className="cp-remove" onClick={() => clearPricingLocation(lineKey)}>Use market price</button>
                     )}
                     {st && !st.ok && <div className="cp-warn" role="alert">{st.available ? `Only ${st.available} available${st.pricingLocationName ? ` at ${st.pricingLocationName}` : ""}` : `Sold out${st.pricingLocationName ? ` at ${st.pricingLocationName}` : ""}. Remove it to continue.`}</div>}
-                    <button type="button" className="cp-remove" onClick={() => setQty(lineKey, 0)}>Remove</button>
+                    <button type="button" className="cp-remove" onClick={() => setQty(lineKey, 0)} {...control("remove")}>Remove</button>
                   </div>
                   <div className="cp-stepper" role="group" aria-label={`Quantity of ${l.title}`}>
-                    <button type="button" aria-label="Decrease" onClick={() => setQty(lineKey, l.quantity - 1)}>−</button>
+                    <button type="button" aria-label="Decrease" onClick={() => setQty(lineKey, l.quantity - 1)} {...control("remove")}>−</button>
                     <input type="number" min={1} max={cap ?? 99} disabled={!quote || cap === 0} value={l.quantity} onChange={(e) => stepTo(+e.target.value)} aria-label="Quantity" />
-                    <button type="button" aria-label="Increase" disabled={!quote || l.quantity >= (cap ?? 99)} onClick={() => stepTo(l.quantity + 1)}>+</button>
+                    <button type="button" aria-label="Increase" disabled={!quote || l.quantity >= (cap ?? 99)} onClick={() => stepTo(l.quantity + 1)} {...control("add")}>+</button>
                   </div>
                   <div className="cp-total">{q && quote ? money(q.unitPrice * l.quantity, quote.currency) : "…"}</div>
                 </div>
@@ -249,7 +252,7 @@ export function CartPage({ market, country, regions }: { market: string; country
             <Link href={`/${market}`} className="cp-continue">← Continue shopping</Link>
           </div>
 
-      <div className="card" id="cp-delivery">
+      {allowed("checkout") && <div className="card" id="cp-delivery">
         <h3 className="cp-h"><i>1</i>Your details</h3>
         <div className="row">
           <div className="field"><label htmlFor="co-name">Full name</label><input id="co-name" value={f.name} onChange={set("name")} autoComplete="name" {...val.props("name")} /><FieldError k="name" msg={val.err("name")} /></div>
@@ -270,7 +273,7 @@ export function CartPage({ market, country, regions }: { market: string; country
         <label className="consent"><input type="checkbox" checked={marketing} onChange={(e) => setMarketing(e.target.checked)} /> Email me a reminder if I don't finish checking out. Unsubscribe any time.</label>
         {issues.length > 0 && <div className="error" role="alert">{issues.some((x) => !x.available) ? `Sold out: ${issues.filter((x) => !x.available).map((x) => x.title).join(", ")}. ` : ""}{issues.some((x) => x.available) ? "Some items are not available in the quantity you chose. " : ""}<button className="link" type="button" onClick={fixCart}>{issues.some((x) => !x.available) ? "Remove sold-out items" : "Update my cart"}</button></div>}
         {err && <div className="error">{err}</div>}
-      </div>
+      </div>}
         </div>
 
         <aside className="cp-side">
@@ -303,7 +306,7 @@ export function CartPage({ market, country, regions }: { market: string; country
             </>}
           </div>
         )}
-        <div className="giftbox">
+        {allowed("coupon") && <div className="giftbox">
           {quote?.referral && <p className="giftok">Referral discount applied. Use your signed-in email. Applying another code or gift card replaces this offer.</p>}
           {discCode ? (
             <p className="giftok">Code <b>{quote?.discountCode ?? discCode}</b> applied{quote?.discountLabel ? ` (${quote.discountLabel})` : ""}. <button className="link" onClick={() => { setDiscCode(""); setDiscErr(""); }}>Remove</button></p>
@@ -316,7 +319,7 @@ export function CartPage({ market, country, regions }: { market: string; country
               {discErr && <div className="error" style={{ marginTop: 8 }}>{discErr}</div>}
             </>
           )}
-        </div>
+        </div>}
         <div className="giftbox">
           {quote && quote.amountDue < quote.total && !quote.giftCardApplied && !giftCode ? <p className="muted">Gift cards cannot be applied to prebook deposits.</p> : giftCode ? (
             <p className="giftok">Gift card applied{quote?.giftCardBalance != null ? ` (balance ${money(quote.giftCardBalance, quote.currency)})` : ""}. <button className="link" onClick={() => { setGiftCode(""); setGiftErr(""); }}>Remove</button></p>
@@ -332,6 +335,7 @@ export function CartPage({ market, country, regions }: { market: string; country
         </div>
         {issues.length > 0 && <div className="error" role="alert">{issues.some((x) => !x.available) ? `Sold out: ${issues.filter((x) => !x.available).map((x) => x.title).join(", ")}. ` : ""}{issues.some((x) => x.available) ? "Some items are not available in the quantity you chose. " : ""}<button className="link" type="button" onClick={fixCart}>{issues.some((x) => !x.available) ? "Remove sold-out items" : "Update my cart"}</button></div>}
         {err && <div className="error">{err}</div>}
+        {!pay ? (data?.access.mode==="hide" ? null : <button className="primary cp-pay" {...control(!allowed("checkout")?"checkout":!allowed("order")?"order":"prices")}>Checkout restricted</button>) : <>
         {quote && quote.amountDue > 0 && (
           <div className="cp-methods" role="radiogroup" aria-label="Payment method">
             {stripeJs && !quote?.referral && (
@@ -351,7 +355,7 @@ export function CartPage({ market, country, regions }: { market: string; country
         ) : (
           <button className="primary cp-pay" disabled={!quote || busy || issues.length > 0} onClick={checkout}>{busy ? "Please wait…" : quote && quote.giftCardApplied > 0 && quote.amountDue === 0 ? "Place order" : `Pay ${quote ? money(quote.amountDue, quote.currency) : ""} with Stripe`}</button>
         )}
-        <p className="trust muted">🔒 Secure payment on Stripe's page. Cards, Apple Pay, Google Pay and Link where available. We never see your card number.</p>
+        <p className="trust muted">🔒 Secure payment on Stripe's page. Cards, Apple Pay, Google Pay and Link where available. We never see your card number.</p></>}
           </div>
         </aside>
       </div>

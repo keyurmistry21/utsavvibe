@@ -1,4 +1,5 @@
 "use client";
+import { useAccess } from "./Access";
 
 import { usePrebook } from "./usePrebook";
 import { Restock } from "./Restock";
@@ -19,6 +20,7 @@ import { colourKey, colourSwatch } from "@/lib/colourSwatch";
 
 /** Variant chips, big animated price, quantity and one Add to cart button that flies the product to the cart icon. */
 export function AddToCart({ product, market, initialVariantId, scanned }: { product: StoreProduct; market: string; initialVariantId?: string; scanned?: boolean }) {
+  const {control,allowed} = useAccess();
   const { add, lines } = useCart();
   const { url: imageUrl, galleryUrl, set: showImage } = usePdpImage();
   const searchParams = useSearchParams();
@@ -170,7 +172,7 @@ export function AddToCart({ product, market, initialVariantId, scanned }: { prod
     } finally {
       adding.current = false;
     }
-    add({ variantId: v.id, title: v.title === "Default" ? product.title : `${product.title} — ${v.title}`, image: v.imageUrl ?? product.images[0]?.thumbUrl, pricingLocation: cartLocation }, qty);
+    if (!await add({ variantId: v.id, title: v.title === "Default" ? product.title : `${product.title} — ${v.title}`, image: v.imageUrl ?? product.images[0]?.thumbUrl, pricingLocation: cartLocation }, qty)) return;
     track("add_to_cart", { variant: v.id, qty, data: { currency: product.currency, value: (displayedPrice * qty) / 100, items: [{ item_id: v.id, item_name: product.title, price: displayedPrice / 100, quantity: qty }] } });
     setDone(true);
     setQty((q) => Math.max(1, Math.min(q, room - q))); // what is left to add now
@@ -240,7 +242,7 @@ export function AddToCart({ product, market, initialVariantId, scanned }: { prod
           <output key={qty}>{qty}</output>
           <button onClick={() => setQty((q) => Math.min(max, q + 1))} disabled={qty >= max || full} aria-label="One more">+</button>
         </div>
-        <button ref={btn} className={`pdx-add ${done ? "done" : ""}`} disabled={!can} onClick={addIt}><span>{label}</span></button></>}
+        <button ref={btn} className={`pdx-add ${done ? "done" : ""}`} disabled={!can} onClick={addIt} {...control(allowed("cart")?"add":"cart")}><span>{label}</span></button></>}
       </div>
       {done && <Link className="pdx-viewcart" href={`/${market}/cart`}>View cart<ArrowRight /></Link>}
 
@@ -255,7 +257,7 @@ export function AddToCart({ product, market, initialVariantId, scanned }: { prod
       {/* phones: the button follows you down the page */}
       <div className="pdx-sticky" aria-hidden={!can && !soldOut}>
         <div><small>{multi ? v.title : product.title}</small><b>{displayedPrice != null ? money(displayedPrice * qty, product.currency) : ""}</b></div>
-        {soldOut ? restock : <button className={`pdx-add ${done ? "done" : ""}`} disabled={!can} onClick={addIt}><span>{!v.inStock || liveOut ? "Sold out" : full ? "In your cart" : done ? "Added ✓" : percent ? "Prebook" : "Add to cart"}</span></button>}
+        {soldOut ? restock : <button className={`pdx-add ${done ? "done" : ""}`} disabled={!can} onClick={addIt} {...control(allowed("cart")?"add":"cart")}><span>{!v.inStock || liveOut ? "Sold out" : full ? "In your cart" : done ? "Added ✓" : percent ? "Prebook" : "Add to cart"}</span></button>}
       </div>
     </div>
   );

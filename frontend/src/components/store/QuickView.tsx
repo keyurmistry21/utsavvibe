@@ -1,4 +1,5 @@
 "use client";
+import { useAccess } from "./Access";
 
 import { usePrebook } from "./usePrebook";
 import { Restock } from "./Restock";
@@ -14,6 +15,7 @@ import { liveStock } from "@/lib/liveStock";
 
 // Pick a variant and add to cart without leaving the list.
 export function QuickView({ product: p, market, initialVariantId, onClose }: { product: StoreProduct; market: string; initialVariantId?: string; onClose: () => void }) {
+  const {control,allowed} = useAccess();
   const { add, lines } = useCart();
   const [live, setLive] = useState<Record<string, number | null>>({}); // live stock per variant (null = unlimited)
   const [note, setNote] = useState("");
@@ -61,7 +63,7 @@ export function QuickView({ product: p, market, initialVariantId, onClose }: { p
           )}
           <div className="qv-actions">
             {!(gone && v) &&
-            <button type="button" className="primary" disabled={full || displayedPrice == null} onClick={async () => {
+            <button type="button" className="primary" disabled={full || displayedPrice == null} {...control(allowed("cart")?"add":"cart")} onClick={async () => {
               if (!v || displayedPrice == null || adding.current) return;
               adding.current = true;
               setNote("");
@@ -90,7 +92,7 @@ export function QuickView({ product: p, market, initialVariantId, onClose }: { p
               } finally {
                 adding.current = false;
               }
-              add({ variantId: v.id, title: v.title === "Default" ? p.title : `${p.title} — ${v.title}`, image: v.imageUrl ?? p.images[0]?.thumbUrl, pricingLocation: cartLocation });
+              if (!await add({ variantId: v.id, title: v.title === "Default" ? p.title : `${p.title} — ${v.title}`, image: v.imageUrl ?? p.images[0]?.thumbUrl, pricingLocation: cartLocation })) return;
               setAdded(true);
               track("add_to_cart", { variant: v.id, qty: 1, data: { currency: p.currency, value: displayedPrice / 100, items: [{ item_id: v.id, item_name: p.title, price: displayedPrice / 100, quantity: 1 }] } });
             }}>{gone ? "Sold out" : full ? "All in your cart" : added ? "Added ✓" : percent ? "Prebook" : "Add to cart"}</button>}
