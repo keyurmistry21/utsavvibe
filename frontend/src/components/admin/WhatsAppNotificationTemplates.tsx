@@ -2,7 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 import { api } from "@/lib/api";
-import { restockFields, renderWhatsAppMessage, usesWhatsAppPickupLink, whatsappTemplateFields, type WhatsAppTemplate, type WhatsAppTemplateValues } from "../../../../shared/whatsappTemplates";
+import { announcementFields, restockFields, renderWhatsAppMessage, usesWhatsAppPickupLink, whatsappTemplateFields, type WhatsAppTemplate, type WhatsAppTemplateValues } from "../../../../shared/whatsappTemplates";
 import { Modal } from "./Modal";
 import { WhatsAppMessagePreview } from "./WhatsAppMessagePreview";
 import { useApi } from "./hooks";
@@ -60,7 +60,7 @@ function WhatsAppTemplateEditor({ template, onClose, onSaved }: { template: What
       {usesWhatsAppPickupLink({ id: template.id, body }) && <p className="muted">Each WhatsApp pickup invitation includes the customer’s private booking link. Use <code>{"{{pickup.booking_link}}"}</code> to choose where it appears.</p>}
       <details className="notification-details">
         <summary>Available placeholders</summary>
-        <div className="notification-fields">{(template.id === "restock" ? restockFields : whatsappTemplateFields).map((field) => <code key={field}>{`{{${field}}}`}</code>)}</div>
+        <div className="notification-fields">{(template.id === "announcement" ? announcementFields : template.id === "restock" ? restockFields : whatsappTemplateFields).map((field) => <code key={field}>{`{{${field}}}`}</code>)}</div>
       </details>
       {body.trim() && <details className="notification-details">
         <summary>Preview with sample details</summary>

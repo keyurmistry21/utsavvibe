@@ -32,6 +32,7 @@ export const icons = {
 export const links = [
   { href: "/admin", label: "Home", icon: icons.home, perm: "" },
   { href: "/admin/orders", label: "Orders", icon: icons.orders, perm: "orders.view" },
+  { href: "/admin/existing-orders", label: "Existing Orders", icon: icons.orders, perm: "orders.view" },
   { href: "/admin/sell", label: "Sell in store", icon: icons.cart, perm: "orders.create" },
   { href: "/admin/products", label: "Products", icon: icons.products, perm: "products.view" },
   { href: "/admin/inventory", label: "Inventory", icon: icons.box, perm: "products.view" },
@@ -97,6 +98,7 @@ export const settingsLinks = [
   { href: "/admin/settings/bring-it-back", label: "Bring is back", icon: icons.cart, perm: "settings.manage" },
   { href: "/admin/settings/referrals", label: "Refer & Earn", icon: icons.customers, perm: "settings.manage" },
   { href: "/admin/settings/prebook", label: "Prebook", icon: icons.cart, perm: "settings.manage" },
+  { href: "/admin/settings/customer-permissions", label: "Customer permissions", icon: icons.customers, perm: "settings.manage" },
   { href: "/admin/settings/checkout", label: "Checkout and tax", icon: icons.cart, perm: "settings.manage" },
   { href: "/admin/settings/apps", label: "Apps and API", icon: icons.key, perm: "integrations.manage" },
   { href: "/admin/settings/security", label: "Security", icon: icons.shield, perm: "" },

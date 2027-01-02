@@ -1,0 +1,152 @@
+/* Native timelines track the scroll position in both directions. */
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .story :global(.th-prebook) {
+      position: relative;
+      background: linear-gradient(transparent, #fff9ef 120px, #fff9ef 60%, transparent);
+      padding-top: 110px;
+    }
+    .story :global(section:not(.th-hero) .th-title) {
+      animation: lift linear both;
+      animation-timeline: view();
+      animation-range: entry 0% cover 44%;
+    }
+    .story :global(:where(.th-addr-card, .th-card2, .th-why-card, .pcard-wrap, .th-family-gallery img, .th-testi-card, .th-faq-list details)) {
+      --dir: 1;
+      animation: deal linear both;
+      animation-timeline: view();
+      animation-range: cover 0% cover 100%;
+    }
+    .story :global(:where(.th-addr-card, .th-card2, .th-why-card, .pcard-wrap, .th-family-gallery img, .th-testi-card, .th-faq-list details):nth-child(even)) {
+      --dir: -1;
+      animation-range: cover 4% cover 96%;
+    }
+    .story :global(.th-card2) { animation-name: invitation; }
+    .story :global(.th-why-card) { animation-name: wheel; }
+    .story :global(.th-shop .pcard-wrap) { animation-name: shelf; }
+    .story :global(.th-family-gallery img) { animation-name: scatter; }
+    .story :global(.th-testi-carousel) { view-timeline: --reviews block; }
+    .story :global(.th-testi-card) {
+      animation-name: letter;
+      animation-timeline: --reviews;
+    }
+    .story :global(.th-faq-list details) { animation-name: drawer; }
+    .story :global(.th-show) {
+      view-timeline: --collection block;
+      overflow: clip;
+    }
+    .story :global(.th-show-in) { --dir: 1; }
+    .story :global(.th-show.rev .th-show-in) { --dir: -1; }
+    .story :global(.th-show .th-show-imgs),
+    .story :global(.th-show .th-show-copy) {
+      animation: exhibit linear both;
+      animation-timeline: --collection;
+      animation-range: cover 0% cover 100%;
+    }
+    .story :global(.th-show .th-show-copy) { animation-name: copy; }
+    @media (min-width: 861px) and (min-height: 660px) {
+      .story :global(.th-show) { min-height: 148svh; margin-top: 0; }
+      .story :global(.th-show-in) { position: sticky; top: 0; min-height: 100svh; }
+      .story :global(.th-show-imgs) { max-width: 78svh; }
+      .story :global(.th-show .th-show-imgs),
+      .story :global(.th-show .th-show-copy) { animation-range: cover 14% cover 86%; }
+    }
+    .story :global(.cw-strip) { view-timeline: --photos block; }
+    .story :global(.cw-strip .cw-run) {
+      animation: film linear both;
+      animation-timeline: --photos;
+      animation-range: cover;
+      scale: 1;
+      rotate: none;
+    }
+    .story :global(.cw-strip .cw-track:hover .cw-run) { animation-play-state: running; }
+    @media (max-width: 860px), (max-height: 659px) {
+      .story :global(.th-show .th-show-copy) {
+        animation-timeline: view();
+        animation-range: cover -10% cover 110%;
+      }
+      .story :global(.th-show .th-show-imgs) {
+        animation-timeline: view();
+      }
+    }
+    .story :global(.th-celebrate) {
+      view-timeline: --lights block;
+      overflow: clip;
+    }
+    .story :global(.th-celebrate)::before,
+    .story :global(.th-celebrate)::after {
+      --dir: 1;
+      animation: light linear both;
+      animation-timeline: --lights;
+      animation-range: cover;
+    }
+    .story :global(.th-celebrate)::after { --dir: -1; }
+    .story :global(.th-celebrate .tbtn) {
+      animation: lift linear both;
+      animation-timeline: --lights;
+      animation-range: cover 15% cover 48%;
+    }
+    .story :global(:is(.th-card2, .pcard-wrap, .th-faq-list details, .th-show-copy):focus-within) {
+      animation: none;
+    }
+  }
+}
+@keyframes lift {
+  from { transform: perspective(750px) translateZ(-400px) rotateX(-70deg); opacity: .15; }
+  to { transform: perspective(750px) translateZ(0) rotateX(0deg); opacity: 1; }
+}
+@keyframes deal {
+  0% { translate: calc(var(--dir) * 45%) 20%; rotate: calc(var(--dir) * 22deg); scale: .6; }
+  37%, 68% { translate: 0; rotate: 0deg; scale: 1; }
+  100% { translate: 0 -8%; rotate: x -45deg; scale: .8; }
+}
+@keyframes invitation {
+  0% { translate: calc(var(--dir) * 42%) 12%; rotate: calc(var(--dir) * 16deg); scale: .55; }
+  42%, 65% { translate: 0; rotate: 0deg; scale: 1; }
+  100% { translate: calc(var(--dir) * -25%) 0; rotate: calc(var(--dir) * -14deg); scale: .82; }
+}
+@keyframes wheel {
+  0% { transform: perspective(850px) rotateY(calc(var(--dir) * 86deg)) translateZ(-140px); }
+  40%, 65% { transform: perspective(850px) rotateY(var(--yaw, 0deg)) rotateX(var(--pitch, 0deg)); }
+  100% { transform: perspective(850px) rotateX(-65deg) translateZ(-80px); }
+}
+@keyframes exhibit {
+  0% { translate: calc(var(--dir) * -46%) 0; scale: 1.45; rotate: calc(var(--dir) * -14deg); }
+  40%, 63% { translate: 0; scale: 1; rotate: 0deg; }
+  100% { translate: calc(var(--dir) * 30%) -12%; scale: .68; rotate: calc(var(--dir) * 16deg); }
+}
+@keyframes copy {
+  0%, 10% { transform: perspective(900px) translateZ(-480px) rotateY(calc(var(--dir) * -70deg)); opacity: .1; }
+  38%, 70% { transform: none; opacity: 1; }
+  100% { transform: translateX(calc(var(--dir) * -25%)); opacity: .25; }
+}
+@keyframes shelf {
+  0% { rotate: x 72deg; scale: .45; translate: 0 15%; }
+  38%, 72% { rotate: x 0deg; scale: 1; translate: 0; }
+  100% { rotate: x -42deg; scale: .78; translate: 0 -6%; }
+}
+@keyframes scatter {
+  0% { translate: calc(var(--dir) * 62%) 12%; rotate: calc(var(--dir) * 40deg); scale: .52; }
+  43%, 60% { translate: 0; rotate: 0deg; scale: 1; }
+  100% { translate: calc(var(--dir) * -35%) -5%; rotate: calc(var(--dir) * -25deg); scale: .7; }
+}
+@keyframes film {
+  0% { transform: translateX(0) skewY(-2deg); }
+  50% { transform: translateX(-25%); }
+  100% { transform: translateX(-50%) skewY(2deg); }
+}
+@keyframes light {
+  0% { transform: perspective(700px) translateX(calc(var(--dir) * 180%)) translateZ(-400px) rotate(-55deg); }
+  42%, 58% { transform: perspective(700px) translateZ(0); }
+  100% { transform: perspective(700px) translateX(calc(var(--dir) * -80%)) translateZ(240px); }
+}
+@keyframes letter {
+  0% { transform: perspective(700px) rotateX(-85deg); }
+  40%, 65% { transform: perspective(700px) rotateX(0deg); }
+  100% { transform: perspective(700px) rotateX(65deg); }
+}
+@keyframes drawer {
+  0% { translate: calc(var(--dir) * 30%) 0; scale: .76; opacity: .2; }
+  36%, 80% { translate: 0; scale: 1; opacity: 1; }
+  100% { translate: -6% 0; scale: .93; opacity: .7; }
+}

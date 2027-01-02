@@ -1,3 +1,5 @@
+import { basket } from "./basket.js";
+import { accessAdmin, enforceAccess } from "./customerAccess.js";
 import "dotenv/config";
 import express from "express";
 import type { ErrorRequestHandler } from "express";
@@ -65,6 +67,8 @@ app.use("/api/store/quote", rateLimit({ windowMs: 60_000, max: 90 }));
 app.use("/api/store/feeds", rateLimit({ windowMs: 60_000, max: 60 }));
 app.use("/api/store", rateLimit({ windowMs: 60_000, max: 600 }));
 app.use("/api/admin", rateLimit({ windowMs: 60_000, max: 900 }));
+app.use("/api/store", enforceAccess);
+app.use("/api/store/basket", basket);
 app.use("/api/store/feeds", feedsRouter);
 app.use("/api/store/account", accountRouter);
 app.use("/api/store/reviews", reviewsPublicRouter);
@@ -75,6 +79,8 @@ app.use("/api/admin", requireAdmin);
 app.use("/api/admin/markets", guard({ readOpen: true, write: ["markets.manage"] }), marketsRouter);
 // browsing products/customers is also needed to build a draft order, so orders.manage may read them
 app.use("/api/admin/products", guard({ read: ["products.view", "orders.manage", "orders.create"], write: ["products.manage"] }), productsRouter);
+import { existingOrders } from "./routes/existingOrders.js";
+app.use("/api/admin/existing-orders", guard({ read: ["orders.view"], write: ["orders.manage"] }), existingOrders);
 app.use("/api/admin/orders", guard({ read: ["orders.view"], write: ["orders.manage"] }), ordersRouter);
 app.use("/api/admin/customers", guard({ read: ["customers.view", "orders.manage", "orders.create"], write: ["customers.manage", "customers.create", "orders.manage", "orders.create"] }), customersRouter);
 app.use("/api/admin/integrations/api-keys", guard({ write: ["integrations.manage"] }));
@@ -92,6 +98,7 @@ app.use("/api/admin/reviews", guard({ read: ["reviews.view"], write: ["reviews.m
 app.use("/api/admin/campaigns", guard({ read: ["marketing.view", "integrations.manage"], write: ["integrations.manage"] }), campaignsRouter);
 app.use("/api/admin/terminal", guard({ read: ["orders.manage", "orders.create"], write: ["orders.manage", "orders.create"] }), terminalRouter);
 app.use("/api/admin/drafts", guard({ read: ["orders.view", "orders.create"], write: ["orders.manage", "orders.create"] }), draftsRouter);
+app.use("/api/admin/customer-access", guard({ read: ["settings.manage"], write: ["settings.manage"] }), accessAdmin);
 app.use("/api/admin/settings", guard({ readOpen: true, write: ["settings.manage"] }), settingsRouter);
 app.use("/api/admin/pickup-appointments", guard({ write: ["appointments.view"] }), pickupAdminRouter);
 app.use("/api/admin/online-store", guard({ read: ["online_store.view", "online_store.manage"], write: ["online_store.manage"] }), onlineStoreRouter);

@@ -1,5 +1,10 @@
+import { isIP } from "node:net";
 import type { Request } from "express";
 import geoip from "geoip-lite";
+
+export function localCountry(ip:unknown) {
+  return typeof ip === "string" && isIP(ip) ? geoip.lookup(ip)?.country ?? "" : "";
+}
 
 // Visitor location for the reports. Offline lookup (no third party sees the visitor); the IP is used once and never stored.
 export function geoOf(req: Request) {

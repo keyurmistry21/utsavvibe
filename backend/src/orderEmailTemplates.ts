@@ -39,6 +39,8 @@ const confirmationStepsHtml = Object.entries(confirmationSteps).map(([section, c
 const legacyNextStepsBlock = /<div>\s*\{\{\s*confirmation\.next_steps\s*\}\}\s*<\/div>/gi;
 
 const defaults: Template[] = [
+  { id: "announcement", name: "Existing order announcement", subject: "News from {{store.name}}",
+    body: "<p>Hi {{customer.first_name}},</p><p>Thank you for shopping with us! Reply to hear about our latest arrivals.</p><p>{{store.name}}</p>" },
   { id: "restock", name: "Bring It Back", subject: "{{product.name}} is back in stock",
     body: "<p>{{customer.greeting}}</p><p>You asked us to let you know when <strong>{{product.name}}</strong> was available again. It's back in stock!</p><p>Reply if you have any questions.</p><p>{{store.name}}</p>" },
   {

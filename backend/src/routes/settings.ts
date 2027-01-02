@@ -1,7 +1,7 @@
 import { restockLimit } from "../../../shared/restock.js";
 import { restockEmail, restockValues } from "../restockNotifications.js";
-import { restockFields, invalidWhatsAppPlaceholder, renderWhatsAppTemplate } from "../../../shared/whatsappTemplates.js";
-import { restockWhatsAppInput } from "../orderWhatsAppTemplates.js";
+import { announcementFields, restockFields, invalidWhatsAppPlaceholder, renderWhatsAppTemplate } from "../../../shared/whatsappTemplates.js";
+import { announcementInput, restockWhatsAppInput } from "../orderWhatsAppTemplates.js";
 import { activeLocationsForMarket } from "../stock.js";
 import { Router } from "express";
 import { randomUUID } from "node:crypto";
@@ -63,13 +63,13 @@ settingsRouter.post("/email-test", async (req, res) => {
   res.json({ sent: true, to: user.email });
 });
 
-const emailTemplateInput = (restock = false) => z.object({
+const emailTemplateInput = (restock = false, announcement = false) => z.object({
   name: z.string().trim().min(1).max(100),
   subject: z.string().trim().min(1).max(200),
   body: z.string().trim().min(1).max(12000),
 }).superRefine((value, ctx) => {
   for (const field of ["subject", "body"] as const) {
-    const key = restock ? invalidWhatsAppPlaceholder(value[field], restockFields) : invalidTemplateField(value[field]);
+    const key = announcement ? invalidWhatsAppPlaceholder(value[field], announcementFields) : restock ? invalidWhatsAppPlaceholder(value[field], restockFields) : invalidTemplateField(value[field]);
     if (key) ctx.addIssue({ code: "custom", path: [field], message: `Unknown placeholder {{${key}}}` });
   }
 });
@@ -84,6 +84,10 @@ settingsRouter.get("/notification-templates/:id/preview", async (req, res) => {
   const template = await getOrderEmailTemplate(req.params.id);
   if (!template) return void res.status(404).json({ error: "Template not found" });
   res.setHeader("Cache-Control", "no-store");
+  if (template.id === "announcement") {
+    const { announcementEmail } = await import("../announcement.js");
+    return void res.json({ to: "avery@example.test", ...announcementEmail(template, { name: "Avery Patel", number: "#1001" }), attachment: null });
+  }
   if (template.id === "restock") {
     const to = "avery@example.test";
     const values = restockValues({ email: to, phone: "+14165550142", productName: "Silk scarf - Blue", market: "CA", locationName: "Toronto" }, "Avery Patel");
@@ -101,7 +105,7 @@ settingsRouter.post("/notification-templates", async (req, res) => {
 
 settingsRouter.put("/notification-templates/:id", async (req, res) => {
   const id = req.params.id;
-  const data = emailTemplateInput(id === "restock").parse(req.body);
+  const data = emailTemplateInput(id === "restock", id === "announcement").parse(req.body);
   if (isBuiltInTemplate(id)) {
     await prisma.orderEmailTemplate.upsert({ where: { id }, update: data, create: { id, ...data } });
   } else if (!(await prisma.orderEmailTemplate.updateMany({ where: { id }, data })).count) {
@@ -136,7 +140,7 @@ settingsRouter.post("/whatsapp-notification-templates", async (req, res) => {
 
 settingsRouter.put("/whatsapp-notification-templates/:id", async (req, res) => {
   const id = whatsAppTemplateId.parse(req.params.id);
-  const data = (id === "restock" ? restockWhatsAppInput : whatsAppTemplateInput).parse(req.body);
+  const data = (id === "announcement" ? announcementInput : id === "restock" ? restockWhatsAppInput : whatsAppTemplateInput).parse(req.body);
   if (!await updateOrderWhatsAppTemplate(id, data)) return void res.status(404).json({ error: "Template not found" });
   await audit(req, "order_whatsapp_template_updated", data.name);
   res.json({ id, ...data });

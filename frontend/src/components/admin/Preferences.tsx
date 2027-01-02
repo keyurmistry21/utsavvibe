@@ -24,14 +24,14 @@ import { MenuCard, urlErr, type Item, type Sugg } from "./Menus";
 import { Switch } from "./Switch";
 
 type LogoSlot = keyof typeof defaultStorefrontLogos;
-const logoFields = { headerLogo: "Header logo image", footerLogo: "Footer logo image" } as const;
+const logoFields = { favicon: "Favicon (browser tab icon)", headerLogo: "Header logo image", footerLogo: "Footer logo image" } as const;
 function localDateTime(iso: string) {
   const date = new Date(iso);
   return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 }
 
-const SECTIONS = [["pf-store", "Storefront"], ["pf-logos", "Logos"], ["pf-home", "Home page"], ["pf-sold", "Sold badge"], ["pf-seo", "Search results"], ["pf-popup", "Pop-up"], ["pf-header", "Header menu"], ["pf-footer", "Footer menu"]] as const;
-const logoSlots = ["headerLogo", "footerLogo"] as const;
+const SECTIONS = [["pf-store", "Storefront"], ["pf-logos", "Logos & favicon"], ["pf-home", "Home page"], ["pf-sold", "Sold badge"], ["pf-seo", "Search results"], ["pf-popup", "Pop-up"], ["pf-header", "Header menu"], ["pf-footer", "Footer menu"]] as const;
+const logoSlots = ["headerLogo", "footerLogo", "favicon"] as const;
 const footerLinks = [["instagramUrl", "Instagram link"], ["whatsappUrl", "WhatsApp link"]] as const;
 const footerHtmlLimit = 12_000;
 const emptyFooter: FooterContent = { html: "", instagramUrl: "", whatsappUrl: "", addresses: [], email: "", phone: "" };
@@ -43,7 +43,7 @@ const socialLinkError = (value: string) => {
     : "");
 };
 
-type Prefs = { home: HomeContent; soldBadge: SoldBadgeCfg; headerLogo: string; footerLogo: string; storeName: string; announcement: string; tagline: string; metaTitle: string; metaDescription: string; publicUrl: string; headerMenu: Item[]; footerMenu: Item[]; footerContent: FooterContent; popup: { enabled: boolean; title: string; text: string } & import("@/lib/opening").PopupSchedule };
+type Prefs = { home: HomeContent; soldBadge: SoldBadgeCfg; favicon: string; headerLogo: string; footerLogo: string; storeName: string; announcement: string; tagline: string; metaTitle: string; metaDescription: string; publicUrl: string; headerMenu: Item[]; footerMenu: Item[]; footerContent: FooterContent; popup: { enabled: boolean; title: string; text: string } & import("@/lib/opening").PopupSchedule };
 
 export function Preferences() {
   const { markets, market } = useAdminMarket();
@@ -199,7 +199,7 @@ export function Preferences() {
   const host = p ? (p.publicUrl.trim() || "utsavvibe.com").replace(/^https?:\/\//, "").replace(/\/$/, "") : "";
   const title = p ? (p.metaTitle.trim() || p.storeName) : "";
   const savedPrefs = saved<Prefs>();
-  const dirtyTag = (id: string) => (id === "pf-home" && p && data && JSON.stringify(p.home) !== JSON.stringify(data.home ?? { slides: [], showcases: [] })) || (id === "pf-sold" && p && data && JSON.stringify(p.soldBadge) !== JSON.stringify(data.soldBadge)) || (id === "pf-store" && p && data && (p.storeName !== data.storeName || p.tagline !== data.tagline || p.publicUrl !== data.publicUrl || p.announcement !== data.announcement)) || (id === "pf-logos" && p && data && (p.headerLogo !== data.headerLogo || p.footerLogo !== data.footerLogo)) || (id === "pf-seo" && p && data && (p.metaTitle !== data.metaTitle || p.metaDescription !== data.metaDescription)) || (id === "pf-popup" && p && data && JSON.stringify(p.popup) !== JSON.stringify(data.popup)) || (id === "pf-header" && p && data && JSON.stringify(p.headerMenu) !== JSON.stringify(data.headerMenu)) || (id === "pf-footer" && p && savedPrefs && (JSON.stringify(p.footerMenu) !== JSON.stringify(savedPrefs.footerMenu) || JSON.stringify(p.footerContent) !== JSON.stringify(savedPrefs.footerContent)));
+  const dirtyTag = (id: string) => (id === "pf-home" && p && data && JSON.stringify(p.home) !== JSON.stringify(data.home ?? { slides: [], showcases: [] })) || (id === "pf-sold" && p && data && JSON.stringify(p.soldBadge) !== JSON.stringify(data.soldBadge)) || (id === "pf-store" && p && data && (p.storeName !== data.storeName || p.tagline !== data.tagline || p.publicUrl !== data.publicUrl || p.announcement !== data.announcement)) || (id === "pf-logos" && p && data && (p.favicon !== data.favicon || p.headerLogo !== data.headerLogo || p.footerLogo !== data.footerLogo)) || (id === "pf-seo" && p && data && (p.metaTitle !== data.metaTitle || p.metaDescription !== data.metaDescription)) || (id === "pf-popup" && p && data && JSON.stringify(p.popup) !== JSON.stringify(data.popup)) || (id === "pf-header" && p && data && JSON.stringify(p.headerMenu) !== JSON.stringify(data.headerMenu)) || (id === "pf-footer" && p && savedPrefs && (JSON.stringify(p.footerMenu) !== JSON.stringify(savedPrefs.footerMenu) || JSON.stringify(p.footerContent) !== JSON.stringify(savedPrefs.footerContent)));
 
   return (
     <>
@@ -246,18 +246,18 @@ export function Preferences() {
             </section>
 
             <section id="pf-logos" className="card pf-sec">
-              <header><h3>Storefront logos</h3><p>JPG, PNG, WebP or GIF up to 5 MB. Save to update the storefront.</p></header>
+              <header><h3>Storefront logos and favicon</h3><p>JPG, PNG, WebP or GIF up to 5 MB. For the favicon, use a square image, ideally 512 x 512 pixels. Save to update the storefront.</p></header>
               <div className="pf-logos">
                 {logoSlots.map((slot) => (
                   <div className="pf-logo" key={slot}>
                     <label className="pf-logo-h" htmlFor={slot}>{logoFields[slot]}</label>
                     <label htmlFor={slot} className={`pf-logo-pad ${slot === "footerLogo" ? "dark" : ""} ${uploading === slot ? "busy" : ""}`} onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); const file = e.dataTransfer.files?.[0]; if (file && !busy) void uploadLogo(slot, file); }}>
-                      <img src={p[slot] || defaultStorefrontLogos[slot]} alt={`${logoFields[slot]} preview`} />
+                      <img style={slot === "favicon" ? { width: 48, height: 48, objectFit: "contain" } : undefined} src={p[slot] || defaultStorefrontLogos[slot]} alt={`${logoFields[slot]} preview`} />
                       <span className="pf-logo-over">{uploading === slot ? "Uploading…" : "Click or drop an image to replace"}</span>
                     </label>
                     <div className="pf-logo-act">
                       <input id={slot} type="file" accept="image/jpeg,image/png,image/webp,image/gif" hidden disabled={busy} onChange={(event) => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ""; if (file) void uploadLogo(slot, file); }} />
-                      <span className="muted">{p[slot] ? "Custom logo" : "Default logo"}</span>
+                      <span className="muted">{p[slot] ? "Custom" : "Default"} {slot === "favicon" ? "favicon" : "logo"}</span>
                       {p[slot] && <button type="button" disabled={busy} onClick={() => { setMsg(null); setP((current) => current && { ...current, [slot]: "" }); }}>Use default</button>}
                     </div>
                   </div>

@@ -1,0 +1,160 @@
+.stage {
+  margin: 0 auto 48px;
+  max-width: 1020px;
+  container-type: inline-size;
+}
+.camera {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  padding: 10cqw 0 3cqw;
+  perspective: 1150px;
+  background: radial-gradient(ellipse at 50% 48%, #ffcf7877, transparent 69%);
+}
+.world {
+  width: 84%;
+  aspect-ratio: 3;
+  display: flex;
+  transform-style: preserve-3d;
+  transform: rotateX(48deg);
+}
+.panel {
+  position: relative;
+  width: 33.333%;
+  transform-style: preserve-3d;
+  background: url("./map.svg") center / 300% 100%;
+  box-shadow: inset 0 0 0 2px #fff3cc, 0 5px #cd803d, 0 9px #a85924, 0 24px 30px #80300e44;
+}
+.panel:first-child { background-position: left; transform-origin: right; }
+.panel:last-child { background-position: right; transform-origin: left; }
+.street {
+  position: absolute;
+  inset: 28% 0 32%;
+  background: url("./road.svg") center / 100% 100% no-repeat;
+}
+.town, .marker {
+  position: absolute;
+  transform-origin: bottom;
+  transform: rotateX(-48deg);
+}
+.town {
+  left: 8%;
+  bottom: 66%;
+  width: 29%;
+  height: 30%;
+  display: flex;
+  align-items: end;
+  gap: 8%;
+}
+.panel:nth-child(2) .town { left: 60%; height: 23%; }
+.panel:last-child .town { left: 5%; height: 19%; }
+.town i {
+  width: 28%;
+  height: 65%;
+  background: repeating-linear-gradient(#fff0bc 0 10%, #c9693e 10% 18%);
+  box-shadow: 0.6cqw -0.3cqw #a64728;
+  border-top: .6cqw solid #ba451e;
+}
+.town i:nth-child(2) { height: 100%; }
+.town i:last-child { height: 44%; }
+.marker {
+  bottom: 42%;
+  left: 36%;
+  width: 28%;
+  aspect-ratio: 1;
+}
+.marker b {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  position: relative;
+  color: white;
+  font-size: 3.3cqw;
+  text-shadow: 0 2px 3px #86200e;
+}
+.marker b::before {
+  content: "";
+  position: absolute;
+  inset: 8%;
+  z-index: -1;
+  border-radius: 50% 50% 6% 50%;
+  transform: rotate(45deg);
+  background: radial-gradient(circle at 22% 40%, #ffbb43, #ff620a 52%, #b62307);
+  box-shadow: inset 0 0 0 .28cqw #ffe399, .45cqw .45cqw #973510;
+}
+.places {
+  list-style: none;
+  margin: 4cqw 0 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 16px;
+  width: 100%;
+}
+.places li {
+  padding: 16px;
+  background: #fffbf3;
+  border: 1px solid #ebbd80;
+  border-radius: 20px;
+  box-shadow: 0 4px #ce853d, 0 13px 20px #a24a171c;
+  line-height: 1.5;
+  text-align: center;
+  color: #492710;
+}
+.places span {
+  display: inline-grid;
+  place-items: center;
+  margin-bottom: 6px;
+  width: 1.6em;
+  height: 1.6em;
+  border-radius: 50%;
+  background: #b94309;
+  color: white;
+  font-weight: 700;
+}
+.places small { display: block; color: #984110; }
+@container (max-width: 660px) {
+  .places { grid-template-columns: 1fr; gap: 10px; }
+  .places li { padding: 9px; font-size: 14px; }
+  .world { width: 93%; }
+}
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) and (min-height: 560px) {
+    .stage { height: 182svh; view-timeline: --atlas block; }
+    .camera { position: sticky; top: 0; min-height: 100svh; box-sizing: border-box; padding: 0; overflow: clip; }
+    .world { animation-name: approach; }
+    .panel:first-child { animation-name: west; }
+    .panel:last-child { animation-name: east; }
+    .marker { animation-name: land; }
+    .town { animation-name: rise; }
+    .places { animation-name: reveal; }
+    .world, .panel, .marker, .town, .places {
+      animation-timeline: --atlas;
+      animation-timing-function: linear;
+      animation-fill-mode: both;
+      animation-range: entry 32% contain 78%;
+    }
+    .town { animation-range: contain 10% contain 42%; }
+    .marker { animation-range: contain 24% contain 48%; }
+    .panel:nth-child(2) .marker { animation-range: contain 36% contain 60%; }
+    .panel:last-child .marker { animation-range: contain 48% contain 72%; }
+    .places { animation-range: contain 45% contain 82%; }
+  }
+}
+@keyframes approach {
+  from { transform: translateZ(-520px) rotateX(72deg) rotateZ(-58deg); }
+  60% { transform: translateZ(50px) rotateX(55deg) rotateZ(7deg); }
+  to { transform: rotateX(48deg); }
+}
+@keyframes west { from { transform: rotateY(156deg); } 60%, to { transform: rotateY(0); } }
+@keyframes east { from { transform: rotateY(-148deg); } 65%, to { transform: rotateY(0); } }
+@keyframes rise { from { transform: rotateX(0) scaleY(0); } to { transform: rotateX(-48deg); } }
+@keyframes land {
+  from { opacity: 0; transform: rotateX(-48deg) translateY(-170%) scale(.4); }
+  70% { opacity: 1; transform: rotateX(-48deg) scale(1.13,.9); }
+  to { transform: rotateX(-48deg); }
+}
+@keyframes reveal {
+  from { opacity: 0; transform: translateY(40px); }
+  to { opacity: 1; transform: translateY(0); }
+}

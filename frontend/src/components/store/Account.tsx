@@ -88,14 +88,14 @@ export function Account({ market }: { market: string }) {
   };
   const verify = async (e: React.FormEvent) => {
     e.preventDefault(); setBusy(true); setErr("");
-    try { await call("/verify", { method: "POST", body: { email, code } }); setCode(""); setSent(false); await load(); window.dispatchEvent(new Event("cart-login")); } catch (x) { setErr((x as Error).message); }
+    try { await call("/verify", { method: "POST", body: { email, code } }); setCode(""); setSent(false); await load(); location.reload(); } catch (x) { setErr((x as Error).message); }
     setBusy(false);
   };
   const save = async (e: React.FormEvent) => {
     e.preventDefault(); if (!me) return; setMsg(""); setErr("");
     try { await call("/me", { method: "PUT", body: { name: me.name, phone: me.phone, acceptsEmail: me.acceptsEmail, acceptsWhatsapp: me.acceptsWhatsapp } }); setMsg("Saved."); window.dispatchEvent(new Event("cart-login")); } catch (x) { setErr((x as Error).message); }
   };
-  const logout = async () => { await call("/logout", { method: "POST" }).catch(() => {}); setMe(null); setOrders([]); };
+  const logout = async () => { await call("/logout", { method: "POST" }).catch(() => {}); setMe(null); setOrders([]); location.reload(); };
 
   if (me === undefined) return <p className="muted">Loading…</p>;
   if (!me) {

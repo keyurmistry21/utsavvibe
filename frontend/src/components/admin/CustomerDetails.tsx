@@ -80,6 +80,7 @@ export function CustomerDetails({ customer, onSaved, onClose }: { customer: Cust
       }
     >
       <fieldset disabled={!canEdit} className="cd-fs card">
+        {can("settings.manage") && <Link href={"/admin/settings/customer-permissions?customer="+encodeURIComponent(customer.id)}>Customer permissions</Link>}
         <h3>Contact</h3>
         <div className="row">
           <div className="field"><label htmlFor="cd-first">First name</label><input id="cd-first" value={first} onChange={(e) => setFirst(e.target.value)} autoComplete="off" /></div>

@@ -1,0 +1,57 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import type { ReactNode } from "react";
+import { getCollections, getHomeFaq, getMarkets, getProducts, getSite, getHomeTestimonials } from "@/lib/store";
+import { siteOrigin } from "@/lib/seo";
+import { JsonLd } from "@/components/store/JsonLd";
+import { productListings } from "@/lib/productListings";
+import type { ProductListingSettings } from "@/lib/productListingSettings";
+import { ProductGrid } from "@/components/store/ProductGrid";
+import { CelebrationStrip } from "@/components/store/CelebrationStrip";
+import { Celebrate, Faq, Family, ganeshaFaqImage, Hero, PreBook, Showcases, Why } from "@/components/store/HomeSections";
+import { Testimonials } from "@/components/store/Testimonials";
+
+const shopAllSettings: ProductListingSettings = { columns: 4, initialCards: 8, loadingMode: "button" };
+
+export default async function MarketHome({ params, afterHero, locations }: { locations?: ReactNode; afterHero?: ReactNode; params: Promise<{ market: string }> }) {
+  const { market } = await params;
+  const [products, markets, collections, site, faq, testimonials] = await Promise.all([
+    getProducts(market.toUpperCase()), getMarkets(), getCollections(), getSite(), getHomeFaq(), getHomeTestimonials(),
+  ]);
+  const current = markets.find((m) => m.code.toLowerCase() === market.toLowerCase());
+  if (!products || !current) notFound();
+
+  const origin = siteOrigin(site.publicUrl);
+  return (
+    <>
+      <JsonLd data={[
+        { "@context": "https://schema.org", "@type": "Organization", name: site.storeName, url: origin, description: site.tagline },
+        { "@context": "https://schema.org", "@type": "WebSite", name: site.storeName, url: `${origin}/${market.toLowerCase()}`, inLanguage: "en" },
+      ]} />
+      <Hero market={market} home={site.home} />
+      {afterHero}
+      <PreBook market={market} locations={locations} />
+      <Why />
+      <Showcases market={market} home={site.home} />
+
+      <section id="shop" className="th-sec th-shop">
+        <h2 className="th-title"><span className="acc">Shop </span><span>All</span></h2>
+        {!!collections.length && <div className="collrow">{collections.map((c) => <Link key={c.handle} href={`/${market}/collections/${c.handle}`} className="collchip">{c.title}</Link>)}</div>}
+        {products.length ? (
+          <ProductGrid market={market} listings={productListings(products).slice(0, shopAllSettings.initialCards)} settings={shopAllSettings} />
+        ) : (
+          <div className="sf-empty">
+            <h3>Nothing here yet</h3>
+            <p>No products are available in {current.name} right now. Check back soon.</p>
+          </div>
+        )}
+      </section>
+
+      <Family />
+      <CelebrationStrip market={market} />
+      <Celebrate market={market} />
+      {testimonials && <Testimonials group={testimonials} />}
+      {faq && <Faq group={faq} image={ganeshaFaqImage} />}
+    </>
+  );
+}

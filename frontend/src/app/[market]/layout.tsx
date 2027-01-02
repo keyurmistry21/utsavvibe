@@ -1,3 +1,4 @@
+import { AccessProvider } from "@/components/store/Access";
 import { popupContent } from "@/lib/opening";
 import Link from "next/link";
 import { Mukta } from "next/font/google";
@@ -21,6 +22,11 @@ import { ConsentBanner, CookieSettingsLink } from "@/components/store/ConsentBan
 const body = Mukta({ subsets: ["latin"], weight: ["300", "400", "500", "600", "700"], variable: "--f-body", display: "swap" });
 const display = localFont({ src: "../../../public/theme/fonts/Qasira.ttf", weight: "400", variable: "--f-display", display: "swap" });
 
+export async function generateMetadata() {
+  const site = await getSite();
+  return { icons: { icon: site.favicon || defaultStorefrontLogos.favicon } };
+}
+
 export default async function MarketLayout({ children, params }: { children: React.ReactNode; params: Promise<{ market: string }> }) {
   const { market } = await params;
   const code = market.toLowerCase();
@@ -30,7 +36,7 @@ export default async function MarketLayout({ children, params }: { children: Rea
   const popup = popupContent(site.popup, code);
 
   return (
-    <CartProvider key={code} market={code}>
+    <AccessProvider key={code} market={code}><CartProvider key={code} market={code}>
       <WishlistProvider>
       <SoldBadgeProvider badge={site.soldBadge}>
       <Tracker />
@@ -69,6 +75,6 @@ export default async function MarketLayout({ children, params }: { children: Rea
       </div>
       </SoldBadgeProvider>
       </WishlistProvider>
-    </CartProvider>
+    </CartProvider></AccessProvider>
   );
 }

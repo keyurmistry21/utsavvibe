@@ -186,6 +186,7 @@ const footerContent = z.object({
 export const prefs = z.object({
   soldBadge,
   home,
+  favicon: logoUrl,
   headerLogo: logoUrl,
   footerLogo: logoUrl,
   storeName: z.string().trim().min(1, "Enter a store name").max(60).default("UtsavVibe"),

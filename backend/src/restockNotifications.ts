@@ -13,7 +13,8 @@ export function restockValues(row: { productName: string; email: string; phone: 
   } satisfies Record<typeof restockFields[number], string>;
 }
 
-export function restockEmail(template: { body: string; subject: string }, values: ReturnType<typeof restockValues>) {
+export const restockEmail = notificationEmail;
+export function notificationEmail(template: { body: string; subject: string }, values: Record<string,string>) {
   const merge = (source: string, html = false) => source.replace(/{{\s*([\w.]+)\s*}}/g, (token, key: string) => {
     if (!Object.hasOwn(values, key)) return token;
     const value = values[key as keyof typeof values];

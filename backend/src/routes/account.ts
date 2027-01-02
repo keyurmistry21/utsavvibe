@@ -1,3 +1,4 @@
+import { claimGuestLists } from "../basket.js";
 import { acceptInvitation, referralAccount } from "../referrals.js";
 import { Router } from "express";
 import type { Request, Response } from "express";
@@ -55,6 +56,10 @@ accountRouter.post("/verify", rateLimit({ windowMs: 10 * 60_000, max: 20, messag
   }
   await prisma.customerLogin.deleteMany({ where: { email: d.email } }); // one use
   const customer = await prisma.customer.upsert({ where: { email: d.email }, create: { email: d.email, tags: "[]", notes: "" }, update: {} });
+  const { accessFor } = await import("../customerAccess.js");
+  const access = await accessFor(customer.id);
+  if (access.blocked) throw bad(access.message, 403);
+  await claimGuestLists(req,customer.id,access);
   const token = randomBytes(32).toString("base64url");
   await prisma.customerSession.create({ data: { tokenHash: sha(token), customerId: customer.id, expiresAt: new Date(Date.now() + 30 * 86400_000) } });
   res.cookie(COOKIE, token, { httpOnly: true, sameSite: "lax", secure: prod, maxAge: 30 * 86400_000, path: "/" });
@@ -65,6 +70,7 @@ accountRouter.post("/logout", async (req, res) => {
   const token = readCookie(req, COOKIE);
   if (token) await prisma.customerSession.deleteMany({ where: { tokenHash: sha(token) } });
   res.clearCookie(COOKIE, { path: "/" });
+  if (req.is("application/x-www-form-urlencoded")) return void res.redirect(303,"/");
   res.json({ ok: true });
 });
 

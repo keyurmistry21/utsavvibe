@@ -15,6 +15,7 @@ export const brand = {
 };
 
 export const defaultStorefrontLogos = {
+  favicon: "/theme/favicon.png",
   headerLogo: "/theme/utsavvive-logo.webp",
   footerLogo: "/theme/logo-white.png",
 };
