@@ -13,7 +13,7 @@ import { Testimonials } from "@/components/store/Testimonials";
 
 const shopAllSettings: ProductListingSettings = { columns: 4, initialCards: 8, loadingMode: "button" };
 
-export default async function MarketHome({ params, afterHero }: { afterHero?: ReactNode; params: Promise<{ market: string }> }) {
+export default async function MarketHome({ params, afterHero, locations }: { locations?: ReactNode; afterHero?: ReactNode; params: Promise<{ market: string }> }) {
   const { market } = await params;
   const [products, markets, collections, site, faq, testimonials] = await Promise.all([
     getProducts(market.toUpperCase()), getMarkets(), getCollections(), getSite(), getHomeFaq(), getHomeTestimonials(),
@@ -30,7 +30,7 @@ export default async function MarketHome({ params, afterHero }: { afterHero?: Re
       ]} />
       <Hero market={market} home={site.home} />
       {afterHero}
-      <PreBook market={market} />
+      <PreBook market={market} locations={locations} />
       <Why />
       <Showcases market={market} home={site.home} />
 

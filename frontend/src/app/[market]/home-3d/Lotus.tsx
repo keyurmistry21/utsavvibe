@@ -6,18 +6,26 @@ export default function Lotus() {
       <div className={s.camera}>
         <div className={s.pool}>
           <div className={s.inlay} />
-          {[12, 8].map((count, ring) => (
-            <div key={count} className={ring ? s.inner : s.outer}>
-              {Array.from({ length: count }, (_, i) => (
-                <div key={i} style={{ transform: "rotateZ(" + (i + ring / 2) * 360 / count + "deg)" }}>
-                  <div className={s.petal} />
-                </div>
-              ))}
-            </div>
-          ))}
+          <Petals />
           <div className={s.lamp} />
         </div>
       </div>
     </div>
+  );
+}
+
+function Petals() {
+  return (
+    <>
+      {[12, 8].map((count, ring) => (
+        <div key={count} className={ring ? s.inner : s.outer}>
+          {Array.from({ length: count }, (_, i) => (
+            <div key={i} style={{ transform: "rotateZ(" + (i + ring / 2) * 360 / count + "deg)" }}>
+              <div className={s.petal} />
+            </div>
+          ))}
+        </div>
+      ))}
+    </>
   );
 }

@@ -22,16 +22,19 @@
   width: min(130vw, 88svh);
   aspect-ratio: 1;
   background: url("./flower.svg") center / contain no-repeat;
-  opacity: .38;
-  transform: rotate(calc(var(--turn) * 36deg + var(--spread) * 42deg)) scale(calc(.63 + var(--spread) * .65));
+  opacity: calc(.38 - var(--spread) * .28);
+  transform: rotate(calc(var(--turn) * 36deg + var(--spread) * 42deg)) scale(calc(.51 + var(--spread) * .77));
 }
 .title {
-  top: 19%;
+  top: max(14svh, 92px);
   width: 94%;
   text-align: center;
   font: 400 clamp(23px, 5.5vw, 7svh)/1.1 var(--font-display, Georgia);
   color: #732513;
   display: grid;
+}
+@media (max-width: 760px) {
+  .title { top: max(18svh, 120px); }
 }
 .title span { grid-area: 1/1; opacity: calc(1 - var(--open)); }
 .title span:last-child { opacity: var(--rise); }
@@ -83,7 +86,7 @@
   top: 56%;
   display: grid;
   place-items: center;
-  width: min(31vw, 37svh);
+  width: min(28vw, 37svh);
   transform-style: preserve-3d;
   opacity: var(--rise);
   transform: translateY(-50%) scale(calc(.2 + var(--rise) * .8));
@@ -94,14 +97,14 @@
   aspect-ratio: .83;
   background: center / cover;
   border: 5px solid ivory;
-  border-radius: 50% 50% 12px 12px / 40% 40% 12px 12px;
+  border-radius: 20px;
   box-shadow: 0 0 0 2px #cc882e, 0 18px 30px -10px #60261099;
   transform: translateZ(44px);
 }
 .photos > div:first-child, .photos > div:last-child {
   --dir: -1;
-  transform: translateX(calc(var(--dir) * var(--spread) * 94%)) translateY(9%)
-    rotateY(calc(var(--dir) * -24deg)) rotateZ(calc(var(--dir) * var(--spread) * 8deg)) scale(.87);
+  transform: translateX(calc(var(--dir) * (111% + var(--spread) * 6%))) translateY(9%)
+    rotateY(calc(var(--dir) * -24deg)) rotateZ(calc(var(--dir) * var(--spread) * 5deg)) scale(.87);
 }
 .photos > div:last-child { --dir: 1; }
 .line {

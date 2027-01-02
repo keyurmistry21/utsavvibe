@@ -6,7 +6,7 @@ import s from "./unwrap.module.css";
 const images = [
   "couple_rakhi-pink-white",
   "eco-friendly-dagdusheth-halwai-ganesha-idol-24-inch",
-  "eco-friendly-lalbaugh-cha-raja-ganesh-murti-canada",
+  "decorative-pooja-thali",
 ];
 
 function ease(x: number) {

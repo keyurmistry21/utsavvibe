@@ -19,12 +19,12 @@ export function Hero({ market, home }: { market: string; home?: HomeContent }) {
   return <HeroSlider slides={slides} phone={brand.phone} phoneHref={brand.phoneHref} />;
 }
 
-export function PreBook({ market }: { market: string }) {
+export function PreBook({ market, locations }: { market: string; locations?: React.ReactNode }) {
   return (
     <section className="th-sec th-prebook">
       <Heading parts={prebook.title} />
       <p className="th-lead">{prebook.text}</p>
-      <div className="th-addr">
+      {locations ?? <div className="th-addr">
         {brand.addresses.map((a, i) => (
           <div key={i} className="th-addr-card">
             <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true"><path d="M12 2a7 7 0 00-7 7c0 5 7 13 7 13s7-8 7-13a7 7 0 00-7-7zm0 9.5A2.5 2.5 0 1112 6a2.5 2.5 0 010 5.5z" /></svg>
@@ -32,7 +32,7 @@ export function PreBook({ market }: { market: string }) {
             {a.note && <p className="small">{a.note}</p>}
           </div>
         ))}
-      </div>
+      </div>}
       <div className="th-cards2">
         {prebook.cards.map((c) => (
           <Link key={c.title} className="th-card2" href={`/${market}${c.href}`}>
@@ -83,7 +83,7 @@ export function Showcases({ market, home }: { market: string; home?: HomeContent
           return im.href ? <Link href={to(market, im.href)} className="th-pic">{img}</Link> : img;
         };
         return (
-          <section key={k} className={`th-show ${s.tint ? "tint" : ""} ${s.reverse ? "rev" : ""}`}>
+          <section key={k} data-collection={s.href} className={`th-show ${s.tint ? "tint" : ""} ${s.reverse ? "rev" : ""}`}>
             <div className="th-show-in">
               <div className="th-show-imgs">
                 {pic(0, "big th-bevel", 500)}

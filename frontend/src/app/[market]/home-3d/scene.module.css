@@ -39,15 +39,21 @@
   aspect-ratio: 16/41;
   background: url("./bell.svg") center / contain no-repeat;
   top: -2px;
-  right: 4%;
+  right: max(4%, 50% - 580px);
   transform-origin: top;
   filter: drop-shadow(3px 8px 5px #90420033);
 }
 .store :global(.th-hero)::before { right: 44%; top: -38px; }
 .store :global(.th-addr-card svg) { filter: drop-shadow(0 5px 4px #da701559); }
 .store :global(.th-why-card img) {
-  border-radius: 50%;
-  box-shadow: 0 3px #e29033, 0 12px 18px -8px #ae501480;
+  width: 76px;
+  height: 76px;
+  display: block;
+  margin: 0 auto;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  mix-blend-mode: multiply;
 }
 .store :global(.th-show-imgs) { position: relative; perspective: 1100px; isolation: isolate; }
 .store :global(.rev .th-show-imgs)::before {
@@ -196,14 +202,12 @@
     0 2px #ffdf9e, 0 5px #bd7134, 0 20px 24px -13px #84401766;
 }
 .store :global(.th-why-card) {
-  border-radius: 48% 48% 22px 22px / 86px 86px 22px 22px;
-  background: url("./flower.svg") center 5px / 152px auto no-repeat,
+  border-radius: 20px;
+  padding-top: 50px;
+  background: url("./flower.svg") center 16px / 144px 144px no-repeat,
     linear-gradient(#ffebc8, #fffcf5 65%);
 }
-.store :global(.th-why-card img) {
-  background: #fff9e9;
-  box-shadow: 0 0 0 4px #fff4ce, 0 0 0 6px #c77a2b, 0 13px 14px #843b1845;
-}
+
 .store :global(.th-addr-card svg) { box-shadow: inset 0 2px #fff, 0 3px #d98132; }
 .store :global(.th-card2 img) { filter: drop-shadow(0 14px 8px #6b321736); }
 .store :global(.th-show-imgs img),
@@ -219,7 +223,15 @@
   border-radius: 16px;
   box-shadow: 0 3px #e8b978, 0 13px 16px -9px #6c340f66;
 }
-.store :global(:is(.th-faq-list > details, .th-testi-card)) {
+.store :global(.th-faq-list > details) {
+  border-radius: 20px;
+  clip-path: none;
+}
+.store :global(.th-faq-list > details)::before {
+  border-radius: calc(20px - var(--faq-stroke));
+  clip-path: none;
+}
+.store :global(.th-faq-list > details) {
   filter: drop-shadow(0 4px 0 #d39350) drop-shadow(0 8px 6px #74360a1a);
 }
 .store :global(:is(.th-card2, .th-why-card, .th-addr-card, .pcard-wrap, .th-show-imgs, .th-family-gallery img)) {
@@ -260,13 +272,14 @@
   padding-inline: calc(50vw - 50%);
 }
 .store :global(.th-card2) {
-  border-radius: 48% 48% 20px 20px / 28% 28% 20px 20px;
+  border-radius: 20px;
   background: radial-gradient(circle at 50% 25%, #ffefbf88, #fffaf0 58%), url("./flower.svg") center top / 100% auto no-repeat;
   box-shadow: inset 0 0 0 5px ivory, inset 0 0 0 7px #d79743,
     0 3px #ffda85, 0 8px #974623, 0 26px 28px -14px #65210c66;
 }
 .store :global(.th-card2 img) { width: 78%; }
 .store :global(.th-why-card) { clip-path: none; }
+.store :global(.th-why-card h3) { margin: 54px 0 16px; }
 .store :global(.th-show) {
   background: radial-gradient(ellipse at 80% 50%, #ffe5b6, transparent 54%), #fffbf5;
 }
@@ -292,12 +305,87 @@
 }
 .store :global(.th-celebrate .th-title) { color: #ffe3a1; text-shadow: 0 3px #54111e; }
 .store :global(.th-celebrate .th-lead) { color: #fff6e6; max-width: min(60vw, 720px); }
-.store :global(.th-celebrate .tbtn) {
-  background: linear-gradient(#fff0b7, #f6b959);
-  color: #61142a;
-  box-shadow: 0 4px #a4531b, 0 12px 18px #36071677;
+/* Main actions on the 3D homepage. */
+:global(.sf.theme) .store :global(a.tbtn) {
+  --edge: var(--accent-dark);
+  clip-path: none;
+  border-radius: 999px;
+  min-height: 48px;
+  height: auto;
+  padding: 7px 9px 7px 21px;
+  gap: 14px;
+  background: var(--accent);
+  color: var(--store-on-accent, #fff) !important;
+  font-weight: 700;
+  box-shadow: inset 0 1px 1px #ffffff59, 0 2px var(--edge), 0 8px 16px -6px #94370866;
+  transition: background-color .2s ease, transform .2s ease, box-shadow .2s ease;
+}
+.store :global(a.tbtn:not(.ghost))::after {
+  content: "";
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: white url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%23d95f00' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 10h14m-6-6 6 6-6 6'/%3E%3C/svg%3E") center / 17px no-repeat;
+  transition: transform .2s ease;
+}
+:global(.sf.theme) .store :global(a.tbtn.ghost) {
+  --edge: color-mix(in srgb, var(--accent) 45%, white);
+  padding-inline: 18px;
+  gap: 9px;
+  background: var(--store-surface, #fff);
+  border: 1px solid var(--accent);
+  color: var(--accent-dark) !important;
+  box-shadow: 0 2px var(--edge), 0 6px 14px -8px #90370955;
+}
+.store :global(a.tbtn.ghost)::before {
+  content: "";
+  width: 17px;
+  height: 17px;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23d95f00' stroke-width='2' stroke-linejoin='round'%3E%3Cpath d='M3 3h5l2 5-3 2a16 16 0 0 0 7 7l2-3 5 2v4q0 2-3 1C10 20 4 14 3 6Q2 3 3 3Z'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+:global(.sf.theme) .store :global(a.tbtn:not(.ghost):hover) {
+  background: var(--accent-dark);
+}
+.store :global(a.tbtn:focus-visible) {
+  outline: 3px solid var(--ink);
+  outline-offset: 4px;
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  :global(.sf.theme) .store :global(a.tbtn:hover) {
+    transform: translateY(-3px);
+    box-shadow: 0 3px var(--edge), 0 12px 20px -7px #94370866;
+  }
+  .store :global(a.tbtn:hover)::after { transform: rotate(-35deg); }
+}
+:global(.sf.theme) .store :global(a.tbtn:active) {
+  transform: translateY(1px);
+  box-shadow: 0 1px var(--edge);
+}
+@media (max-width: 480px) {
+  .store :global(.th-btns) { gap: 10px; }
+  :global(.sf.theme) .store :global(.th-btns a.tbtn) {
+    padding-inline: 12px 8px;
+    font-size: 13px;
+    gap: 6px;
+  }
+  :global(.sf.theme) .store :global(.th-btns a.tbtn.ghost) { padding-inline: 10px; }
+}
+@media (max-width: 370px) {
+  .store :global(.th-btns a.tbtn) { width: 100%; }
+}
+.store :global(.th-testi-track) {
+  padding-block: 6px 20px;
+  margin-block: -6px -20px;
+}
+.store :global(.th-testi-card)::before {
+  clip-path: none;
+  border-radius: 17px;
 }
 .store :global(.th-testi-card) {
+  clip-path: none;
+  border-radius: 20px;
+  box-shadow: 0 2px 4px #85411014, 0 8px 16px -6px #74360a30;
   background: linear-gradient(145deg, white, #fff2db);
   border: 1px solid #efc586;
 }
@@ -305,6 +393,9 @@
   background: radial-gradient(ellipse at 80% 55%, #ffdfad, transparent 50%), #fff7ea;
 }
 .store :global(.th-faq-image) {
+  /* Trim the diagonal transparency baked into ganesha-faq.webp. */
+  border-radius: 20px;
+  clip-path: inset(5.5% round 20px);
   filter: drop-shadow(0 22px 12px #7c320833);
 }
 .store :global(.th-faq-list details[open]) {
@@ -340,4 +431,150 @@
 @media (max-width: 860px) {
   .store :global(.th-celebrate) { padding-bottom: 110px; }
   .store :global(.th-celebrate .th-lead) { max-width: 100%; }
+}
+
+/* Three framed portraits on a stepped gold plinth. */
+.store :global(.th-show:is([data-collection*="ganesh" i], [data-collection*="rakhi" i])) {
+  overflow: clip;
+  background: radial-gradient(ellipse at var(--gallery-center, 23%) 47%, #ffdfa2, transparent 52%), #fff7ea;
+}
+.store :global(.th-show:is([data-collection*="ganesh" i], [data-collection*="rakhi" i]) .th-show-imgs) {
+  width: 100%;
+  max-width: 680px;
+  margin: auto;
+  aspect-ratio: 1.32;
+  display: grid;
+  place-items: center;
+  grid-template-columns: 1fr;
+  perspective: 1050px;
+  transform: none;
+  animation: none;
+  isolation: isolate;
+  background: radial-gradient(ellipse at 50% 86%, #b46a2866, transparent 48%);
+}
+.store :global(.th-show:is([data-collection*="ganesh" i], [data-collection*="rakhi" i]) .th-show-imgs)::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 76%;
+  height: 100%;
+  margin: auto;
+  background: url("./flower.svg") center / contain no-repeat;
+  opacity: .84;
+  box-shadow: none;
+  transform: none;
+  z-index: -2;
+}
+.store :global(.th-show:is([data-collection*="ganesh" i], [data-collection*="rakhi" i]) .th-show-imgs)::after {
+  content: "";
+  position: absolute;
+  inset: auto 1% 6%;
+  height: 14%;
+  border-radius: 50%;
+  background: radial-gradient(ellipse, #ffedb3 48%, #db8e33 65%, #fff3c3 68%, #c07828 70%);
+  box-shadow: 0 5px #8f4217, 0 9px #ffc963, 0 14px #9c4b1e, 0 26px 23px #78300659;
+  z-index: -1;
+}
+.store :global(.th-show:is([data-collection*="ganesh" i], [data-collection*="rakhi" i]) .th-show-imgs .small) {
+  display: contents;
+}
+.store :global(.th-show:is([data-collection*="ganesh" i], [data-collection*="rakhi" i]) .th-show-imgs img) {
+  clip-path: none;
+  border: 4px solid ivory;
+  border-radius: 20px;
+  box-shadow: 0 0 0 2px #cb8126, 0 5px #ad571e, 0 14px 22px #5b220d55;
+  translate: none;
+  object-fit: cover;
+}
+.store :global(.th-show:is([data-collection*="ganesh" i], [data-collection*="rakhi" i]) .th-show-imgs > :first-child) {
+  grid-area: 1/1;
+  width: 44%;
+  height: auto;
+  aspect-ratio: .84;
+  z-index: 2;
+  transform: translateY(4%);
+}
+.store :global(.th-show:is([data-collection*="ganesh" i], [data-collection*="rakhi" i]) .small > *) {
+  --wing: -1;
+  grid-area: 1/1;
+  width: 34%;
+  height: auto;
+  aspect-ratio: .86;
+  transform: translateX(calc(var(--wing) * 99%)) translateY(13%) rotateY(calc(var(--wing) * -27deg));
+}
+.store :global(.th-show:is([data-collection*="ganesh" i], [data-collection*="rakhi" i]) .small > :last-child) { --wing: 1; }
+@media (prefers-reduced-motion: no-preference) {
+  @supports (animation-timeline: view()) {
+    .store :global(.th-show:is([data-collection*="ganesh" i], [data-collection*="rakhi" i]) .th-show-imgs)::before,
+    .store :global(.th-show:is([data-collection*="ganesh" i], [data-collection*="rakhi" i]) .th-show-imgs > :first-child),
+    .store :global(.th-show:is([data-collection*="ganesh" i], [data-collection*="rakhi" i]) .small > *) {
+      animation: openWing linear both;
+      animation-timeline: --collection;
+      animation-range: cover 6% cover 44%;
+    }
+    .store :global(.th-show:is([data-collection*="ganesh" i], [data-collection*="rakhi" i]) .th-show-imgs)::before {
+      animation-name: goldHalo;
+      animation-range: cover 0% cover 100%;
+    }
+    .store :global(.th-show:is([data-collection*="ganesh" i], [data-collection*="rakhi" i]) .th-show-imgs > :first-child) {
+      animation-name: raisePortrait;
+    }
+  }
+}
+@keyframes goldHalo {
+  from { transform: rotate(-42deg) scale(.72); }
+  to { transform: rotate(42deg) scale(1.1); }
+}
+@keyframes raisePortrait {
+  from { transform: translateY(25%) translateZ(-240px) rotateX(52deg); }
+  to { transform: translateY(4%); }
+}
+@keyframes openWing {
+  from { transform: translateZ(-180px) rotateY(calc(var(--wing) * -90deg)); }
+  to { transform: translateX(calc(var(--wing) * 99%)) translateY(13%) rotateY(calc(var(--wing) * -27deg)); }
+}
+.store :global(.th-show[data-collection*="rakhi" i]:not(.rev)) { --gallery-center: 77%; }
+
+/* Keep the baked-in lettering outside each banner portrait. */
+.store :global(.th-hero-img) {
+  filter: drop-shadow(0 12px 18px #78320024);
+}
+.store :global(.th-hero-img img) {
+  width: auto;
+  filter: none;
+}
+.store :global(.th-hero-img img[src$="eco-friendly-clay-ganesha-idol-toronto-canada.webp"]) {
+  clip-path: polygon(
+    0% 66.76%, 16% 62.5%, 14% 53.98%, 19.67% 47.16%, 22.67% 47.16%,
+    25.33% 50.57%, 24.33% 53.69%, 29.67% 58.52%, 33.33% 54.83%, 36.67% 52.84%,
+    30.67% 48.3%, 28.67% 42.9%, 30% 40.91%, 26.33% 37.5%, 23.33% 23.58%,
+    29.67% 16.48%, 39% 13.35%, 44% 14.49%, 47% 13.92%, 52.67% 14.77%,
+    58% 17.9%, 66% 19.32%, 72.67% 21.02%, 75.33% 26.99%, 74% 35.51%,
+    70.33% 40.63%, 68% 45.45%, 64.33% 50.28%, 69.33% 55.68%, 76% 59.09%,
+    77.33% 55.4%, 76.33% 53.41%, 78.33% 49.43%, 82% 46.88%, 83.67% 49.43%,
+    90% 59.38%, 100% 60.51%, 100% 100%, 0% 100%
+  );
+}
+.store :global(.th-hero-img img[src$="clay-ganpati-bappa-idols-newyork.webp"]) {
+  clip-path: polygon(
+    0% 60.51%, 17% 57.39%, 14.33% 47.73%, 17% 43.47%, 20% 42.61%,
+    25.33% 47.16%, 27.67% 52.27%, 33% 52.84%, 36.67% 48.58%, 33.67% 43.47%,
+    35% 40.63%, 28.67% 36.65%, 26.67% 26.7%, 32% 19.03%, 39.67% 15.34%,
+    48.67% 14.77%, 56% 15.63%, 60.33% 19.89%, 65.67% 22.44%, 70.33% 24.15%,
+    72.67% 32.39%, 71.33% 36.65%, 67.33% 40.91%, 71% 44.6%, 66.33% 49.43%,
+    70.33% 53.41%, 74.33% 57.67%, 77.33% 53.13%, 74.33% 48.01%, 76% 42.61%,
+    79% 42.05%, 81% 45.45%, 84.33% 50%, 89.33% 55.68%, 100% 59.66%,
+    100% 100%, 0% 100%
+  );
+}
+.store :global(.th-hero-img img[src$="shadumati-clay-ganesha-murti-usa-canada.webp"]) {
+  clip-path: polygon(
+    0% 63.92%, 16.67% 58.24%, 20% 52.27%, 23.33% 49.43%, 26% 51.99%,
+    27.67% 57.1%, 31.33% 53.69%, 38.33% 51.42%, 35% 48.01%, 37% 41.76%,
+    30.33% 37.78%, 27% 32.39%, 25.33% 25.28%, 29.33% 18.75%, 37% 13.64%,
+    47% 13.92%, 52.67% 15.06%, 60% 15.91%, 67.67% 18.18%, 74% 22.73%,
+    77.33% 28.41%, 74.33% 36.36%, 67.33% 41.76%, 67.33% 47.16%, 61% 51.42%,
+    68.33% 54.26%, 71.33% 57.39%, 73.33% 51.42%, 77% 48.01%, 80.67% 49.15%,
+    88% 59.66%, 100% 64.2%, 100% 100%, 0% 100%
+  );
 }

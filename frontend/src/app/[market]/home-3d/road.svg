@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 64" preserveAspectRatio="none">
+  <defs>
+    <path id="road" d="M-2 18 C80 18 85 48 160 48 S240 18 322 18"/>
+  </defs>
+  <g fill="none">
+    <use href="#road" stroke="#e6a354" stroke-width="17"/>
+    <use href="#road" stroke="#814626" stroke-width="13"/>
+    <use href="#road" stroke="#fff3cf" stroke-width="2" stroke-dasharray="9 7"/>
+  </g>
+  <circle cx="160" cy="48" r="11" fill="#ff7312" stroke="#fff6dc" stroke-width="4"/>
+</svg>
